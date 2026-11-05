@@ -1,0 +1,24 @@
+% Sample boards for trying the CLI and for tests/cli.rs.
+
+[Board "1"]
+[Dealer "N"]
+[Vulnerable "None"]
+[Deal "N:AKQ2.KJ3.Q72.J54 JT98.AQT.AK.AKQT 765.98765.JT9.98 43.42.86543.7632"]
+[Auction "N"]
+1NT X 2H =1= AP
+[Note "1:natural"]
+
+[Board "2"]
+[Dealer "W"]
+[Vulnerable "EW"]
+[Deal "N:AKQ2.KJ3.Q72.J54 JT98.AQT.AK.AKQT 765.98765.JT9.98 43.42.86543.7632"]
+[Auction "W"]
+Pass 1C X XX
+1S Pass
+
+[Board "3"]
+[Dealer "E"]
+[Vulnerable "NS"]
+[Deal "N:AKQ2.KJ3.Q72.J54 JT98.AQT.AK.AKQT 765.98765.JT9.98 43.42.86543.7632"]
+[Auction "E"]
+1H Pass 1C

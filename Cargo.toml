@@ -6,3 +6,4 @@ edition = "2024"
 [dependencies]
 contract-bridge = { version = "0.1.4", features = ["rand"] }
 rand = "0.10.3"
+thiserror = "2"
