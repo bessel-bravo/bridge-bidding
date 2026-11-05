@@ -1,0 +1,162 @@
+# Project context: bridge bidding-system library (Rust)
+
+Background and decisions from the planning phase. Read this before making architectural choices. Facts about external crates were checked against their source on 2026-11-05 (contract-bridge 0.1.4, pons 0.11.0).
+
+## 1. What we're building
+
+Three sentences from the design doc:
+
+- A better way to store my bidding system than a very long Google Doc full of if/else logic.
+- A better way to practice bidding than bots that play a different system, or other people.
+- Both are solved together: store the system as formal code and data, then practice by walking through full auctions against that deterministic logic.
+
+Core pieces:
+
+- **Abstractions.** Logic that turns raw data (hands, auctions) into the abstractions that matter for bidding.
+  - Private: facts about my own hand (HCP, losers, shape, …).
+  - Public: what the auction has shown about each player's hand (ranges of suit lengths and strength), including what I have shown.
+  - Later, play-relevant ones such as "is 4M plausible?" (fit + combined strength first).
+- **The system itself.** Ideally it reads more like data than logic, kept crisp (one meaning per hand, no overlaps), with as little hand-authored tree as possible. Many decisions should follow from a few general heuristics ("don't let a plausible game slip away") rather than being written node by node.
+- **Practice and inspection.** Step through auctions on given or generated deals, see the abstract state at every call, and get bot partners and opponents that bid my system. CLI first; a web UI maybe later.
+
+Later goals (stay compatible with these, don't build them yet):
+
+- understanding the full distribution space of hands (shape enumeration and Monte Carlo over deals consistent with an auction);
+- the information content of bids (entropy relative to a baseline);
+- double-dummy evaluation of outcomes;
+- card play, and maybe learned play.
+
+## 2. Decisions so far
+
+| Area | Decision |
+| --- | --- |
+| Language | Rust |
+| Data representation (cards, hands, deals, calls, auctions) | Use contract-bridge (crates.io, by jdh8) as-is |
+| Rules of bridge (deal validity, auction legality) | Use contract-bridge's enforcement as-is |
+| Hand evaluation kernels (HCP, LTC, NLTC, Zar, …) | Use `contract-bridge::eval` |
+| Bid-choosing logic | Write our own |
+| Abstract-state representations (private and public) | Write our own |
+| pons (jdh8's bidding engine on top of contract-bridge) | Reference and inspiration, not a dependency (for now). Keep the option to use it later as a reference opponent, sampler, or double-dummy helper |
+| Constraint style | Crisp, checkable constraints. Prefer general rules and heuristics over authoring many trie nodes |
+
+Rationale: pons is a strong, research-grade bot (about 116k lines of Rust, about 52k of that its own 2/1 system), tuned for IMPs against BBA. It isn't aimed at human-readable system notes, it resolves overlapping rules by numeric weight rather than keeping them crisp, and it ships breaking 0.x releases every few weeks. Its lower layer (contract-bridge) is small, stable in shape, and exactly the foundation we want.
+
+## 3. contract-bridge crate: what we get
+
+`contract-bridge = { version = "0.1.4", features = ["rand"] }` (add `"serde"` if we want serde). Edition 2024, MSRV 1.88. Same author as pons.
+
+### Cards and hands (`contract_bridge::hand`)
+
+- `Rank`: 2..=14 (J=11 … A=14). `Card`: rank + suit, packed into 1 byte.
+- `Holding`: one suit as a 13-bit bitset (u16).
+- `Hand`: four `Holding`s packed into a u64. Bitwise `&` `|` `!` set operations; `contains` / `insert` / `remove` / `toggle`; index by `Suit`.
+- Parsing: PBN-style hand strings, spades first: `"T9762.AT54.JT75.".parse::<Hand>()`.
+- `Suit` (clubs < diamonds < hearts < spades; `Suit::ASC`), `Strain` (suits + NT).
+
+### Deals (`contract_bridge::deal`), valid by construction
+
+- `Builder`: loose, any four hands, mutable.
+- `PartialDeal`: disjoint hands, each ≤ 13 cards (`Builder::build_partial`).
+- `FullDeal`: all 52 cards, 13 each (`Builder::build_full`). Index by `Seat`.
+- Parses a PBN deal string: `"N:.63.AKQ987.A9732 A8654.KQ5.T.QJT6 ..."`.
+- With the `rand` feature, `contract_bridge::deck::full_deal(&mut rng)` makes a random deal and `fill_deals(&mut rng, partial)` completes a partial deal randomly, giving an iterator for Monte Carlo.
+
+### Auctions (`contract_bridge::auction`), legal by construction
+
+- `Call` = `Pass` | `Double` | `Redouble` | `Bid(Bid)`; `Bid` = `Level` + `Strain`.
+- `Auction` wraps `Vec<Call>` and derefs to `&[Call]`.
+- `try_push(call) -> Result<(), IllegalCall>` and `can_push(call)` (dry run).
+- `IllegalCall` names the Law: `InsufficientBid` (Law 27), `InadmissibleDouble` (Law 36), `AfterFinalPass` (Law 39).
+- `has_ended()`, `declarer()`, `pop()`, `truncate()`, `try_extend()`.
+- Parses from whitespace-separated calls (passes display as `-`).
+- `Seat`, `SeatFlags`, `AbsoluteVulnerability`, `RelativeVulnerability`.
+- `Contract`, `Penalty`, and scoring live in `contract_bridge::contract`.
+
+### Evaluation (`contract_bridge::eval`)
+
+- `HandEvaluator<T>` trait; `SimpleEvaluator(fn(Holding) -> T)` sums a per-suit function over a hand.
+- Per-holding: `hcp`, `hcp_plus`, `shortness`, `ltc`, `nltc`, `fifths`, `bumrap`.
+- Constants: `NLTC`, `FIFTHS`, `BUMRAP`, `BUMRAP_PLUS`. Whole-hand: `zar`, `cccc`.
+- Example: `eval::SimpleEvaluator(eval::hcp).eval(hand)`.
+
+### Gaps we fill ourselves
+
+- `Auction` carries no dealer and no vulnerability. We need a `Board` (or similar) wrapper: dealer + vulnerability + deal + auction. Seat-to-act is derived from dealer + `auction.len()`.
+- No PBN file or LIN parser, only PBN deal and hand strings. A minimal PBN tag-pair reader (`[Dealer "N"]`, `[Vulnerable "NS"]`, `[Deal "..."]`, `[Auction "N"]` + calls) is an early task. LIN (BBO) can come later.
+- Double dummy is not in this crate. Options when needed: `ddss` / `dds-bridge` (FFI to C++ DDS, needs a C++ toolchain) or `pons-dds` (pure-Rust port, slower).
+
+## 4. Lessons from pons worth stealing (ideas, not code)
+
+pons source is in `reference/pons/` (see §7). Its key design doc is `reference/pons/docs/bidding-architecture.md`.
+
+- **One constraint, several readings.** A bid's meaning is written once and "folded" several ways: `eval` (does this hand make the bid?), `describe` (human-readable text), `project` (what the bid shows, for public inference), and `project_band` (what a pass denies, from the bids it declined). This is the most important idea for us: system notes, the bidder, and the public-state reader all come from one source.
+- **Public state = a sound envelope per player.** Per-suit length range plus strength range, refined call by call. The design principle is soundness over tightness: never claim more than the calls promise. Some bids need a union of boxes ("both majors OR a minor"), so pons added `EnvelopeUnion`.
+- **Opaque predicates are a trap.** A rule written as an arbitrary closure can be evaluated but not described or projected, so it can't be decoded or explained. Keep constraints in a small, inspectable vocabulary (`hcp(a..b)`, `len(suit, a..b)`, `balanced`, `support(n..)`, `stoppers`, combined with `and`/`or`/`not`).
+- **Completeness is the real wall.** Every hand at every node needs an answer, especially in competitive auctions. pons uses layers: authored book, then a natural "instinct" floor (bids show suits, raises show support, doubles are takeout), then a learned net. Lesson: have an explicit fallback layer and log when it fires; the most frequent fallback auctions are the next things to author.
+- **Catch-alls shadow fallbacks.** In pons, a node with any matching catch-all (e.g. "Pass with anything") blocks the fallback for every deeper auction that resolves to it. Design our resolution order deliberately and test it.
+- **Write the interference cases with the convention.** A forcing artificial bid isn't done until its "they doubled / they overcalled" continuations exist; otherwise the auction falls to a floor that doesn't know the bid was forcing.
+- **Don't author every artificial continuation by hand.** pons once wrote 42 nodes and still missed a family. Prefer general rules.
+- **Weight ties are bugs.** pons asserts that no two rules for the same call share a weight. Our crisp-constraint version of this check is in §5.
+- **Samplers are the inverse of inference.** Deal hands consistent with the auction's envelopes (rejection sampling); optionally re-run the bidder on each sampled hand and reject hands that wouldn't have made the calls. This is the route to the "distribution space" goals.
+- **A single trait boundary for bidders.** pons's `Bidder` trait is "hand + auction + vulnerability → score per call". Every engine (pons's own, BBA, BEN) implements it, which lets any engine sit at a table with any other. Worth copying so we can later plug pons or BBA in as an opponent.
+
+## 5. Our design direction (proposed; refine with me)
+
+### Crate layout (one crate to start, modules split out later)
+
+```text
+src/
+  board.rs        Board { dealer, vul, deal: FullDeal, auction: Auction }, seat-to-act
+  io/pbn.rs       minimal PBN file reader/writer
+  abstractions/
+    private.rs    HandFacts: hcp, ltc/nltc, shape (sorted pattern + per-suit lengths),
+                  balanced/semi-balanced, controls, quick tricks, …
+    public.rs     Envelope per seat (length ranges per suit, strength range);
+                  updated call by call; sound, never over-claims
+  constraint.rs   small inspectable constraint vocabulary (and/or/not over atoms),
+                  with eval / describe / project
+  system/
+    format.rs     on-disk system format (TOML/YAML): auction pattern → candidate
+                  calls, each with a constraint + meaning text + alert flag
+    compile.rs    format → in-memory rule tables
+    resolve.rs    pick the call for (hand, board): authored node → general
+                  heuristics → natural fallback, with provenance of which fired
+  check/
+    coverage.rs   deal N random hands into each node: report HOLES (no rule
+                  matches) and OVERLAPS (2+ rules match). This is the main
+                  value over a Google Doc.
+  bin/ or main.rs CLI
+```
+
+### Principles
+
+- Use contract-bridge types everywhere; don't redefine `Hand`, `Call`, `Auction`.
+- Crisp constraints: at each node the candidate calls' constraints should partition the hand space. Priority/ordering is allowed but must be explicit and visible in the format, never hidden in tuned weights.
+- Every bid's meaning feeds three consumers: choosing (private), reading (public envelope update), and explaining (rendered notes). One source.
+- Deterministic: same hand + board → same call, always.
+- Keep the system file human-readable enough to replace the Google Doc; generate a readable "system notes" rendering from it.
+
+## 6. Roadmap
+
+- **V0.** CLI that takes a hand (or PBN deal) and prints private abstractions: HCP, LTC/NLTC, shape, balanced?. Load a board from a PBN file; replay an auction, rejecting illegal calls with the Law name.
+- **V0.1.** Public abstractions: replay an auction under a (tiny) system and print each seat's envelope after each call.
+- **V0.5.** System file format + compiler + resolver for a small slice (e.g. 1NT opening and responses: Stayman, transfers). The CLI bids a hand; "explain" prints which rule fired and why.
+- **V0.6.** Coverage checker (holes/overlaps) on that slice.
+- **V1.** Practice loop: random or constrained deal; I bid one seat, bots bid the rest with my system; show the envelope state and where I diverged.
+- **Later:** constrained deal generation from envelopes, Monte Carlo over consistent deals, double-dummy outcomes, information-content measures, web UI, card play.
+
+## 7. Reference repositories (read-only)
+
+Cloned into `reference/` (gitignored) so their source can be read:
+
+- `reference/contract-bridge/`: the dependency's source. `src/auction.rs`, `src/hand.rs`, `src/deal.rs`, `src/eval.rs` are the important files.
+- `reference/pons/`: inspiration only. Start with `docs/bidding-architecture.md`, then `src/bidding/constraint.rs` (constraint DSL and its folds), `src/bidding/inference/envelope.rs` (`Envelope`), `src/bidding/inference/read.rs` (`Inferences`), `src/bidding/sampler.rs`, `src/bidding/instinct.rs` (the natural fallback ladder, about 6.9k lines, so skim the top-level `instinct()` function), `tests/demo_system.rs` (a thin example system).
+
+Don't copy large chunks of pons; borrow ideas. pons is Apache-2.0, so if any code is copied, keep attribution.
+
+Other prior art, for context:
+
+- **BBA / EPBot** (Edward Piwowar): mature rule-based bot, configurable through convention-card options, not user logic. Has a C ABI; possible future benchmark.
+- **BEN** (lorserker): open-source neural bot. No rules, can't configure or explain conventions. The opposite of our approach.
+- **SAYCBridge**: a bidder built on the Z3 theorem prover (constraints as SMT). Dormant, but the closest prior art to "system as formal constraints".
+- **BBO Full Disclosure**: structured system files used for explanation only; its bots don't bid from them.
