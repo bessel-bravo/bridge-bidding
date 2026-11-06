@@ -5,25 +5,59 @@ use contract_bridge::{Hand, Suit};
 use core::fmt;
 use thiserror::Error;
 
-/// Broad shape category, derived from the sorted pattern
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Broad shape category.  Every pattern falls in exactly one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ShapeClass {
     /// 4333, 4432, 5332
     Balanced,
-    /// 5422, 6322
-    SemiBalanced,
-    /// Everything else
-    Unbalanced,
+    /// At least one suit of 6+
+    Long,
+    /// 4441, 5422, 5431, 5440, 5521, 5530
+    UnbalancedUnlong,
+}
+
+impl ShapeClass {
+    /// Every class, in declaration order
+    pub const ALL: [Self; 3] = [Self::Balanced, Self::Long, Self::UnbalancedUnlong];
+
+    /// Classify a pattern sorted longest first
+    #[must_use]
+    pub const fn of(pattern: [u8; 4]) -> Self {
+        match pattern {
+            [4, 3, 3, 3] | [4, 4, 3, 2] | [5, 3, 3, 2] => Self::Balanced,
+            [6..=13, _, _, _] => Self::Long,
+            _ => Self::UnbalancedUnlong,
+        }
+    }
 }
 
 impl fmt::Display for ShapeClass {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Balanced => "balanced",
-            Self::SemiBalanced => "semi-balanced",
-            Self::Unbalanced => "unbalanced",
+            Self::Long => "long",
+            Self::UnbalancedUnlong => "unbalanced-unlong",
         })
     }
+}
+
+/// Sort suit lengths longest first
+#[must_use]
+pub fn sorted_pattern(mut lengths: [u8; 4]) -> [u8; 4] {
+    lengths.sort_unstable_by(|a, b| b.cmp(a));
+    lengths
+}
+
+/// A long hand with at least one other suit of 4+
+#[must_use]
+pub const fn is_second_suited(pattern: [u8; 4]) -> bool {
+    pattern[0] >= 6 && pattern[1] >= 4
+}
+
+/// A long hand of 8+, or 7+ and 2nd-suited, or 6-5+
+#[must_use]
+pub const fn is_wow(pattern: [u8; 4]) -> bool {
+    pattern[0] >= 8 || (pattern[0] >= 7 && pattern[1] >= 4) || (pattern[0] >= 6 && pattern[1] >= 5)
 }
 
 /// Error returned when facts are requested for an incomplete hand
@@ -63,8 +97,7 @@ impl HandFacts {
         // A suit of a 13-card hand holds at most 13 cards, so the cast is safe.
         #[allow(clippy::cast_possible_truncation)]
         let lengths = Suit::ASC.map(|suit| hand[suit].len() as u8);
-        let mut pattern = lengths;
-        pattern.sort_unstable_by(|a, b| b.cmp(a));
+        let pattern = sorted_pattern(lengths);
 
         Ok(Self {
             hcp: SimpleEvaluator(eval::hcp::<u8>).eval(hand),
@@ -72,7 +105,7 @@ impl HandFacts {
             nltc: eval::NLTC.eval(hand),
             lengths,
             pattern,
-            shape_class: classify(pattern),
+            shape_class: ShapeClass::of(pattern),
         })
     }
 
@@ -83,23 +116,22 @@ impl HandFacts {
     }
 }
 
-fn classify(pattern: [u8; 4]) -> ShapeClass {
-    match pattern {
-        [4, 3, 3, 3] | [4, 4, 3, 2] | [5, 3, 3, 2] => ShapeClass::Balanced,
-        [5, 4, 2, 2] | [6, 3, 2, 2] => ShapeClass::SemiBalanced,
-        _ => ShapeClass::Unbalanced,
-    }
-}
-
 impl fmt::Display for HandFacts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [s, h, d, c] = Suit::DESC.map(|suit| self.len(suit));
         let [a, b, x, y] = self.pattern;
         write!(
             f,
-            "{:>2} HCP  LTC {}  NLTC {:.1}  {s}={h}={d}={c} ({a}{b}{x}{y}, {})",
+            "{:>2} HCP  LTC {}  NLTC {:.1}  {s}={h}={d}={c} ({a}{b}{x}{y}, {}",
             self.hcp, self.ltc, self.nltc, self.shape_class
-        )
+        )?;
+        if is_second_suited(self.pattern) {
+            f.write_str(", 2nd-suited")?;
+        }
+        if is_wow(self.pattern) {
+            f.write_str(", wow!")?;
+        }
+        f.write_str(")")
     }
 }
 
@@ -134,18 +166,38 @@ mod tests {
 
     #[test]
     fn classifies_every_pattern_family() {
+        use ShapeClass::{Balanced, Long, UnbalancedUnlong};
         for (pattern, class) in [
-            ([4, 3, 3, 3], ShapeClass::Balanced),
-            ([4, 4, 3, 2], ShapeClass::Balanced),
-            ([5, 3, 3, 2], ShapeClass::Balanced),
-            ([5, 4, 2, 2], ShapeClass::SemiBalanced),
-            ([6, 3, 2, 2], ShapeClass::SemiBalanced),
-            ([4, 4, 4, 1], ShapeClass::Unbalanced),
-            ([5, 4, 3, 1], ShapeClass::Unbalanced),
-            ([7, 2, 2, 2], ShapeClass::Unbalanced),
-            ([13, 0, 0, 0], ShapeClass::Unbalanced),
+            ([4, 3, 3, 3], Balanced),
+            ([4, 4, 3, 2], Balanced),
+            ([5, 3, 3, 2], Balanced),
+            ([4, 4, 4, 1], UnbalancedUnlong),
+            ([5, 4, 2, 2], UnbalancedUnlong),
+            ([5, 4, 3, 1], UnbalancedUnlong),
+            ([5, 4, 4, 0], UnbalancedUnlong),
+            ([5, 5, 2, 1], UnbalancedUnlong),
+            ([5, 5, 3, 0], UnbalancedUnlong),
+            ([6, 3, 2, 2], Long),
+            ([7, 2, 2, 2], Long),
+            ([13, 0, 0, 0], Long),
         ] {
-            assert_eq!(classify(pattern), class, "{pattern:?}");
+            assert_eq!(ShapeClass::of(pattern), class, "{pattern:?}");
+        }
+    }
+
+    #[test]
+    fn long_subtypes_overlap_as_defined() {
+        for (pattern, second, wow) in [
+            ([6, 3, 2, 2], false, false),
+            ([6, 4, 2, 1], true, false),
+            ([6, 5, 1, 1], true, true),
+            ([7, 3, 2, 1], false, false),
+            ([7, 4, 1, 1], true, true),
+            ([8, 3, 1, 1], false, true),
+            ([8, 4, 1, 0], true, true),
+        ] {
+            assert_eq!(is_second_suited(pattern), second, "{pattern:?}");
+            assert_eq!(is_wow(pattern), wow, "{pattern:?}");
         }
     }
 

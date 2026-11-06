@@ -110,7 +110,7 @@ src/
   io/pbn.rs       minimal PBN file reader/writer
   abstractions/
     private.rs    HandFacts: hcp, ltc/nltc, shape (sorted pattern + per-suit lengths),
-                  balanced/semi-balanced, controls, quick tricks, …
+                  shape class, controls, quick tricks, …
     public.rs     Envelope per seat (length ranges per suit, strength range);
                   updated call by call; sound, never over-claims
   constraint.rs   small inspectable constraint vocabulary (and/or/not over atoms),
@@ -135,6 +135,26 @@ src/
 - Every bid's meaning feeds three consumers: choosing (private), reading (public envelope update), and explaining (rendered notes). One source.
 - Deterministic: same hand + board → same call, always.
 - Keep the system file human-readable enough to replace the Google Doc; generate a readable "system notes" rendering from it.
+
+### Proof model (agreed; supersedes the envelope and sampling ideas above where they differ)
+
+Bidding is a tree that works in two directions: a hand's abstract state chooses a call, and the call proves facts about those states. Pass proves whatever the other calls left, so "Pass proves ≤11 HCP" is derived, not authored.
+
+**Rules read abstractions, never raw hands.** V0 has three:
+
+- Personal HCP: one class per value.
+- Personal shape: balanced (4432, 5332, 4333), long (a 6+ suit), or unbalanced-unlong (4441, 5422, 5431, 5440, 5521, 5530). These partition all 39 patterns. Inside long, and not disjoint: 2nd-suited (another suit of 4+) and wow (8+, or 7+ and 2nd-suited, or 6-5+).
+- Partnership fit per suit: (4+,4+), (5+,3+), (6+,2+). Fits are sided: 1♣ denies opener being the long side of a heart 5-3, but leaves the heart 4-4 open. (7+,0) was dropped, so 7-1 and 8-0 aren't fits either; long-suit hands need their own rules later.
+
+Suits are interchangeable except through named distinguishers (for example, which of two suits is longer).
+
+**The hidden base.** Underneath, every hand reduces to HCP plus exact suit lengths: 15,152 reachable states. Rules can't read it. The checker enumerates it, which makes every check exact, proves new abstractions disjoint, and derives exact counts (5+ hearts and balanced gives exactly 5 hearts). An abstraction can't see anything the base doesn't record, so adding controls or stoppers means widening `HandState`.
+
+**Adding states.** Don't assume the current states are the only ones. A new abstraction is a named partition of the base; nothing in `check.rs` knows which exist. Prefer scoping a new one inside an existing class, so that its boundaries cleave to existing ones, it only matters in a narrow part of the tree, and the search stays small. The checker enforces the scope.
+
+**What the checker proves**, at every node: overlaps, holes, dead rules (including rules contradicting a player's earlier proofs), unsound claims (like 4♥ claiming 25+ when the hands reaching it can't guarantee that), illegal calls, duplicate rules, unreachable nodes, and malformed abstractions. It proves the rules consistent, not that they're good bridge.
+
+**Current limits.** Rules are Rust data in `src/system/demo.rs`, a placeholder slice rather than a real system; the file format comes later. Opponents are assumed silent. Claims bound partner's hand independently of ours, which can only make a claim harder to prove.
 
 ## 6. Roadmap
 
