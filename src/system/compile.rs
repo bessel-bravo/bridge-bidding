@@ -1,0 +1,371 @@
+//! Turn an authored system into the literal tree that `check` proves.
+//!
+//! At each point in the auction, every available generic node binds to its
+//! bids.  A bid's rule is: eligible, and not beaten by any other eligible bid.
+//! That's an ordinary predicate, so the proofs apply to discriminators
+//! unchanged.  A hand no discriminator decides makes every bid it's eligible
+//! for, so `check` reports it as an overlap.  Hands no bid takes pass.
+//!
+//! This pass adds what only the authoring layer can see: which bids still need
+//! a discriminator, which discriminators do nothing or conflict, and which
+//! generic nodes are never available or can never fire.
+
+use super::author::{Authored, Bound, GenericNode};
+use super::view::AuctionView;
+use super::{Position, Rule, System};
+use crate::abstractions::state::{StateSet, Universe};
+use crate::check::{Finding, node_name};
+use crate::constraint::{Pred, all, any, never, not};
+use contract_bridge::auction::{Auction, Call};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The output of compiling
+#[derive(Debug, Clone, Default)]
+pub struct Compiled {
+    /// The literal tree
+    pub system: System,
+    /// Problems only visible before compiling
+    pub findings: Vec<Finding>,
+}
+
+/// Compile an authored system
+#[must_use]
+pub fn compile(authored: &Authored, universe: &Universe) -> Compiled {
+    let mut compiler = Compiler {
+        authored,
+        universe,
+        compiled: Compiled::default(),
+        used: BTreeSet::new(),
+        conflicts: BTreeSet::new(),
+        live: BTreeMap::new(),
+    };
+
+    compiler.descend(&[], core::array::from_fn(|_| universe.all()));
+
+    let mut findings = core::mem::take(&mut compiler.compiled.findings);
+    for name in authored.discriminator_names() {
+        if !compiler.used.contains(&name) {
+            findings.push(Finding::UnusedDiscriminator { discriminator: name });
+        }
+    }
+    for node in &authored.nodes {
+        let calls: Vec<_> = compiler.live.iter().filter(|((name, _), _)| *name == node.name).collect();
+        if calls.is_empty() {
+            findings.push(Finding::NeverAvailable { node: node.name.clone() });
+        }
+        for (_, (call, live)) in calls {
+            if !live {
+                findings.push(Finding::DeadRule {
+                    node: node.name.clone(),
+                    call: *call,
+                });
+            }
+        }
+    }
+    compiler.compiled.findings = findings;
+    compiler.compiled
+}
+
+/// One bid on offer, and the hands eligible for it
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offer {
+    /// The generic node offering it
+    pub node: String,
+    /// The call
+    pub call: Call,
+    /// The hands eligible to make it
+    pub hands: StateSet,
+}
+
+/// How far eligibility alone is from choosing a bid
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ambiguity {
+    /// Every bid on offer
+    pub offers: Vec<Offer>,
+    /// The hands with exactly this many eligible bids, by index
+    pub by_count: Vec<StateSet>,
+    /// Every pair of offers sharing hands, by index, and the hands they share
+    pub contests: Vec<(usize, usize, StateSet)>,
+}
+
+/// Measure the available nodes at one point in the auction, ignoring discriminators
+#[must_use]
+pub fn ambiguity(authored: &Authored, calls: &[Call], universe: &Universe) -> Ambiguity {
+    let partner = universe.all();
+    let nothing_shown = core::array::from_fn(|_| universe.all());
+    let offers: Vec<Offer> = bids(authored, calls, universe, &nothing_shown)
+        .into_iter()
+        .map(|bound| Offer {
+            node: bound.node,
+            call: bound.call,
+            hands: bound.eligible.resolve(&partner, universe).set(universe),
+        })
+        .collect();
+
+    let counts: Vec<usize> = (0..universe.len())
+        .map(|index| offers.iter().filter(|offer| offer.hands.contains(index)).count())
+        .collect();
+    let by_count = (0..=offers.len())
+        .map(|count| {
+            let mut hands = universe.all();
+            for (index, _) in counts.iter().enumerate().filter(|(_, found)| **found != count) {
+                hands.remove(index);
+            }
+            hands
+        })
+        .collect();
+
+    let mut contests = Vec::new();
+    for (first, a) in offers.iter().enumerate() {
+        for (second, b) in offers.iter().enumerate().skip(first + 1) {
+            let shared = a.hands.and(&b.hands);
+            if !shared.is_empty() {
+                contests.push((first, second, shared));
+            }
+        }
+    }
+
+    Ambiguity {
+        offers,
+        by_count,
+        contests,
+    }
+}
+
+/// Every bid the generic nodes available here stand for, given what each seat
+/// has shown, or none if the auction is over
+fn bids(authored: &Authored, calls: &[Call], universe: &Universe, shown: &[StateSet; 4]) -> Vec<Bound> {
+    let mut auction = Auction::new();
+
+    if auction.try_extend(calls.iter().copied()).is_err() || auction.has_ended() {
+        return Vec::new();
+    }
+    let view = AuctionView::new(calls, universe, shown);
+    authored
+        .nodes
+        .iter()
+        .filter(|node| node.is_available(&view))
+        .flat_map(|node| node.bind(&view, &auction))
+        .collect()
+}
+
+/// One discriminator's opinion on a pair of bids
+struct Step {
+    name: String,
+    x_wins: Pred,
+    y_wins: Pred,
+}
+
+/// The hands where X beats Y: the first step with an opinion decides
+fn beats(steps: &[Step]) -> Pred {
+    steps.iter().rev().fold(never(), |later, step| {
+        any(vec![step.x_wins.clone(), all(vec![not(step.y_wins.clone()), later])])
+    })
+}
+
+/// The same steps from Y's side
+fn swapped(steps: &[Step]) -> Vec<Step> {
+    steps
+        .iter()
+        .map(|step| Step {
+            name: step.name.clone(),
+            x_wins: step.y_wins.clone(),
+            y_wins: step.x_wins.clone(),
+        })
+        .collect()
+}
+
+struct Compiler<'a> {
+    authored: &'a Authored,
+    universe: &'a Universe,
+    compiled: Compiled,
+    used: BTreeSet<String>,
+    /// Pairs of discriminators already reported as conflicting
+    conflicts: BTreeSet<(String, String)>,
+    /// Whether each bid of each generic node fired anywhere
+    live: BTreeMap<(String, String), (Call, bool)>,
+}
+
+impl Compiler<'_> {
+    /// Whether any generic node offers a bid here
+    fn has_bids(&self, calls: &[Call], knowledge: &[StateSet; 4]) -> bool {
+        !bids(self.authored, calls, self.universe, knowledge).is_empty()
+    }
+
+    /// Compile the next point with bids on offer: here, or after a silent opponent
+    fn descend(&mut self, calls: &[Call], knowledge: [StateSet; 4]) {
+        if self.has_bids(calls, &knowledge) {
+            self.compile_position(calls, knowledge);
+            return;
+        }
+
+        let mut next = calls.to_vec();
+        next.push(Call::Pass);
+        if self.has_bids(&next, &knowledge) {
+            self.compile_position(&next, knowledge);
+        }
+    }
+
+    /// The discriminator steps deciding between two bids, X's side first
+    fn steps(&mut self, position: &str, x: &Bound, y: &Bound) -> Vec<Step> {
+        let authored = self.authored;
+
+        if x.node == y.node {
+            let (Some(x_suit), Some(y_suit)) = (x.suit, y.suit) else {
+                return Vec::new();
+            };
+            let node = authored.nodes.iter().find(|node| node.name == x.node);
+            return node
+                .map(GenericNode::suit_discriminators)
+                .unwrap_or_default()
+                .iter()
+                .map(|discriminator| Step {
+                    name: format!("{}: {}", x.node, discriminator.name),
+                    x_wins: discriminator.prefers(x_suit, y_suit),
+                    y_wins: discriminator.prefers(y_suit, x_suit),
+                })
+                .collect();
+        }
+
+        let covering: Vec<_> = authored
+            .discriminators
+            .iter()
+            .filter(|discriminator| discriminator.covers(&x.node, &y.node))
+            .collect();
+
+        if let [first, second, ..] = covering[..] {
+            let pair = (first.name.clone(), second.name.clone());
+            if self.conflicts.insert(pair) {
+                self.compiled.findings.push(Finding::DiscriminatorConflict {
+                    node: position.to_owned(),
+                    first: first.name.clone(),
+                    second: second.name.clone(),
+                });
+            }
+        }
+
+        covering
+            .first()
+            .map(|discriminator| Step {
+                name: discriminator.name.clone(),
+                x_wins: discriminator.beats(x, y),
+                y_wins: discriminator.beats(y, x),
+            })
+            .into_iter()
+            .collect()
+    }
+
+    fn compile_position(&mut self, calls: &[Call], knowledge: [StateSet; 4]) {
+        let universe = self.universe;
+        let name = node_name(calls);
+        let position = calls.len() % 4;
+        let reach = knowledge[position].clone();
+        let partner = &knowledge[(position + 2) % 4];
+
+        let mut bids = bids(self.authored, calls, universe, &knowledge);
+        for bid in &mut bids {
+            bid.eligible = bid.eligible.resolve(partner, universe);
+        }
+
+        let eligible: Vec<StateSet> = bids
+            .iter()
+            .map(|bid| bid.eligible.set(universe).and(&reach))
+            .collect();
+
+        let mut steps = BTreeMap::new();
+        for (index, x) in bids.iter().enumerate() {
+            for (offset, y) in bids.iter().enumerate().skip(index + 1) {
+                let pair = self.steps(&name, x, y);
+                self.decide(&name, &pair, x, y, eligible[index].and(&eligible[offset]));
+                steps.insert((index, offset), pair);
+            }
+        }
+
+        let mut rules = Vec::new();
+        let mut sets = Vec::new();
+        for (index, x) in bids.iter().enumerate() {
+            let mut parts = vec![x.eligible.clone()];
+
+            for (offset, y) in bids.iter().enumerate().filter(|(offset, _)| *offset != index) {
+                let beaten = if index < offset {
+                    beats(&swapped(&steps[&(index, offset)]))
+                } else {
+                    beats(&steps[&(offset, index)])
+                };
+                parts.push(any(vec![not(y.eligible.clone()), not(beaten)]));
+            }
+
+            let pred = all(parts).resolve(partner, universe);
+            let hands = pred.set(universe).and(&reach);
+
+            let key = (x.node.clone(), x.call.to_string());
+            self.live.entry(key).or_insert((x.call, false)).1 |= !hands.is_empty();
+
+            sets.push(hands);
+            rules.push(Rule::new(x.call, pred).from_generic(x.node.clone()));
+        }
+
+        let won = sets.iter().fold(self.empty(), |so_far, set| so_far.or(set));
+        let contested = eligible.iter().fold(self.empty(), |so_far, set| so_far.or(set));
+        let lost = contested.minus(&won);
+
+        if let Some(example) = universe.example(&lost) {
+            self.compiled.findings.push(Finding::DiscriminatorCycle {
+                node: name,
+                count: lost.count(),
+                example,
+            });
+        }
+
+        // The default: never authored, so never a mistake if nothing reaches it.
+        rules.push(Rule::otherwise(Call::Pass).from_generic("default pass"));
+        sets.push(reach.minus(&won));
+
+        let children: Vec<(Call, StateSet)> = rules.iter().map(|rule| rule.call).zip(sets).collect();
+
+        self.compiled.system.positions.push(Position {
+            auction: calls.to_vec(),
+            rules,
+        });
+
+        for (call, hands) in children {
+            if !hands.is_empty() {
+                let mut after = knowledge.clone();
+                after[position] = hands;
+
+                let mut next = calls.to_vec();
+                next.push(call);
+                self.descend(&next, after);
+            }
+        }
+    }
+
+    fn empty(&self) -> StateSet {
+        self.universe.set_where(|_| false)
+    }
+
+    /// Run the steps over the contested hands, reporting any left undecided
+    fn decide(&mut self, position: &str, steps: &[Step], x: &Bound, y: &Bound, contested: StateSet) {
+        let mut remaining = contested;
+
+        for step in steps {
+            let opinion = any(vec![step.x_wins.clone(), step.y_wins.clone()]);
+            let decided = remaining.and(&opinion.set(self.universe));
+
+            if !decided.is_empty() {
+                self.used.insert(step.name.clone());
+                remaining = remaining.minus(&decided);
+            }
+        }
+
+        if let Some(example) = self.universe.example(&remaining) {
+            self.compiled.findings.push(Finding::NeedsDiscriminator {
+                node: position.to_owned(),
+                first: x.call,
+                second: y.call,
+                count: remaining.count(),
+                example,
+            });
+        }
+    }
+}

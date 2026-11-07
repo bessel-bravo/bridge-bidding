@@ -1,15 +1,24 @@
 //! Command-line interface.
 
-use bridge_bidding::abstractions::fit::{FIT_KINDS, FitStatus, sided_status};
+use bridge_bidding::abstractions::fit::{SIDED_FITS, sided_status};
+use bridge_bidding::abstractions::knowledge::Status;
 use bridge_bidding::abstractions::private::HandFacts;
-use bridge_bidding::abstractions::state::{HandState, Universe};
+use bridge_bidding::abstractions::state::{HandState, StateSet, Universe};
 use bridge_bidding::abstractions::vocabulary;
 use bridge_bidding::board::Board;
-use bridge_bidding::check::{Analysis, Proof, check, node_name};
+use bridge_bidding::check::{Analysis, Finding, Proof, check, node_name};
 use bridge_bidding::io::pbn::{self, PbnBoard};
-use bridge_bidding::system::{System, When, demo};
+use bridge_bidding::prove::necessity;
+use bridge_bidding::system::flatten::{Branch, FlatPosition, flatten};
+use bridge_bidding::system::compile::{ambiguity, compile};
+use bridge_bidding::system::author::Authored;
+use bridge_bidding::system::view::AuctionView;
+use bridge_bidding::system::{System, When, opening};
 use contract_bridge::auction::Call;
-use contract_bridge::{FullDeal, Hand, Seat, Suit};
+use contract_bridge::deck::full_deal;
+use contract_bridge::{AbsoluteVulnerability, FullDeal, Hand, Seat, Suit};
+use rand::SeedableRng;
+use rand::rngs::StdRng;
 use std::error::Error;
 use std::process::ExitCode;
 
@@ -18,8 +27,12 @@ Usage:
   bridge-bidding hand <HAND>      Print facts about a hand, e.g. AKQ2.KJ3.Q72.J54
   bridge-bidding deal <DEAL>      Print facts about each hand of a PBN deal string
   bridge-bidding replay <FILE>    Replay every board in a PBN file
-  bridge-bidding check            Prove the demo system consistent, or list why not
-  bridge-bidding proofs           Print what each call of the demo system proves
+  bridge-bidding ambiguity        Show which discriminators the openings need
+  bridge-bidding check            Prove the system consistent, and test its discriminators
+  bridge-bidding tree [CALL...]   Print a position as an if/else list
+  bridge-bidding proofs [CALL...] Print what each call at a position proves
+  bridge-bidding deals <COUNT> [SEED]
+                                  Bid random deals, North dealing
   bridge-bidding bid <HAND> [CALL...]
                                   Choose a call for a hand after these calls";
 
@@ -32,8 +45,12 @@ fn main() -> ExitCode {
         ["deal", deal] => print_deal(deal),
         ["replay", path] => replay_file(path),
         ["check"] => print_check(),
-        ["proofs"] => print_proofs(),
+        ["proofs", ref calls @ ..] => print_proofs(calls),
+        ["tree", ref calls @ ..] => print_tree(calls),
+        ["ambiguity"] => print_ambiguity(),
         ["bid", hand, ref calls @ ..] => print_bid(hand, calls),
+        ["deals", count] => print_deals(count, None),
+        ["deals", count, seed] => print_deals(count, Some(seed)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -68,54 +85,126 @@ fn print_seats(deal: &FullDeal) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn analyze(universe: &Universe) -> Analysis {
-    check(&demo::system(), &vocabulary::all(), universe)
+/// A compiled system, everything wrong with it, and what its calls prove
+struct Loaded {
+    universe: Universe,
+    authored: Authored,
+    system: System,
+    findings: Vec<Finding>,
+    analysis: Analysis,
+}
+
+impl Loaded {
+    fn new(authored: &Authored) -> Self {
+        let universe = Universe::new();
+        let compiled = compile(authored, &universe);
+        let analysis = check(&compiled.system, &vocabulary::all(), &universe);
+        let findings = compiled.findings.into_iter().chain(analysis.findings.clone()).collect();
+
+        Self {
+            universe,
+            authored: authored.clone(),
+            system: compiled.system,
+            findings,
+            analysis,
+        }
+    }
+
+    /// The system being built
+    fn mine() -> Self {
+        Self::new(&opening::authored())
+    }
+
+    fn flat(&self) -> Vec<FlatPosition> {
+        flatten(&self.system, &self.analysis, &self.universe)
+    }
+
+    fn flat_node(&self, calls: &[Call]) -> Result<FlatPosition, Box<dyn Error>> {
+        self.flat()
+            .into_iter()
+            .find(|node| node.auction == calls)
+            .ok_or_else(|| format!("no rules after {}", node_name(calls)).into())
+    }
+
+    fn findings_at(&self, calls: &[Call]) -> Vec<&Finding> {
+        let prefix = format!("{}:", node_name(calls));
+        self.findings
+            .iter()
+            .filter(|finding| finding.to_string().starts_with(&prefix))
+            .collect()
+    }
+}
+
+fn parse_calls(calls: &[&str]) -> Result<Vec<Call>, Box<dyn Error>> {
+    calls
+        .iter()
+        .map(|call| match call.as_bytes().first() {
+            // `Call::from_str` panics on a leading multi-byte character.
+            Some(byte) if byte.is_ascii() => Ok(call.parse::<Call>()?),
+            _ => Err(format!("invalid call {call:?}").into()),
+        })
+        .collect()
+}
+
+/// Whether a finding is about a later seat, which repeats the first seat
+fn is_later_seat(finding: &Finding) -> bool {
+    finding.to_string().starts_with("P")
 }
 
 fn print_check() -> Result<ExitCode, Box<dyn Error>> {
-    let universe = Universe::new();
-    let analysis = analyze(&universe);
+    let loaded = Loaded::mine();
+    let mut passed = true;
 
-    if analysis.findings.is_empty() {
+    if loaded.findings.is_empty() {
         println!(
             "Consistent: {} calls checked over {} hand states.",
-            analysis.proofs.len(),
-            universe.len()
+            loaded.analysis.proofs.len(),
+            loaded.universe.len()
         );
-        return Ok(ExitCode::SUCCESS);
+    } else {
+        passed = false;
+        let (later, first): (Vec<&Finding>, Vec<&Finding>) =
+            loaded.findings.iter().partition(|finding| is_later_seat(finding));
+        for finding in first {
+            println!("{finding}");
+        }
+        if !later.is_empty() {
+            println!("(and {} more in later seats, repeating the above)", later.len());
+        }
     }
-    for finding in &analysis.findings {
-        println!("{finding}");
+
+    println!("\nDiscriminators (states summed over every position they apply to)");
+    for necessity in necessity(&opening::authored(), &loaded.universe) {
+        if necessity.is_needed() {
+            println!("  needed      {}: dropping it leaves {} tied states", necessity.name, necessity.ties);
+        } else {
+            println!(
+                "  not needed  {}: a choice; dropping it changes the call for {} states",
+                necessity.name, necessity.changes
+            );
+        }
     }
-    Ok(ExitCode::FAILURE)
+
+    Ok(if passed { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
-fn print_proofs() -> Result<ExitCode, Box<dyn Error>> {
-    let universe = Universe::new();
-    let system = demo::system();
-    let mut last = None;
+fn print_proofs(calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
+    let calls = parse_calls(calls)?;
+    let loaded = Loaded::mine();
+    let node = loaded.flat_node(&calls)?;
 
-    for proof in analyze(&universe).proofs {
-        if last.as_ref() != Some(&proof.auction) {
-            println!("\n{}", node_name(&proof.auction));
-            last = Some(proof.auction.clone());
-        }
-        print_proof(&universe, &system, &proof);
+    println!("{}", node_name(&calls));
+    for proof in loaded.analysis.proofs.iter().filter(|proof| proof.auction == calls) {
+        let branch = node.branches.iter().find(|branch| branch.call == proof.call);
+        print_proof(&loaded.universe, proof, branch);
     }
     Ok(ExitCode::SUCCESS)
 }
 
-fn print_proof(universe: &Universe, system: &System, proof: &Proof) {
-    let rule = system
-        .nodes
-        .iter()
-        .find(|node| node.auction == proof.auction)
-        .and_then(|node| node.rules.iter().find(|rule| rule.call == proof.call));
-
-    let when = match rule.map(|rule| &rule.when) {
-        Some(When::Pred(pred)) => pred.to_string(),
-        _ => "otherwise".to_owned(),
-    };
+fn print_proof(universe: &Universe, proof: &Proof, branch: Option<&Branch>) {
+    let when = branch
+        .and_then(|branch| branch.condition.as_ref())
+        .map_or_else(|| "otherwise".to_owned(), ToString::to_string);
     println!("  {:<4} when {when}", proof.call.to_string());
 
     if let Some(summary) = universe.summary(&proof.hands) {
@@ -124,19 +213,10 @@ fn print_proof(universe: &Universe, system: &System, proof: &Proof) {
 
     let mut settled = Vec::new();
     for suit in Suit::DESC {
-        for kind in FIT_KINDS {
-            let mut note = |this, other, side: &str| {
-                match sided_status(universe, this, other, suit, kind) {
-                    FitStatus::Proven => settled.push(format!("{suit} {kind}{side} proven")),
-                    FitStatus::Denied => settled.push(format!("{suit} {kind}{side} denied")),
-                    FitStatus::Open => {}
-                }
-            };
-            if kind.is_symmetric() {
-                note(&proof.hands, &proof.partner, "");
-            } else {
-                note(&proof.hands, &proof.partner, " (long here)");
-                note(&proof.partner, &proof.hands, " (short here)");
+        for kind in SIDED_FITS {
+            let status = sided_status(universe, &proof.hands, &proof.partner, suit, kind);
+            if status != Status::Open {
+                settled.push(format!("{suit} me {kind} {status}"));
             }
         }
     }
@@ -145,24 +225,142 @@ fn print_proof(universe: &Universe, system: &System, proof: &Proof) {
     }
 }
 
+fn print_tree(calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
+    let calls = parse_calls(calls)?;
+    let loaded = Loaded::mine();
+
+    print!("{}", loaded.flat_node(&calls)?);
+
+    if let Some(shown) = loaded.analysis.knowledge_at(&calls) {
+        let view = AuctionView::new(&calls, &loaded.universe, shown);
+        println!("  nodes available here:");
+        for node in loaded.authored.nodes.iter().filter(|node| node.is_available(&view)) {
+            println!("    {} (when {})", node.name, node.availability());
+        }
+    }
+    for finding in loaded.findings_at(&calls) {
+        if matches!(finding, Finding::Overlap { .. }) {
+            println!("  but not deterministic: {finding}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_ambiguity() -> Result<ExitCode, Box<dyn Error>> {
+    let universe = Universe::new();
+    let authored = opening::authored().without_discriminators();
+    let report = ambiguity(&authored, &[], &universe);
+    let describe = |hands| universe.summary(hands).map_or_else(String::new, |summary| summary.to_string());
+    let example = |hands| universe.example(hands).map_or_else(String::new, |state| state.to_string());
+
+    println!("What each opening node allows, before any discriminator");
+    for offer in &report.offers {
+        println!("  {:<4} {:>5} states  {}", offer.call.to_string(), offer.hands.count(), describe(&offer.hands));
+    }
+
+    let (within, between): (Vec<_>, Vec<_>) = report
+        .contests
+        .iter()
+        .partition(|(a, b, _)| report.offers[*a].node == report.offers[*b].node);
+
+    println!("\nWithin a node: needs a suit discriminator");
+    for (a, b, hands) in within {
+        let (a, b) = (&report.offers[*a], &report.offers[*b]);
+        println!("  {:<14} {} vs {}: {} states, e.g. {}", a.node, a.call, b.call, hands.count(), example(hands));
+    }
+
+    println!("\nBetween nodes: needs a discriminator naming both");
+    let mut pairs: Vec<(&str, &str, StateSet)> = Vec::new();
+    for (a, b, hands) in between {
+        let (a, b) = (report.offers[*a].node.as_str(), report.offers[*b].node.as_str());
+        match pairs.iter_mut().find(|(x, y, _)| (*x, *y) == (a, b)) {
+            Some(pair) => pair.2 = pair.2.or(hands),
+            None => pairs.push((a, b, hands.clone())),
+        }
+    }
+    for (a, b, hands) in &pairs {
+        println!("  {a} vs {b}: {} states, e.g. {}", hands.count(), example(hands));
+    }
+
+    let nodes: Vec<&str> = authored.nodes.iter().map(|node| node.name.as_str()).collect();
+    println!("\nNever contested: no discriminator needed");
+    for (index, a) in nodes.iter().enumerate() {
+        for b in &nodes[index + 1..] {
+            if !pairs.iter().any(|(x, y, _)| (x, y) == (a, b) || (x, y) == (b, a)) {
+                println!("  {a} vs {b}");
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Bid random deals with North dealing, showing each hand and the auction
+fn print_deals(count: &str, seed: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
+    let count: usize = count.parse()?;
+    let seed: u64 = match seed {
+        Some(seed) => seed.parse()?,
+        None => rand::random(),
+    };
+    let mut rng = StdRng::seed_from_u64(seed);
+    let loaded = Loaded::mine();
+    let flat = loaded.flat();
+
+    println!("{count} deals, North dealing, nobody vulnerable (seed {seed})");
+    for number in 1..=count {
+        let mut board = Board::new(Seat::North, AbsoluteVulnerability::NONE, full_deal(&mut rng));
+        let mut reasons = Vec::new();
+
+        while let Some(seat) = board.to_act() {
+            let calls = board.auction.to_vec();
+            let state = HandState::of(board.deal[seat])?;
+            let branch = flat
+                .iter()
+                .find(|position| position.auction == calls)
+                .and_then(|position| position.choose(&state));
+
+            // Positions with no rules pass, as do hands no rule takes.
+            let call = branch.map_or(Call::Pass, |branch| branch.call);
+            if let Some(condition) = branch.and_then(|branch| branch.condition.as_ref()) {
+                reasons.push(format!("{seat} {call}: {condition}"));
+            }
+            board.auction.try_push(call)?;
+        }
+
+        println!("\nDeal {number}");
+        print_seats(&board.deal)?;
+        println!();
+        print_auction(&board);
+        println!("{}", outcome(&board));
+        for reason in reasons {
+            println!("  {reason}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn print_bid(hand: &str, calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
     let state = HandState::of(hand.parse()?)?;
-    let calls = calls
+    let calls = parse_calls(calls)?;
+    let loaded = Loaded::mine();
+    let node = loaded.flat_node(&calls)?;
+
+    let rules = &loaded.system.positions.iter().find(|node| node.auction == calls).ok_or("no rules")?.rules;
+    let made: Vec<String> = rules
         .iter()
-        .map(|call| match call.as_bytes().first() {
-            Some(byte) if byte.is_ascii() => Ok(call.parse::<Call>()?),
-            _ => Err(format!("invalid call {call:?}").into()),
-        })
-        .collect::<Result<Vec<Call>, Box<dyn Error>>>()?;
+        .filter(|rule| matches!(&rule.when, When::Pred(pred) if pred.holds(&state)))
+        .map(|rule| rule.call.to_string())
+        .collect();
+    if made.len() > 1 {
+        println!("{}  because no discriminator decides between them", made.join(" or "));
+        return Ok(ExitCode::SUCCESS);
+    }
 
-    let system = demo::system();
-    let Some(rule) = system.choose(&calls, &state) else {
-        return Err(format!("no rules after {}", node_name(&calls)).into());
+    let Some(branch) = node.choose(&state) else {
+        return Err(format!("no call for this hand after {}", node_name(&calls)).into());
     };
-
-    match &rule.when {
-        When::Pred(pred) => println!("{}  because {pred}", rule.call),
-        When::Otherwise => println!("{}  because no other call applies", rule.call),
+    match &branch.condition {
+        Some(pred) => println!("{}  because {pred}", branch.call),
+        None => println!("{}  because no earlier call applies", branch.call),
     }
     Ok(ExitCode::SUCCESS)
 }

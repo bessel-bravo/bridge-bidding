@@ -5,4 +5,5 @@ pub mod board;
 pub mod check;
 pub mod constraint;
 pub mod io;
+pub mod prove;
 pub mod system;

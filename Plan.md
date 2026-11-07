@@ -154,7 +154,53 @@ Suits are interchangeable except through named distinguishers (for example, whic
 
 **What the checker proves**, at every node: overlaps, holes, dead rules (including rules contradicting a player's earlier proofs), unsound claims (like 4♥ claiming 25+ when the hands reaching it can't guarantee that), illegal calls, duplicate rules, unreachable nodes, and malformed abstractions. It proves the rules consistent, not that they're good bridge.
 
-**Current limits.** Rules are Rust data in `src/system/demo.rs`, a placeholder slice rather than a real system; the file format comes later. Opponents are assumed silent. Claims bound partner's hand independently of ours, which can only make a claim harder to prove.
+### Authoring layers
+
+Systems are authored generically, then compiled to the literal tree that gets proved.
+
+```text
+Generic nodes + discriminators      src/system/author.rs   (generic)
+        | compile                   src/system/compile.rs
+        v
+System of Nodes keyed by Vec<Call>  src/system.rs          (literal)
+        | check                     src/check.rs           (exact proofs)
+        v
+Ordered if/else per position        src/system/flatten.rs  (core abstractions)
+```
+
+- **Position keys stay `Vec<Call>`**, matching `contract-bridge`, pons and PBN. A compiled `Position` is one literal point in the auction. Literal keys can't share (`1♥` and `P 1♥` differ), so sharing lives in generic nodes, which match on `AuctionView` roles (`src/system/view.rs`).
+- **Generic node:** one bidding decision, written once: where it's available, optionally which generic suits it ranges over (`for_each_suit(role)`), what it bids (`bid(level, SUIT)` for the bound suit, or `bid(level, strain)` for a fixed strain), and which hands may bid it. Suit roles are major, minor, any, partner's, unbid and so on, and bind to real suits wherever the node is available. There's no ordering of nodes: at each position, every available node offers its bids.
+- **Public goes in `available`, private in `when`.** `available` is data, not code (`src/system/available.rs`), so it prints and explains itself. Its atoms read only public information: `role(...)`, `call_count(n)`, and `shows(who, fact)` for what a seat's calls have proved, combined with `.and()`, `.or()` and `!`. For example, `role(Role::Responder).and(shows(Who::Partner, at_least(Suit::Diamonds, 4)))`. `when` reads the bidder's own hand. Partnership facts like `partnership(CombinedHcp(25), Proven)` go in `when`, since they combine this hand with partner's proofs.
+- **Suit discriminator:** chooses between the suits of one generic node, such as longest suit then higher-ranking. It only ever sees suits, and only a node with `for_each_suit` can have one or bid `SUIT`; the compiler enforces both.
+- **Discriminator:** chooses between bids of different nodes, and names the set of nodes it may decide between. `Discriminator::in_order(&[...])` prefers whichever is listed first. Two nodes sharing hands with no discriminator naming both is an error, so every choice between nodes is deliberate.
+- **Pass** is the default wherever any node is available: it takes every hand no bid takes, and what it proves is derived.
+- **Compiled rule:** eligible, and not beaten by any other eligible bid. It's an ordinary `Pred`, so the winner is always eligible and `check` proves discriminators unchanged.
+- **Findings from compiling:** `NeedsDiscriminator`, `DiscriminatorCycle` (circular or contradictory, so eligible hands have no winner), `UnusedDiscriminator`, `DiscriminatorConflict` (two discriminators for one pair), `NeverAvailable`, and `DeadRule` for a node bid that can never fire anywhere. A hand no discriminator decides makes every bid it is eligible for, so `check` reports it as an `Overlap` and what each call proves stays sound.
+- **Derived abstractions are free:** `named()` gives a definition a name, and `expand()` decompiles it to core. `check_definable` proves any other abstraction only uses boundaries core can already see, so it adds no proof cost. If it splits a core cell, it needs its own scope or a wider base. Core is `vocabulary::all()`.
+- **Flatten is exact:** it only drops a term if the branch still selects the same hands. Only its brevity is best effort.
+
+### Openings as authored
+
+`src/system/opening.rs` holds the first real rules: the opening nodes, their discriminators and assertions. Every node is available only while nobody has bid. The opener makes the first bid, and opening bids prove that.
+
+| Node | Proves | Calls |
+|---|---|---|
+| 1NT opening | balanced, 15-17 | 1NT |
+| Major opening | 12+, 5+ in the suit | 1♠, 1♥ |
+| Minor opening | 12+, 4+ in the suit or 3+ clubs | 1♦, 1♣ |
+| Weak opening | 6-11, 6+ in the suit | 2♠, 2♥, 2♦, 2♣ (placeholder level) |
+
+Discriminators: within each suited node, the longest suit, then the higher-ranking; between nodes, 1NT, then major, then minor. Weak openings need no discriminator against the others, because no hand is eligible for both.
+
+`cargo run -- ambiguity` shows what's needed before discriminating. `cargo run -- check` proves the result consistent and deterministic. Pass proves only what the openings leave: 22 states of exactly ♠4 ♥4 ♦3 ♣2 with 12-14 or 18+ have no opening, so Pass does not prove 11 or fewer.
+
+**Assertions** (`src/prove.rs`) are statements the system should make true, written as test cases with `assert_proves`. Each is proved over every hand that reaches the call, or the test fails listing the hands that break it. `pass_proves_eleven_or_fewer` in `tests/opening.rs` is known false, because of the 4=4=3=2 hands above, and is marked `should_panic` until they open.
+
+**Discriminator necessity**: `check` drops each discriminator in turn and recompiles. It's needed if that leaves ties, and otherwise a choice that only changes calls. Compiling proves a tie-breaker is needed only when dropping it leaves a tie. "Longest suit" isn't needed in that sense, since higher-ranking alone orders every pair; it's a choice that changes calls.
+
+`cargo run -- deals 10 [SEED]` bids random deals with North dealing, and prints the seed so a run can be replayed.
+
+**Current limits.** Rules are Rust data; a file format comes later. Opponents are assumed silent. Partnership facts bound partner's hand independently of ours, which can only make them harder to prove. A node bid that can't fire at some positions it's available in (a 12+ bid by a passed hand) isn't reported; only one that can't fire anywhere is.
 
 ## 6. Roadmap
 

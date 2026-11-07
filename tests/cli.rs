@@ -53,27 +53,69 @@ fn replay_reports_each_board_and_fails_on_the_illegal_one() {
 }
 
 #[test]
-fn check_proves_the_demo_system() {
-    let output = run(&["check"]);
-    assert!(output.status.success());
-    assert!(stdout(&output).contains("over 15152 hand states"));
+fn ambiguity_lists_the_discriminators_the_openings_need() {
+    let text = stdout(&run(&["ambiguity"]));
+    assert!(text.contains("major opening  1♠ vs 1♥: 288 states"), "{text}");
+    assert!(text.contains("1NT opening vs major opening: 18 states"), "{text}");
+    assert!(text.contains("Never contested: no discriminator needed\n  1NT opening vs weak opening"), "{text}");
 }
 
 #[test]
-fn proofs_show_what_pass_denies() {
+fn check_proves_consistency_and_tests_each_discriminator() {
+    let output = run(&["check"]);
+    assert!(output.status.success());
+
+    let text = stdout(&output);
+    assert!(text.starts_with("Consistent:"), "{text}");
+    assert!(text.contains("not needed  major opening: longest suit"), "{text}");
+    assert!(text.contains("needed      major opening: higher-ranking suit"), "{text}");
+}
+
+#[test]
+fn tree_prints_a_position_as_an_if_else_list() {
+    let text = stdout(&run(&["tree"]));
+    assert!(text.starts_with("opening\n  if 15-17 HCP, balanced: 1NT\n"), "{text}");
+    assert!(text.contains("  else: P"), "{text}");
+}
+
+#[test]
+fn proofs_show_what_each_opening_proves() {
     let text = stdout(&run(&["proofs"]));
-    assert!(text.contains("proves 0-11 HCP"), "{text}");
+    assert!(text.contains("proves 12-37 HCP  ♠ 0-4  ♥ 0-4  ♦ 4-12  ♣ 0-6"), "{text}");
 }
 
 #[test]
 fn bid_picks_a_call_and_says_why() {
-    let text = stdout(&run(&["bid", "A2.AKQ32.K32.432"]));
-    assert!(text.starts_with("1♥  because 12+ HCP"), "{text}");
+    let text = stdout(&run(&["bid", "A2.AKJ32.Q32.432"]));
+    assert!(text.starts_with("1♥  because 12+ HCP, ♥ 5+"), "{text}");
 
-    let text = stdout(&run(&["bid", "K32.K432.A432.32", "1H", "P"]));
-    assert!(text.starts_with("P"), "{text}");
-    let text = stdout(&run(&["bid", "K32.K432.A432.A2", "1H", "P"]));
-    assert!(text.starts_with("4♥"), "{text}");
+    // 16 HCP and 5-3-3-2: 1NT outranks the major.
+    let text = stdout(&run(&["bid", "A2.AKQ32.K32.432"]));
+    assert!(text.starts_with("1NT  because 15-17 HCP, balanced"), "{text}");
+}
+
+#[test]
+fn tree_says_which_nodes_are_available_and_why() {
+    let text = stdout(&run(&["tree"]));
+    assert!(text.contains("  nodes available here:\n    1NT opening (when nobody has bid)"), "{text}");
+}
+
+#[test]
+fn deals_bid_the_same_way_for_the_same_seed() {
+    let first = run(&["deals", "3", "7"]);
+    assert!(first.status.success());
+    let text = stdout(&first);
+
+    assert!(text.starts_with("3 deals, North dealing, nobody vulnerable (seed 7)"), "{text}");
+    assert_eq!(text.matches("\nDeal ").count(), 3, "{text}");
+    assert_eq!(text, stdout(&run(&["deals", "3", "7"])));
+}
+
+#[test]
+fn tree_rejects_an_unauthored_position() {
+    let output = run(&["tree", "7N"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("no rules after"));
 }
 
 #[test]

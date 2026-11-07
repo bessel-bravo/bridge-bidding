@@ -232,6 +232,11 @@ impl StateSet {
         Self(self.0.iter().zip(&other.0).map(|(a, b)| a & !b).collect())
     }
 
+    /// Remove the state at this position
+    pub fn remove(&mut self, index: usize) {
+        self.0[index / 64] &= !(1 << (index % 64));
+    }
+
     /// Whether the set has no states
     #[must_use]
     pub fn is_empty(&self) -> bool {

@@ -8,8 +8,9 @@
 use crate::abstractions::abstraction::Abstraction;
 use crate::abstractions::fit::is_fit;
 use crate::abstractions::state::{HandState, StateSet, Universe};
-use crate::system::{Claim, Node, Rule, System, When};
+use crate::system::{Claim, Position, Rule, System, When};
 use contract_bridge::auction::{Auction, Call, IllegalCall};
+use std::collections::HashMap;
 use std::sync::Arc;
 use thiserror::Error;
 
@@ -41,6 +42,8 @@ pub enum Finding {
         example: HandState,
     },
     /// No hand can make this call, given what was already proved
+    ///
+    /// For a generic node, `node` names it, and it can't fire anywhere.
     #[error("{node}: {call} can never be made")]
     DeadRule {
         /// The auction
@@ -110,6 +113,62 @@ pub enum Finding {
         /// The class index
         class: usize,
     },
+    /// Two bids compete for hands and no discriminator decides between them
+    #[error("{node}: {first} and {second} need a discriminator for {count} states, e.g. {example}")]
+    NeedsDiscriminator {
+        /// The auction
+        node: String,
+        /// One call
+        first: Call,
+        /// The other call
+        second: Call,
+        /// How many states are undecided
+        count: usize,
+        /// One of them
+        example: HandState,
+    },
+    /// Discriminators go in a circle or contradict, so eligible hands have no winner
+    #[error("{node}: discriminators leave no winner for {count} eligible states, e.g. {example}")]
+    DiscriminatorCycle {
+        /// The auction
+        node: String,
+        /// How many states are affected
+        count: usize,
+        /// One of them
+        example: HandState,
+    },
+    /// A discriminator never decided anything
+    #[error("discriminator {discriminator} never decides anything")]
+    UnusedDiscriminator {
+        /// The discriminator
+        discriminator: String,
+    },
+    /// Two discriminators both claim to decide between the same two nodes
+    #[error("{node}: discriminators {first} and {second} both decide between the same nodes")]
+    DiscriminatorConflict {
+        /// The auction
+        node: String,
+        /// One discriminator
+        first: String,
+        /// The other discriminator
+        second: String,
+    },
+    /// A generic node is never available anywhere the auction reaches
+    #[error("generic node {node} is never available")]
+    NeverAvailable {
+        /// The generic node
+        node: String,
+    },
+    /// An abstraction draws a boundary that core abstractions can't express
+    #[error("abstraction {abstraction}: splits a core cell, separating {first} from {second}")]
+    NotDefinable {
+        /// The abstraction
+        abstraction: String,
+        /// A state in one class
+        first: HandState,
+        /// A state in another, indistinguishable by core abstractions
+        second: HandState,
+    },
     /// No hand falls in a class
     #[error("abstraction {abstraction}: class {class} is empty")]
     EmptyClass {
@@ -140,6 +199,19 @@ pub struct Analysis {
     pub findings: Vec<Finding>,
     /// What each reachable call proves, in tree order
     pub proofs: Vec<Proof>,
+    /// The hands each seat can hold at each reachable point, by call order
+    pub positions: Vec<(Vec<Call>, [StateSet; 4])>,
+}
+
+impl Analysis {
+    /// The hands each seat can hold after these calls, by call order
+    #[must_use]
+    pub fn knowledge_at(&self, auction: &[Call]) -> Option<&[StateSet; 4]> {
+        self.positions
+            .iter()
+            .find(|(calls, _)| calls == auction)
+            .map(|(_, knowledge)| knowledge)
+    }
 }
 
 /// Print an auction, naming the root
@@ -152,13 +224,41 @@ pub fn node_name(auction: &[Call]) -> String {
     calls.join(" ")
 }
 
+/// Prove an abstraction costs nothing: its classes are unions of core cells
+///
+/// A core cell is the hands that every core abstraction treats alike.  If an
+/// abstraction never splits one, it can be written in terms of the core.  If
+/// it does, it needs its own scope, or a wider base.
+#[must_use]
+pub fn check_definable(
+    abstraction: &Abstraction,
+    core: &[Arc<Abstraction>],
+    universe: &Universe,
+) -> Option<Finding> {
+    let mut cells = HashMap::new();
+
+    for state in universe.iter(&universe.all()) {
+        let cell: Vec<Option<usize>> = core.iter().map(|core| core.classify(state)).collect();
+        let (first, class) = *cells.entry(cell).or_insert((*state, abstraction.classify(state)));
+
+        if class != abstraction.classify(state) {
+            return Some(Finding::NotDefinable {
+                abstraction: abstraction.name.clone(),
+                first,
+                second: *state,
+            });
+        }
+    }
+    None
+}
+
 /// Check a system and the abstractions it stands on
 #[must_use]
 pub fn check(system: &System, abstractions: &[Arc<Abstraction>], universe: &Universe) -> Analysis {
     let mut walker = Walker {
         system,
         universe,
-        visited: vec![false; system.nodes.len()],
+        visited: vec![false; system.positions.len()],
         analysis: Analysis::default(),
     };
 
@@ -168,7 +268,7 @@ pub fn check(system: &System, abstractions: &[Arc<Abstraction>], universe: &Univ
 
     walker.walk(&[], core::array::from_fn(|_| universe.all()));
 
-    for (node, _) in system.nodes.iter().zip(&walker.visited).filter(|(_, seen)| !**seen) {
+    for (node, _) in system.positions.iter().zip(&walker.visited).filter(|(_, seen)| !**seen) {
         walker.analysis.findings.push(Finding::UnreachableNode {
             node: node_name(&node.auction),
         });
@@ -185,7 +285,7 @@ struct Walker<'a> {
 
 impl Walker<'_> {
     fn node_at(&self, auction: &[Call]) -> Option<usize> {
-        self.system.nodes.iter().position(|node| node.auction == auction)
+        self.system.positions.iter().position(|node| node.auction == auction)
     }
 
     /// Check the node at this auction, if any, then the nodes below it
@@ -197,11 +297,13 @@ impl Walker<'_> {
             return;
         };
         let system = self.system;
-        let node = &system.nodes[index];
+        let node = &system.positions[index];
 
         if core::mem::replace(&mut self.visited[index], true) {
             return;
         }
+
+        self.analysis.positions.push((auction.to_vec(), knowledge.clone()));
 
         let position = auction.len() % 4;
         let reach = &knowledge[position];
@@ -214,10 +316,12 @@ impl Walker<'_> {
 
         for (rule, hands) in node.rules.iter().zip(sets) {
             if hands.is_empty() {
-                self.analysis.findings.push(Finding::DeadRule {
-                    node: node_name(auction),
-                    call: rule.call,
-                });
+                if rule.origin.is_none() {
+                    self.analysis.findings.push(Finding::DeadRule {
+                        node: node_name(auction),
+                        call: rule.call,
+                    });
+                }
                 continue;
             }
 
@@ -239,6 +343,7 @@ impl Walker<'_> {
 
             let mut next = auction.to_vec();
             next.push(call);
+            self.analysis.positions.push((next.clone(), after.clone()));
             if self.node_at(&next).is_none() {
                 next.push(Call::Pass);
             }
@@ -247,7 +352,7 @@ impl Walker<'_> {
     }
 
     /// The hands making each rule's call, before overlaps are resolved
-    fn rule_sets(&self, node: &Node, reach: &StateSet) -> Vec<StateSet> {
+    fn rule_sets(&self, node: &Position, reach: &StateSet) -> Vec<StateSet> {
         let universe = self.universe;
         let explicit: Vec<Option<StateSet>> = node
             .rules
@@ -269,7 +374,7 @@ impl Walker<'_> {
             .collect()
     }
 
-    fn check_coverage(&mut self, node: &Node, reach: &StateSet, sets: &[StateSet]) {
+    fn check_coverage(&mut self, node: &Position, reach: &StateSet, sets: &[StateSet]) {
         let name = node_name(&node.auction);
 
         for (index, (first, first_set)) in node.rules.iter().zip(sets).enumerate() {

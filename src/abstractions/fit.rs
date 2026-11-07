@@ -1,75 +1,75 @@
 //! Partnership fit: a fact about two hands, which neither holds alone.
+//!
+//! A hand only knows its own lengths.  A sided fit pairs a length on my side
+//! with one on partner's, so "me 5-3" is me with 5+ and partner with 3+.
 
+use super::knowledge::Status;
 use super::state::{StateSet, Universe};
 use contract_bridge::Suit;
 use core::fmt;
 
-/// A combination of lengths that makes a fit, longer side first
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FitKind {
-    /// Length needed on the long side
-    pub long: u8,
-    /// Length needed on the short side
-    pub short: u8,
+/// A fit seen from one side: lengths needed here and opposite
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SidedFit {
+    /// Length needed in this hand
+    pub me: u8,
+    /// Length needed in partner's hand
+    pub partner: u8,
 }
 
-/// (4+,4+)
-pub const FOUR_FOUR: FitKind = FitKind { long: 4, short: 4 };
-/// (5+,3+)
-pub const FIVE_THREE: FitKind = FitKind { long: 5, short: 3 };
-/// (6+,2+)
-pub const SIX_TWO: FitKind = FitKind { long: 6, short: 2 };
+/// Me 6+, partner 2+
+pub const SIX_TWO: SidedFit = SidedFit { me: 6, partner: 2 };
+/// Me 5+, partner 3+
+pub const FIVE_THREE: SidedFit = SidedFit { me: 5, partner: 3 };
+/// Me 4+, partner 4+
+pub const FOUR_FOUR: SidedFit = SidedFit { me: 4, partner: 4 };
+/// Me 3+, partner 5+
+pub const THREE_FIVE: SidedFit = SidedFit { me: 3, partner: 5 };
+/// Me 2+, partner 6+
+pub const TWO_SIX: SidedFit = SidedFit { me: 2, partner: 6 };
 
-/// The fits we look for.  Length bands and claims derive from this list.
-pub const FIT_KINDS: [FitKind; 3] = [FOUR_FOUR, FIVE_THREE, SIX_TWO];
+/// Every sided fit.  Length bands and claims derive from this list.
+pub const SIDED_FITS: [SidedFit; 5] = [SIX_TWO, FIVE_THREE, FOUR_FOUR, THREE_FIVE, TWO_SIX];
 
-impl fmt::Display for FitKind {
+impl SidedFit {
+    /// Whether these lengths make this fit
+    #[must_use]
+    pub const fn holds(self, me: u8, partner: u8) -> bool {
+        me >= self.me && partner >= self.partner
+    }
+
+    /// The same fit seen from partner's side
+    #[must_use]
+    pub const fn mirror(self) -> Self {
+        Self {
+            me: self.partner,
+            partner: self.me,
+        }
+    }
+}
+
+impl fmt::Display for SidedFit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}-{}", self.long, self.short)
+        write!(f, "{}-{}", self.me, self.partner)
     }
 }
 
-impl FitKind {
-    /// Whether these lengths make this fit with `this` on the long side
-    #[must_use]
-    pub const fn sided(self, this: u8, other: u8) -> bool {
-        this >= self.long && other >= self.short
-    }
-
-    /// Whether the two sides are the same, as in 4-4
-    #[must_use]
-    pub const fn is_symmetric(self) -> bool {
-        self.long == self.short
-    }
-}
-
-/// Whether two lengths make any fit, either way round
+/// Whether two lengths make any fit
 #[must_use]
-pub fn is_fit(a: u8, b: u8) -> bool {
-    FIT_KINDS.iter().any(|kind| kind.sided(a, b) || kind.sided(b, a))
+pub fn is_fit(me: u8, partner: u8) -> bool {
+    SIDED_FITS.iter().any(|kind| kind.holds(me, partner))
 }
 
-/// The lengths at which a suit changes what fits it can join, ascending
+/// The lengths at which a hand changes which fits it can join, ascending
 #[must_use]
 pub fn length_thresholds() -> Vec<u8> {
-    let mut thresholds: Vec<u8> = FIT_KINDS.iter().flat_map(|kind| [kind.long, kind.short]).collect();
+    let mut thresholds: Vec<u8> = SIDED_FITS.iter().map(|kind| kind.me).collect();
     thresholds.sort_unstable();
     thresholds.dedup();
     thresholds
 }
 
-/// What two sets of hands say about a sided fit
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FitStatus {
-    /// Every pair of hands has it
-    Proven,
-    /// No pair of hands has it
-    Denied,
-    /// Some pairs have it and some don't
-    Open,
-}
-
-/// Status of a fit in a suit, with `this` on the long side
+/// Status of a sided fit in a suit between two sets of hands
 ///
 /// Fits only grow with length, so the shortest and longest holdings decide it.
 /// The two hands are bounded independently, so `Open` may be reported where
@@ -77,22 +77,24 @@ pub enum FitStatus {
 #[must_use]
 pub fn sided_status(
     universe: &Universe,
-    this: &StateSet,
-    other: &StateSet,
+    me: &StateSet,
+    partner: &StateSet,
     suit: Suit,
-    kind: FitKind,
-) -> FitStatus {
-    let lengths = |set| universe.iter(set).map(|state| state.len(suit));
-    let bounds = |set| (lengths(set).min().unwrap_or(0), lengths(set).max().unwrap_or(0));
-    let (this_min, this_max) = bounds(this);
-    let (other_min, other_max) = bounds(other);
+    kind: SidedFit,
+) -> Status {
+    let bounds = |set| {
+        let lengths = || universe.iter(set).map(|state| state.len(suit));
+        (lengths().min().unwrap_or(0), lengths().max().unwrap_or(0))
+    };
+    let (me_min, me_max) = bounds(me);
+    let (partner_min, partner_max) = bounds(partner);
 
-    if kind.sided(this_min, other_min) {
-        FitStatus::Proven
-    } else if kind.sided(this_max, other_max) {
-        FitStatus::Open
+    if kind.holds(me_min, partner_min) {
+        Status::Proven
+    } else if kind.holds(me_max, partner_max) {
+        Status::Open
     } else {
-        FitStatus::Denied
+        Status::Denied
     }
 }
 
@@ -101,12 +103,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fits_are_the_three_listed_kinds_either_way_round() {
-        for (a, b) in [(4, 4), (5, 3), (3, 5), (6, 2), (2, 6), (7, 2)] {
-            assert!(is_fit(a, b), "{a}-{b}");
+    fn fits_are_the_listed_kinds_from_either_side() {
+        for (me, partner) in [(4, 4), (5, 3), (3, 5), (6, 2), (2, 6), (7, 2)] {
+            assert!(is_fit(me, partner), "{me}-{partner}");
         }
-        for (a, b) in [(4, 3), (5, 2), (6, 1), (7, 0), (7, 1), (8, 0)] {
-            assert!(!is_fit(a, b), "{a}-{b}");
+        for (me, partner) in [(4, 3), (5, 2), (6, 1), (7, 0), (7, 1), (8, 0)] {
+            assert!(!is_fit(me, partner), "{me}-{partner}");
+        }
+    }
+
+    #[test]
+    fn every_kind_has_its_mirror_in_the_list() {
+        for kind in SIDED_FITS {
+            assert!(SIDED_FITS.contains(&kind.mirror()), "{kind}");
         }
     }
 

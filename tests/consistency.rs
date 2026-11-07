@@ -1,19 +1,51 @@
 //! The proof model: what calls prove, and that inconsistency can't hide.
 
 use bridge_bidding::abstractions::abstraction::Abstraction;
-use bridge_bidding::abstractions::fit::{FIVE_THREE, FOUR_FOUR, FitStatus, sided_status};
+use bridge_bidding::abstractions::fit::{FIVE_THREE, FOUR_FOUR, SidedFit, sided_status};
+use bridge_bidding::abstractions::knowledge::Status;
 use bridge_bidding::abstractions::private::ShapeClass;
 use bridge_bidding::abstractions::state::{HandState, Universe};
-use bridge_bidding::abstractions::vocabulary::{self, Side, fit_side, hcp, shape, wow};
+use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp, shape, wow};
 use bridge_bidding::check::{Analysis, Finding, Proof, check};
 use bridge_bidding::constraint::{Pred, all, not};
-use bridge_bidding::system::demo::{calls, system};
-use bridge_bidding::system::{Claim, Node, Rule, System, When};
+use bridge_bidding::abstractions::vocabulary::{at_least_as_long, longer};
+use bridge_bidding::constraint::any;
+use bridge_bidding::system::{Claim, Position, Rule, System, When, calls};
 use contract_bridge::Suit;
 use contract_bridge::deck::full_deal;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use std::sync::Arc;
+
+/// A small literal system to check: first-seat openings and one raise
+fn system() -> System {
+    let call = |text| calls(text)[0];
+    let five = |suit| at_least(suit, 5);
+    let no_major = || not(any(vec![five(Suit::Spades), five(Suit::Hearts)]));
+
+    System {
+        positions: vec![
+            Position {
+                auction: Vec::new(),
+                rules: vec![
+                    Rule::new(call("1S"), all(vec![hcp(12..), five(Suit::Spades), at_least_as_long(Suit::Spades, Suit::Hearts)])),
+                    Rule::new(call("1H"), all(vec![hcp(12..), five(Suit::Hearts), longer(Suit::Hearts, Suit::Spades)])),
+                    Rule::new(call("1D"), all(vec![hcp(12..), no_major(), longer(Suit::Diamonds, Suit::Clubs)])),
+                    Rule::new(call("1C"), all(vec![hcp(12..), no_major(), at_least_as_long(Suit::Clubs, Suit::Diamonds)])),
+                    Rule::otherwise(call("P")).claims(vec![Claim::Own(hcp(..=11))]),
+                ],
+            },
+            Position {
+                auction: calls("1H P"),
+                rules: vec![
+                    Rule::new(call("4H"), all(vec![hcp(13..), at_least(Suit::Hearts, 3)]))
+                        .claims(vec![Claim::PartnershipHcp(25), Claim::Fit(Suit::Hearts)]),
+                    Rule::otherwise(call("P")),
+                ],
+            },
+        ],
+    }
+}
 
 fn analyze(universe: &Universe, system: &System) -> Analysis {
     check(system, &vocabulary::all(), universe)
@@ -29,30 +61,36 @@ fn proof(analysis: &Analysis, auction: &str, call: &str) -> Proof {
         .clone()
 }
 
+/// The response position after 1H
+fn responses(system: &mut System) -> &mut Position {
+    let auction = calls("1H P");
+    system.positions.iter_mut().find(|node| node.auction == auction).unwrap()
+}
+
 fn findings(system: &System) -> Vec<Finding> {
     analyze(&Universe::new(), system).findings
 }
 
-/// The demo system with one opening rule replaced
+/// The system with one opening rule replaced
 fn with_opening(call: &str, rule: Rule) -> System {
     let mut system = system();
-    let index = system.nodes[0]
+    let index = system.positions[0]
         .rules
         .iter()
         .position(|rule| rule.call == calls(call)[0])
         .unwrap();
-    system.nodes[0].rules[index] = rule;
+    system.positions[0].rules[index] = rule;
     system
 }
 
 fn without_opening(call: &str) -> System {
     let mut system = system();
-    system.nodes[0].rules.retain(|rule| rule.call != calls(call)[0]);
+    system.positions[0].rules.retain(|rule| rule.call != calls(call)[0]);
     system
 }
 
 fn opening_pred(call: &str) -> Pred {
-    let rule = system().nodes[0]
+    let rule = system().positions[0]
         .rules
         .iter()
         .find(|rule| rule.call == calls(call)[0])
@@ -65,7 +103,7 @@ fn opening_pred(call: &str) -> Pred {
 }
 
 #[test]
-fn the_demo_system_is_consistent() {
+fn the_literal_system_is_consistent() {
     assert_eq!(findings(&system()), []);
 }
 
@@ -86,7 +124,7 @@ fn one_heart_proves_five_hearts_and_twelve_points() {
     assert_eq!(summary.length(Suit::Hearts).0, 5);
 }
 
-fn opener_status(call: &str, suit: Suit, kind: bridge_bidding::abstractions::fit::FitKind) -> FitStatus {
+fn opener_status(call: &str, suit: Suit, kind: SidedFit) -> Status {
     let universe = Universe::new();
     let opener = proof(&analyze(&universe, &system()), "", call);
     sided_status(&universe, &opener.hands, &universe.all(), suit, kind)
@@ -94,19 +132,19 @@ fn opener_status(call: &str, suit: Suit, kind: bridge_bidding::abstractions::fit
 
 #[test]
 fn one_club_rules_out_only_the_sided_five_three_in_hearts() {
-    assert_eq!(opener_status("1C", Suit::Hearts, FIVE_THREE), FitStatus::Denied);
-    assert_eq!(opener_status("1C", Suit::Hearts, FOUR_FOUR), FitStatus::Open);
+    assert_eq!(opener_status("1C", Suit::Hearts, FIVE_THREE), Status::Denied);
+    assert_eq!(opener_status("1C", Suit::Hearts, FOUR_FOUR), Status::Open);
 
     // Opener can still be the short side of a heart 5-3.
     let universe = Universe::new();
     let opener = proof(&analyze(&universe, &system()), "", "1C");
     let status = sided_status(&universe, &universe.all(), &opener.hands, Suit::Hearts, FIVE_THREE);
-    assert_eq!(status, FitStatus::Open);
+    assert_eq!(status, Status::Open);
 }
 
 #[test]
 fn one_heart_leaves_the_spade_five_three_open() {
-    assert_eq!(opener_status("1H", Suit::Spades, FIVE_THREE), FitStatus::Open);
+    assert_eq!(opener_status("1H", Suit::Spades, FIVE_THREE), Status::Open);
 }
 
 #[test]
@@ -123,7 +161,7 @@ fn raise_proves_the_fit_and_the_combined_strength() {
     let universe = Universe::new();
     let raise = proof(&analyze(&universe, &system()), "1H P", "4H");
     let status = sided_status(&universe, &raise.partner, &raise.hands, Suit::Hearts, FIVE_THREE);
-    assert_eq!(status, FitStatus::Proven);
+    assert_eq!(status, Status::Proven);
 }
 
 #[test]
@@ -135,7 +173,7 @@ fn detects_overlap() {
 #[test]
 fn detects_a_hole() {
     let mut system = without_opening("P");
-    system.nodes[0].rules.retain(|rule| rule.call != calls("1C")[0]);
+    system.positions[0].rules.retain(|rule| rule.call != calls("1C")[0]);
     assert!(findings(&system).iter().any(|f| matches!(f, Finding::Hole { .. })));
 }
 
@@ -153,16 +191,16 @@ fn a_forgotten_call_cannot_hide_behind_otherwise() {
 fn detects_a_dead_rule_from_contradicting_earlier_proofs() {
     let mut system = system();
     // Opener already proved 12+, so a rebid showing 11 or fewer can't happen.
-    system.nodes.push(Node {
+    system.positions.push(Position {
         auction: calls("1H P 2H P"),
         rules: vec![
             Rule::new(calls("3H")[0], hcp(..=11)),
             Rule::otherwise(calls("P")[0]),
         ],
     });
-    system.nodes[1].rules.insert(
+    responses(&mut system).rules.insert(
         0,
-        Rule::new(calls("2H")[0], all(vec![hcp(6..=9), fit_side(Suit::Hearts, FIVE_THREE, Side::Short)])),
+        Rule::new(calls("2H")[0], all(vec![hcp(6..=9), at_least(Suit::Hearts, 3)])),
     );
 
     let found = findings(&system);
@@ -176,9 +214,9 @@ fn detects_a_dead_rule_from_contradicting_earlier_proofs() {
 fn detects_an_unsound_strength_claim() {
     let mut system = system();
     // 11 + opener's 12 is only 23, so 4H can't promise 25.
-    system.nodes[1].rules[0] = Rule::new(
+    responses(&mut system).rules[0] = Rule::new(
         calls("4H")[0],
-        all(vec![hcp(11..), fit_side(Suit::Hearts, FIVE_THREE, Side::Short)]),
+        all(vec![hcp(11..), at_least(Suit::Hearts, 3)]),
     )
     .claims(vec![Claim::PartnershipHcp(25)]);
 
@@ -190,7 +228,7 @@ fn detects_an_unsound_strength_claim() {
 fn detects_an_unsound_fit_claim() {
     let mut system = system();
     // Two hearts opposite five isn't a listed fit.
-    system.nodes[1].rules[0] = Rule::new(calls("4H")[0], hcp(13..)).claims(vec![Claim::Fit(Suit::Hearts)]);
+    responses(&mut system).rules[0] = Rule::new(calls("4H")[0], hcp(13..)).claims(vec![Claim::Fit(Suit::Hearts)]);
 
     let found = findings(&system);
     assert!(found.iter().any(|f| matches!(f, Finding::UnsoundClaim { .. })), "{found:?}");
@@ -199,8 +237,8 @@ fn detects_an_unsound_fit_claim() {
 #[test]
 fn detects_illegal_calls_and_stray_nodes() {
     let mut system = system();
-    system.nodes[1].rules.insert(0, Rule::new(calls("1C")[0], hcp(37..)));
-    system.nodes.push(Node {
+    responses(&mut system).rules.insert(0, Rule::new(calls("1C")[0], hcp(37..)));
+    system.positions.push(Position {
         auction: calls("7N"),
         rules: vec![Rule::otherwise(calls("P")[0])],
     });
@@ -213,7 +251,7 @@ fn detects_illegal_calls_and_stray_nodes() {
 #[test]
 fn detects_a_call_with_two_rules() {
     let mut system = system();
-    system.nodes[0].rules.push(Rule::new(calls("1H")[0], hcp(37..)));
+    system.positions[0].rules.push(Rule::new(calls("1H")[0], hcp(37..)));
     assert!(findings(&system).iter().any(|f| matches!(f, Finding::DuplicateCall { .. })));
 }
 
@@ -250,13 +288,13 @@ fn a_rule_split_on_a_new_state_is_rechecked() {
     // Carving wow hands out of 1H is caught until 1H stops claiming them.
     let wow_hearts = all(vec![opening_pred("1H"), wow()]);
     let mut overlapping = system();
-    overlapping.nodes[0].rules.push(Rule::new(calls("2H")[0], wow_hearts.clone()));
+    overlapping.positions[0].rules.push(Rule::new(calls("2H")[0], wow_hearts.clone()));
     let found = findings(&overlapping);
     assert!(found.iter().any(|f| matches!(f, Finding::Overlap { .. })), "{found:?}");
 
     let narrowed = all(vec![opening_pred("1H"), not(wow())]);
     let mut fixed = with_opening("1H", Rule::new(calls("1H")[0], narrowed));
-    fixed.nodes[0].rules.push(Rule::new(calls("2H")[0], wow_hearts));
+    fixed.positions[0].rules.push(Rule::new(calls("2H")[0], wow_hearts));
     assert_eq!(findings(&fixed), []);
 }
 

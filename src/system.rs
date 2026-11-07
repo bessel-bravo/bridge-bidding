@@ -2,8 +2,17 @@
 //!
 //! A rule says which hands make a call and what the call claims.  What a call
 //! proves is the exact set of hands that reach it, so nothing is written twice.
+//!
+//! This literal tree is what gets proved.  Systems are written as generic nodes
+//! in [`author`], then turned into it by [`compile`].  [`flatten`] prints it
+//! back as a plain if/else.
 
-pub mod demo;
+pub mod author;
+pub mod available;
+pub mod compile;
+pub mod flatten;
+pub mod opening;
+pub mod view;
 
 use crate::abstractions::state::HandState;
 use crate::constraint::Pred;
@@ -50,6 +59,12 @@ pub struct Rule {
     pub when: When,
     /// What it asserts
     pub claims: Vec<Claim>,
+    /// The generic rule this was compiled from, if any
+    ///
+    /// A generic rule may be unable to fire at some positions it applies to,
+    /// like a 13+ response by a passed hand.  That's only a problem if it can't
+    /// fire anywhere, which compiling checks instead.
+    pub origin: Option<String>,
 }
 
 impl Rule {
@@ -60,6 +75,7 @@ impl Rule {
             call,
             when: When::Pred(pred),
             claims: Vec::new(),
+            origin: None,
         }
     }
 
@@ -70,6 +86,7 @@ impl Rule {
             call,
             when: When::Otherwise,
             claims: Vec::new(),
+            origin: None,
         }
     }
 
@@ -79,29 +96,48 @@ impl Rule {
         self.claims = claims;
         self
     }
+
+    /// Record the generic rule this came from
+    #[must_use]
+    pub fn from_generic(mut self, origin: impl Into<String>) -> Self {
+        self.origin = Some(origin.into());
+        self
+    }
 }
 
 /// A point in the auction with rules for the player to act
 #[derive(Debug, Clone)]
-pub struct Node {
+pub struct Position {
     /// The calls leading here
     pub auction: Vec<Call>,
     /// The calls available
     pub rules: Vec<Rule>,
 }
 
-/// A bidding system
+/// Parse a space-separated list of calls
+///
+/// # Panics
+///
+/// When a call is malformed, which is a bug in the system or test using it.
+#[must_use]
+pub fn calls(text: &str) -> Vec<Call> {
+    text.split_whitespace()
+        .map(|call| call.parse().expect("system calls are well formed"))
+        .collect()
+}
+
+/// A bidding system as a literal tree
 #[derive(Debug, Clone, Default)]
 pub struct System {
-    /// Every authored point in the auction
-    pub nodes: Vec<Node>,
+    /// Every point in the auction with rules
+    pub positions: Vec<Position>,
 }
 
 impl System {
     /// The rule a hand follows after these calls, or `None` if unauthored
     #[must_use]
     pub fn choose(&self, auction: &[Call], state: &HandState) -> Option<&Rule> {
-        let rules = &self.nodes.iter().find(|node| node.auction == auction)?.rules;
+        let rules = &self.positions.iter().find(|node| node.auction == auction)?.rules;
         let matches = |rule: &&Rule| matches!(&rule.when, When::Pred(pred) if pred.holds(state));
         let otherwise = |rule: &&Rule| matches!(rule.when, When::Otherwise);
 

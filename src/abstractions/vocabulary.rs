@@ -1,22 +1,13 @@
 //! The abstractions rules may read, and predicates over them.
 
 use super::abstraction::Abstraction;
-use super::fit::{FitKind, length_thresholds};
+use super::fit::length_thresholds;
 use super::private::{ShapeClass, is_second_suited, is_wow};
 use super::state::MAX_HCP;
 use crate::constraint::Pred;
 use contract_bridge::Suit;
 use core::ops::{Bound, RangeBounds};
 use std::sync::Arc;
-
-/// Which side of a fit a hand is on
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Side {
-    /// The longer holding
-    Long,
-    /// The shorter holding
-    Short,
-}
 
 /// Personal HCP: one class per value
 #[must_use]
@@ -25,11 +16,40 @@ pub fn hcp_abstraction() -> Arc<Abstraction> {
     Arc::new(Abstraction::new("hcp", classes, |state| state.hcp as usize))
 }
 
-/// Personal shape: balanced, long, or unbalanced-unlong
+/// Shape kind: balanced, long, or unbalanced-unlong
 #[must_use]
 pub fn shape_abstraction() -> Arc<Abstraction> {
     let classes = ShapeClass::ALL.map(|shape| shape.to_string()).to_vec();
-    Arc::new(Abstraction::new("shape", classes, |state| state.shape() as usize))
+    Arc::new(Abstraction::new("shape kind", classes, |state| state.shape() as usize))
+}
+
+/// Every 13-card pattern, longest suit first, in descending order
+#[must_use]
+pub fn patterns() -> Vec<[u8; 4]> {
+    let mut patterns = Vec::new();
+
+    for a in (4..=13u8).rev() {
+        for b in (0..=a.min(13 - a)).rev() {
+            for c in (0..=b.min(13 - a - b)).rev() {
+                let d = 13 - a - b - c;
+                if d <= c {
+                    patterns.push([a, b, c, d]);
+                }
+            }
+        }
+    }
+    patterns
+}
+
+/// Shape: the exact pattern, like 4-4-3-2
+#[must_use]
+pub fn pattern_abstraction() -> Arc<Abstraction> {
+    let all = patterns();
+    let classes = all.iter().map(|[a, b, c, d]| format!("{a}-{b}-{c}-{d}")).collect();
+    Arc::new(Abstraction::new("shape", classes, move |state| {
+        let pattern = state.pattern();
+        all.iter().position(|candidate| *candidate == pattern).unwrap_or_default()
+    }))
 }
 
 fn yes_no() -> Vec<String> {
@@ -54,28 +74,29 @@ pub fn wow_abstraction() -> Arc<Abstraction> {
     long_subtype("wow", is_wow)
 }
 
-/// Which fits a holding can join in a suit: a band of lengths per suit
+/// Length of one suit, in the bands that decide which fits it can join
 #[must_use]
-pub fn fit_band_abstraction(suit: Suit) -> Arc<Abstraction> {
+pub fn length_abstraction(suit: Suit) -> Arc<Abstraction> {
     let thresholds = length_thresholds();
-    let mut classes = vec![format!("{suit} under {}", thresholds[0])];
+    let mut classes = vec![format!("{suit} 0-{}", thresholds[0] - 1)];
     classes.extend(thresholds.iter().map(|length| format!("{suit} {length}")));
     if let Some(last) = classes.last_mut() {
         last.push('+');
     }
 
-    Arc::new(Abstraction::new(format!("{suit} fit band"), classes, move |state| {
+    Arc::new(Abstraction::new(format!("{suit} length"), classes, move |state| {
         thresholds.iter().filter(|&&length| state.len(suit) >= length).count()
     }))
 }
 
-/// Which of two suits is longer: a distinguisher for suit-specific rules
+/// Which of two suits is longer, with the higher-ranking suit named first
 #[must_use]
 pub fn suit_order_abstraction(a: Suit, b: Suit) -> Arc<Abstraction> {
-    let classes = vec![format!("{a} longer"), format!("{a}={b}"), format!("{b} longer")];
+    let (high, low) = if a > b { (a, b) } else { (b, a) };
+    let classes = vec![format!("{high} longer"), format!("{high}={low}"), format!("{low} longer")];
 
-    Arc::new(Abstraction::new(format!("{a} vs {b}"), classes, move |state| {
-        match state.len(a).cmp(&state.len(b)) {
+    Arc::new(Abstraction::new(format!("{high} vs {low}"), classes, move |state| {
+        match state.len(high).cmp(&state.len(low)) {
             core::cmp::Ordering::Greater => 0,
             core::cmp::Ordering::Equal => 1,
             core::cmp::Ordering::Less => 2,
@@ -83,18 +104,22 @@ pub fn suit_order_abstraction(a: Suit, b: Suit) -> Arc<Abstraction> {
     }))
 }
 
-/// Every abstraction in the vocabulary, for checking
+/// Every abstraction in the vocabulary
 #[must_use]
 pub fn all() -> Vec<Arc<Abstraction>> {
     let mut all = vec![
         hcp_abstraction(),
         shape_abstraction(),
+        pattern_abstraction(),
         second_suited_abstraction(),
         wow_abstraction(),
-        suit_order_abstraction(Suit::Spades, Suit::Hearts),
-        suit_order_abstraction(Suit::Diamonds, Suit::Clubs),
     ];
-    all.extend(Suit::DESC.map(fit_band_abstraction));
+    all.extend(Suit::DESC.map(length_abstraction));
+    for (index, &high) in Suit::DESC.iter().enumerate() {
+        for &low in &Suit::DESC[index + 1..] {
+            all.push(suit_order_abstraction(high, low));
+        }
+    }
     all
 }
 
@@ -119,7 +144,7 @@ pub fn hcp(range: impl RangeBounds<u8>) -> Pred {
     Pred::classes(hcp_abstraction(), (low..=high).map(usize::from).collect(), label)
 }
 
-/// A shape class
+/// A shape kind
 #[must_use]
 pub fn shape(class: ShapeClass) -> Pred {
     Pred::classes(shape_abstraction(), vec![class as usize], class.to_string())
@@ -137,34 +162,84 @@ pub fn wow() -> Pred {
     Pred::classes(wow_abstraction(), vec![0], "wow shape".to_owned())
 }
 
-/// A hand able to take this side of a fit in a suit
+/// At least this many cards in a suit
+///
+/// # Panics
+///
+/// When `length` isn't one of the band edges, since only those are
+/// abstractions.  Use [`length_thresholds`] to see which are.
 #[must_use]
-pub fn fit_side(suit: Suit, kind: FitKind, side: Side) -> Pred {
-    let needed = match side {
-        Side::Long => kind.long,
-        Side::Short => kind.short,
-    };
+pub fn at_least(suit: Suit, length: u8) -> Pred {
     let thresholds = length_thresholds();
-    let first = 1 + thresholds.iter().position(|&length| length == needed).unwrap_or(0);
-    let side = match side {
-        Side::Long => "long",
-        Side::Short => "short",
-    };
+    let band = thresholds
+        .iter()
+        .position(|&edge| edge == length)
+        .unwrap_or_else(|| panic!("{length} is not a length band edge; edges are {thresholds:?}"));
     Pred::classes(
-        fit_band_abstraction(suit),
-        (first..=thresholds.len()).collect(),
-        format!("{suit} {needed}+ ({side} side of {kind})"),
+        length_abstraction(suit),
+        (band + 1..=thresholds.len()).collect(),
+        format!("{suit} {length}+"),
     )
+}
+
+fn compare(a: Suit, b: Suit, a_classes: Vec<usize>, label: String) -> Pred {
+    let classes = if a > b { a_classes } else { a_classes.iter().map(|class| 2 - class).collect() };
+    Pred::classes(suit_order_abstraction(a, b), classes, label)
 }
 
 /// The first suit is longer than the second
 #[must_use]
 pub fn longer(a: Suit, b: Suit) -> Pred {
-    Pred::classes(suit_order_abstraction(a, b), vec![0], format!("{a} longer than {b}"))
+    compare(a, b, vec![0], format!("{a} longer than {b}"))
 }
 
 /// The first suit is at least as long as the second
 #[must_use]
 pub fn at_least_as_long(a: Suit, b: Suit) -> Pred {
-    Pred::classes(suit_order_abstraction(a, b), vec![0, 1], format!("{a} at least as long as {b}"))
+    compare(a, b, vec![0, 1], format!("{a} at least as long as {b}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abstractions::state::Universe;
+
+    #[test]
+    fn there_are_39_patterns_and_every_hand_has_one() {
+        let universe = Universe::new();
+        assert_eq!(patterns().len(), 39);
+        for state in universe.iter(&universe.all()) {
+            assert!(patterns().contains(&state.pattern()), "{state}");
+        }
+    }
+
+    #[test]
+    fn comparisons_read_the_same_whichever_suit_is_named_first() {
+        let universe = Universe::new();
+        let set = |pred: Pred| pred.set(&universe);
+
+        assert_eq!(
+            set(longer(Suit::Hearts, Suit::Spades)),
+            universe.set_where(|s| s.len(Suit::Hearts) > s.len(Suit::Spades))
+        );
+        assert_eq!(
+            set(at_least_as_long(Suit::Clubs, Suit::Diamonds)),
+            universe.set_where(|s| s.len(Suit::Clubs) >= s.len(Suit::Diamonds))
+        );
+    }
+
+    #[test]
+    fn at_least_matches_the_lengths() {
+        let universe = Universe::new();
+        assert_eq!(
+            at_least(Suit::Hearts, 5).set(&universe),
+            universe.set_where(|s| s.len(Suit::Hearts) >= 5)
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "not a length band edge")]
+    fn at_least_rejects_a_length_with_no_band() {
+        let _ = at_least(Suit::Hearts, 7);
+    }
 }

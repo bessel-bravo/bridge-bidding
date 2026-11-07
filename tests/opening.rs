@@ -1,0 +1,227 @@
+//! The openings: what each node allows, which discriminators are needed, and
+//! what Pass is left proving.
+
+use bridge_bidding::abstractions::knowledge::Status;
+use bridge_bidding::abstractions::private::ShapeClass;
+use bridge_bidding::abstractions::state::{HandState, StateSet, Universe};
+use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp};
+use bridge_bidding::check::{Finding, check};
+use bridge_bidding::prove::{Assertion, assert_proves};
+use bridge_bidding::system::author::Authored;
+use bridge_bidding::system::compile::{Ambiguity, ambiguity, compile};
+use bridge_bidding::system::calls;
+use bridge_bidding::system::opening::authored;
+use contract_bridge::Suit;
+use contract_bridge::auction::Call;
+
+fn report(universe: &Universe) -> Ambiguity {
+    ambiguity(&authored().without_discriminators(), &[], universe)
+}
+
+fn hands<'a>(report: &'a Ambiguity, call: &str) -> &'a StateSet {
+    let call = calls(call)[0];
+    &report.offers.iter().find(|offer| offer.call == call).unwrap().hands
+}
+
+/// Every finding about the first seat, from compiling and from checking
+fn findings(authored: &Authored) -> Vec<Finding> {
+    let universe = Universe::new();
+    let compiled = compile(authored, &universe);
+    let checked = check(&compiled.system, &vocabulary::all(), &universe);
+    compiled
+        .findings
+        .into_iter()
+        .chain(checked.findings)
+        .filter(|finding| !finding.to_string().starts_with('P'))
+        .collect()
+}
+
+fn needs(found: &[Finding]) -> Vec<(Call, Call)> {
+    found
+        .iter()
+        .filter_map(|finding| match finding {
+            Finding::NeedsDiscriminator { first, second, .. } => Some((*first, *second)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn each_node_allows_exactly_its_definition() {
+    let universe = Universe::new();
+    let report = report(&universe);
+    let length = |suit, length| universe.set_where(move |s| s.hcp >= 12 && s.len(suit) >= length);
+    let weak = |suit| universe.set_where(move |s| (6..=11).contains(&s.hcp) && s.len(suit) >= 6);
+
+    assert_eq!(*hands(&report, "1S"), length(Suit::Spades, 5));
+    assert_eq!(*hands(&report, "1H"), length(Suit::Hearts, 5));
+    assert_eq!(*hands(&report, "1D"), length(Suit::Diamonds, 4));
+    assert_eq!(*hands(&report, "1C"), length(Suit::Clubs, 3));
+    assert_eq!(
+        *hands(&report, "1N"),
+        universe.set_where(|s| (15..=17).contains(&s.hcp) && s.shape() == ShapeClass::Balanced)
+    );
+    for (call, suit) in [("2S", Suit::Spades), ("2H", Suit::Hearts), ("2D", Suit::Diamonds), ("2C", Suit::Clubs)] {
+        assert_eq!(*hands(&report, call), weak(suit), "{call}");
+    }
+}
+
+#[test]
+fn without_discriminators_the_compiler_asks_for_exactly_the_expected_ones() {
+    let found = findings(&authored().without_discriminators());
+    let pair = |a: &str, b: &str| (calls(a)[0], calls(b)[0]);
+
+    let mut asked = needs(&found);
+    let mut expected = vec![
+        // Within each node: a suit discriminator.
+        pair("1S", "1H"),
+        pair("1D", "1C"),
+        pair("2S", "2H"),
+        pair("2S", "2D"),
+        pair("2S", "2C"),
+        pair("2H", "2D"),
+        pair("2H", "2C"),
+        pair("2D", "2C"),
+        // Between 1NT, major and minor openings: a discriminator naming both.
+        pair("1N", "1S"),
+        pair("1N", "1H"),
+        pair("1N", "1D"),
+        pair("1N", "1C"),
+        pair("1S", "1D"),
+        pair("1S", "1C"),
+        pair("1H", "1D"),
+        pair("1H", "1C"),
+    ];
+    let key = |(a, b): &(Call, Call)| (a.to_string(), b.to_string());
+    asked.sort_by_key(key);
+    expected.sort_by_key(key);
+    assert_eq!(asked, expected);
+}
+
+#[test]
+fn weak_openings_never_compete_with_the_others() {
+    let universe = Universe::new();
+    let report = report(&universe);
+
+    for (a, b, _) in &report.contests {
+        let (a, b) = (&report.offers[*a].node, &report.offers[*b].node);
+        assert!(a == b || (a != "weak opening" && b != "weak opening"), "{a} vs {b}");
+    }
+}
+
+#[test]
+fn with_discriminators_the_opening_is_consistent() {
+    assert_eq!(findings(&authored()), []);
+}
+
+#[test]
+fn one_notrump_proves_at_least_two_spades() {
+    assert_proves(&authored(), &Assertion::proves("", "1N", at_least(Suit::Spades, 2)));
+}
+
+/// Known false: 4=4=3=2 hands with 12-14 or 18+ have no opening, so they pass.
+/// Delete `should_panic` once they open, or to see the full disproof.
+#[test]
+#[should_panic(expected = "DISPROVED: opening: P proves 11- HCP\n  by 22 states, e.g. 12 HCP 4=4=3=2")]
+fn pass_proves_eleven_or_fewer() {
+    assert_proves(&authored(), &Assertion::proves("", "P", hcp(..=11)));
+}
+
+#[test]
+fn pass_does_not_prove_eleven_or_fewer() {
+    let universe = Universe::new();
+    let compiled = compile(&authored(), &universe);
+    let analysis = check(&compiled.system, &vocabulary::all(), &universe);
+    let pass = analysis
+        .proofs
+        .iter()
+        .find(|proof| proof.auction.is_empty() && proof.call == Call::Pass)
+        .unwrap();
+
+    let eleven_or_fewer = universe.set_where(|state| state.hcp <= 11);
+    assert_eq!(Status::of(&pass.hands, &eleven_or_fewer), Status::Open);
+}
+
+#[test]
+fn the_hands_that_pass_with_opening_strength_are_exactly_four_four_three_two() {
+    let universe = Universe::new();
+    let compiled = compile(&authored(), &universe);
+    let analysis = check(&compiled.system, &vocabulary::all(), &universe);
+    let pass = analysis
+        .proofs
+        .iter()
+        .find(|proof| proof.auction.is_empty() && proof.call == Call::Pass)
+        .unwrap();
+
+    let strong_passes = pass.hands.and(&universe.set_where(|state| state.hcp >= 12));
+    let expected = universe.set_where(|state| {
+        let shape = [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs].map(|suit| state.len(suit));
+        shape == [4, 4, 3, 2] && state.hcp >= 12 && !(15..=17).contains(&state.hcp)
+    });
+    assert_eq!(strong_passes, expected);
+    assert_eq!(strong_passes.count(), 22);
+}
+
+#[test]
+fn the_tie_breakers_are_needed_for_determinism() {
+    for name in [
+        "major opening: higher-ranking suit",
+        "minor opening: higher-ranking suit",
+        "weak opening: higher-ranking suit",
+        "1NT opening > major opening > minor opening",
+    ] {
+        let found = findings(&authored().without_discriminator(name));
+        assert!(!needs(&found).is_empty(), "{name} was not needed");
+    }
+}
+
+#[test]
+fn longest_suit_is_a_choice_not_a_necessity() {
+    // Higher-ranking alone already orders every pair of suits, so dropping
+    // "longest suit" stays deterministic.  It changes calls instead.
+    let without = authored().without_discriminator("major opening: longest suit");
+    assert!(needs(&findings(&without)).is_empty());
+
+    let universe = Universe::new();
+    let compiled = compile(&without, &universe);
+    let six_hearts = HandState::of("AK432.AKQ432.2.2".parse().unwrap()).unwrap();
+    assert_eq!(compiled.system.choose(&[], &six_hearts).unwrap().call.to_string(), "1♠");
+}
+
+#[test]
+fn every_discriminator_name_can_be_dropped() {
+    let authored = authored();
+    let names = authored.discriminator_names();
+    assert_eq!(names.len(), 7);
+
+    for name in &names {
+        let without = authored.without_discriminator(name);
+        assert_eq!(without.discriminator_names().len(), 6, "{name}");
+    }
+    assert!(authored.without_discriminators().discriminator_names().is_empty());
+}
+
+#[test]
+fn the_discriminated_opening_is_deterministic() {
+    let found = findings(&authored());
+    assert!(!found.iter().any(|f| matches!(f, Finding::Overlap { .. })), "{found:?}");
+}
+
+#[test]
+fn typical_hands_open_as_expected() {
+    let universe = Universe::new();
+    let compiled = compile(&authored(), &universe);
+    let open = |hand: &str| {
+        let state = HandState::of(hand.parse().unwrap()).unwrap();
+        compiled.system.choose(&[], &state).unwrap().call.to_string()
+    };
+
+    assert_eq!(open("AKQ32.AK432.32.2"), "1♠"); // 5-5 majors: higher-ranking
+    assert_eq!(open("AK432.AKQ432.2.2"), "1♥"); // 6 hearts beat 5 spades
+    assert_eq!(open("AKQ32.32.K32.K32"), "1NT"); // 1NT beats a 5-card major
+    assert_eq!(open("AK32.Q2.Q432.K32"), "1♦"); // 4 diamonds beat 3 clubs
+    assert_eq!(open("AK3.Q2.Q432.K432"), "1♦"); // 4-4 minors: higher-ranking
+    assert_eq!(open("AK3.Q32.Q2.K5432"), "1♣"); // 5 clubs beat 2 diamonds
+    assert_eq!(open("KQJ432.32.32.432"), "2♠");
+    assert_eq!(open("KQJ432.2.QJ5432."), "2♠"); // 6-6: higher-ranking
+}

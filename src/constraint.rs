@@ -5,6 +5,7 @@
 //! definition, so a rule's choice, proof, and explanation can't disagree.
 
 use crate::abstractions::abstraction::Abstraction;
+use crate::abstractions::knowledge::{PairFact, Status};
 use crate::abstractions::state::{HandState, StateSet, Universe};
 use core::fmt;
 use std::sync::Arc;
@@ -27,6 +28,28 @@ pub enum Pred {
     Any(Vec<Self>),
     /// The part does not hold
     Not(Box<Self>),
+    /// A derived abstraction: a name for a definition in other abstractions
+    ///
+    /// It evaluates through its definition, so it adds nothing to prove.
+    Named {
+        /// How to print this predicate
+        name: String,
+        /// What it means
+        definition: Box<Self>,
+    },
+    /// A partnership fact has this status, given this hand and what partner
+    /// has shown
+    ///
+    /// It mixes this hand, which is private, with partner's proofs, which are
+    /// public, so it must be [resolved](Pred::resolve) against partner's
+    /// possible hands before it can be evaluated.  Facts about partner alone
+    /// are public, so they belong in a node's availability instead.
+    Partnership {
+        /// The fact
+        fact: PairFact,
+        /// The status wanted
+        status: Status,
+    },
 }
 
 impl Pred {
@@ -41,6 +64,10 @@ impl Pred {
     }
 
     /// Whether a hand satisfies this
+    ///
+    /// # Panics
+    ///
+    /// When the predicate refers to partner and hasn't been resolved.
     #[must_use]
     pub fn holds(&self, state: &HandState) -> bool {
         match self {
@@ -52,6 +79,27 @@ impl Pred {
             Self::All(parts) => parts.iter().all(|part| part.holds(state)),
             Self::Any(parts) => parts.iter().any(|part| part.holds(state)),
             Self::Not(part) => !part.holds(state),
+            Self::Named { definition, .. } => definition.holds(state),
+            Self::Partnership { .. } => {
+                panic!("resolve facts about partner before evaluating: {self}")
+            }
+        }
+    }
+
+    /// Replace facts about partner with facts about this hand, given what
+    /// partner can hold
+    #[must_use]
+    pub fn resolve(&self, partner: &StateSet, universe: &Universe) -> Self {
+        match self {
+            Self::Classes { .. } => self.clone(),
+            Self::All(parts) => Self::All(parts.iter().map(|part| part.resolve(partner, universe)).collect()),
+            Self::Any(parts) => Self::Any(parts.iter().map(|part| part.resolve(partner, universe)).collect()),
+            Self::Not(part) => not(part.resolve(partner, universe)),
+            Self::Named { name, definition } => named(name.clone(), definition.resolve(partner, universe)),
+            Self::Partnership { fact, status } => match universe.summary(partner) {
+                Some(summary) => fact.condition(*status, &summary),
+                None => never(),
+            },
         }
     }
 
@@ -60,6 +108,128 @@ impl Pred {
     pub fn set(&self, universe: &Universe) -> StateSet {
         universe.set_where(|state| self.holds(state))
     }
+
+    /// Replace every derived abstraction with its definition
+    #[must_use]
+    pub fn expand(&self) -> Self {
+        match self {
+            Self::Classes { .. } => self.clone(),
+            Self::All(parts) => Self::All(parts.iter().map(Self::expand).collect()),
+            Self::Any(parts) => Self::Any(parts.iter().map(Self::expand).collect()),
+            Self::Not(part) => not(part.expand()),
+            Self::Named { definition, .. } => definition.expand(),
+            Self::Partnership { .. } => self.clone(),
+        }
+    }
+
+    fn is_always(&self) -> bool {
+        matches!(self, Self::All(parts) if parts.is_empty())
+    }
+
+    fn is_never(&self) -> bool {
+        matches!(self, Self::Any(parts) if parts.is_empty())
+    }
+
+    /// Push negations inward, flatten nesting, and drop constants and repeats
+    fn normalize(self) -> Self {
+        match self {
+            Self::Not(part) => match *part {
+                Self::Not(inner) => inner.normalize(),
+                Self::All(parts) => Self::Any(parts.into_iter().map(not).collect()).normalize(),
+                Self::Any(parts) => Self::All(parts.into_iter().map(not).collect()).normalize(),
+                leaf => not(leaf),
+            },
+            Self::All(parts) => {
+                let mut flat = Vec::new();
+                for part in parts.into_iter().map(Self::normalize) {
+                    match part {
+                        Self::All(inner) => flat.extend(inner),
+                        part if part.is_never() => return never(),
+                        part => flat.push(part),
+                    }
+                }
+                collapse(flat, Self::All)
+            }
+            Self::Any(parts) => {
+                let mut flat = Vec::new();
+                for part in parts.into_iter().map(Self::normalize) {
+                    match part {
+                        Self::Any(inner) => flat.extend(inner),
+                        part if part.is_always() => return always(),
+                        part => flat.push(part),
+                    }
+                }
+                collapse(flat, Self::Any)
+            }
+            leaf => leaf,
+        }
+    }
+
+    /// This predicate with one part removed, for each part at any depth
+    fn variants(&self) -> Vec<Self> {
+        match self {
+            Self::All(parts) => variants_of(parts, Self::All),
+            Self::Any(parts) => variants_of(parts, Self::Any),
+            Self::Not(part) => part.variants().into_iter().map(not).collect(),
+            Self::Classes { .. }
+            | Self::Named { .. }
+            | Self::Partnership { .. } => Vec::new(),
+        }
+    }
+
+    /// Remove every part `keeps` allows, leaving the smallest form found
+    ///
+    /// `keeps` decides whether a candidate still means what's needed, so the
+    /// result is exact however the search goes.  Only its size is best effort.
+    #[must_use]
+    pub fn simplify(self, keeps: impl Fn(&Self) -> bool) -> Self {
+        let mut pred = self.normalize();
+
+        while let Some(smaller) = pred
+            .variants()
+            .into_iter()
+            .map(Self::normalize)
+            .find(|candidate| keeps(candidate))
+        {
+            pred = smaller;
+        }
+        pred
+    }
+}
+
+fn collapse(parts: Vec<Pred>, wrap: fn(Vec<Pred>) -> Pred) -> Pred {
+    let mut seen = Vec::new();
+    let mut unique = Vec::new();
+
+    for part in parts {
+        let text = part.to_string();
+        if !seen.contains(&text) {
+            seen.push(text);
+            unique.push(part);
+        }
+    }
+    if unique.len() == 1 {
+        return unique.remove(0);
+    }
+    wrap(unique)
+}
+
+fn variants_of(parts: &[Pred], wrap: fn(Vec<Pred>) -> Pred) -> Vec<Pred> {
+    let mut variants = Vec::new();
+
+    for index in 0..parts.len() {
+        let mut without = parts.to_vec();
+        without.remove(index);
+        variants.push(wrap(without));
+    }
+    for (index, part) in parts.iter().enumerate() {
+        for variant in part.variants() {
+            let mut replaced = parts.to_vec();
+            replaced[index] = variant;
+            variants.push(wrap(replaced));
+        }
+    }
+    variants
 }
 
 /// Every part holds
@@ -80,6 +250,33 @@ pub fn not(part: Pred) -> Pred {
     Pred::Not(Box::new(part))
 }
 
+/// Every hand
+#[must_use]
+pub const fn always() -> Pred {
+    Pred::All(Vec::new())
+}
+
+/// No hand
+#[must_use]
+pub const fn never() -> Pred {
+    Pred::Any(Vec::new())
+}
+
+/// A partnership fact with this status
+#[must_use]
+pub const fn partnership(fact: PairFact, status: Status) -> Pred {
+    Pred::Partnership { fact, status }
+}
+
+/// Name a definition, making a derived abstraction
+#[must_use]
+pub fn named(name: impl Into<String>, definition: Pred) -> Pred {
+    Pred::Named {
+        name: name.into(),
+        definition: Box::new(definition),
+    }
+}
+
 fn join(f: &mut fmt::Formatter<'_>, parts: &[Pred], separator: &str) -> fmt::Result {
     for (index, part) in parts.iter().enumerate() {
         if index > 0 {
@@ -97,9 +294,71 @@ impl fmt::Display for Pred {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Classes { label, .. } => f.write_str(label),
+            Self::Named { name, .. } => f.write_str(name),
+            Self::Partnership { fact, status } => write!(f, "{fact} {status}"),
+            Self::All(parts) if parts.is_empty() => f.write_str("any hand"),
+            Self::Any(parts) if parts.is_empty() => f.write_str("no hand"),
             Self::All(parts) => join(f, parts, ", "),
             Self::Any(parts) => join(f, parts, " or "),
             Self::Not(part) => write!(f, "not ({part})"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abstractions::private::ShapeClass;
+    use crate::abstractions::vocabulary::{hcp, shape};
+
+    #[test]
+    fn a_derived_abstraction_means_exactly_its_definition() {
+        let universe = Universe::new();
+        let definition = all(vec![hcp(15..=17), shape(ShapeClass::Balanced)]);
+        let derived = named("strong notrump", definition.clone());
+        let nested = not(named("not it", not(derived.clone())));
+
+        assert_eq!(derived.to_string(), "strong notrump");
+        assert_eq!(derived.expand().to_string(), definition.to_string());
+        assert_eq!(derived.set(&universe), definition.set(&universe));
+        assert_eq!(nested.expand().set(&universe), definition.set(&universe));
+    }
+
+    #[test]
+    fn simplify_keeps_the_exact_meaning_on_the_hands_that_matter() {
+        let universe = Universe::new();
+        let strong = universe.set_where(|state| state.hcp >= 12);
+        let pred = all(vec![hcp(12..), not(not(shape(ShapeClass::Long))), always()]);
+        let target = pred.set(&universe);
+
+        let simpler = pred.simplify(|candidate| candidate.set(&universe).and(&strong) == target);
+        assert_eq!(simpler.to_string(), "long");
+    }
+
+    #[test]
+    fn partnership_strength_sums_with_what_partner_showed() {
+        use crate::abstractions::knowledge::{PairFact, Status};
+        let universe = Universe::new();
+        let opener = universe.set_where(|state| state.hcp >= 12);
+        let game = partnership(PairFact::CombinedHcp(25), Status::Proven).resolve(&opener, &universe);
+
+        assert_eq!(game.set(&universe), universe.set_where(|state| state.hcp >= 13));
+        assert_eq!(game.to_string(), "combined 25+ HCP proven");
+    }
+
+    #[test]
+    #[should_panic(expected = "resolve facts about partner")]
+    fn an_unresolved_partner_fact_cannot_be_evaluated() {
+        use crate::abstractions::knowledge::{PairFact, Status};
+        let universe = Universe::new();
+        let _ = partnership(PairFact::CombinedHcp(25), Status::Proven).set(&universe);
+    }
+
+    #[test]
+    fn constants_fold_away() {
+        let keep = |_: &Pred| false;
+        assert_eq!(all(vec![hcp(12..), never()]).simplify(keep).to_string(), "no hand");
+        assert_eq!(any(vec![hcp(12..), always()]).simplify(keep).to_string(), "any hand");
+        assert_eq!(not(never()).simplify(keep).to_string(), "any hand");
     }
 }
