@@ -20,6 +20,10 @@ pub enum Available {
     Role(Role),
     /// Exactly this many calls have been made
     CallCount(usize),
+    /// The opening bid came from this generic node
+    OpeningWas(String),
+    /// A seat has made a bid
+    HasBid(Who),
     /// A seat's calls give this status to a fact about its hand
     Shows {
         /// The seat
@@ -49,6 +53,18 @@ pub const fn call_count(calls: usize) -> Available {
     Available::CallCount(calls)
 }
 
+/// The opening bid came from this generic node: its proof held, and it was the bid made
+#[must_use]
+pub fn opening_was(node: &str) -> Available {
+    Available::OpeningWas(node.to_owned())
+}
+
+/// A seat has made a bid
+#[must_use]
+pub const fn has_bid(who: Who) -> Available {
+    Available::HasBid(who)
+}
+
 /// A seat's calls have proved this fact about its hand
 #[must_use]
 pub const fn shows(who: Who, fact: Pred) -> Available {
@@ -73,6 +89,8 @@ impl Available {
             Self::Never => false,
             Self::Role(role) => view.role == *role,
             Self::CallCount(calls) => view.calls == *calls,
+            Self::OpeningWas(node) => view.opening_node() == Some(node.as_str()),
+            Self::HasBid(who) => view.bids_by(*who) > 0,
             Self::Shows { who, fact, status } => view.status(*who, fact) == *status,
             Self::All(parts) => parts.iter().all(|part| part.holds(view)),
             Self::Any(parts) => parts.iter().any(|part| part.holds(view)),
@@ -154,6 +172,9 @@ impl fmt::Display for Available {
             Self::Never => f.write_str("nowhere"),
             Self::Role(role) => write!(f, "{role}"),
             Self::CallCount(calls) => write!(f, "after {calls} calls"),
+            Self::OpeningWas(node) => write!(f, "the opening was a {node}"),
+            Self::HasBid(Who::Me) => f.write_str("I have bid"),
+            Self::HasBid(who) => write!(f, "{who} has bid"),
             Self::Shows { who, fact, status: Status::Proven } => write!(f, "{who} showed {fact}"),
             Self::Shows { who, fact, status } => write!(f, "{who}'s {fact} is {status}"),
             Self::All(parts) => join(f, parts, " and "),

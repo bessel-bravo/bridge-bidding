@@ -93,7 +93,7 @@ pub struct Ambiguity {
 pub fn ambiguity(authored: &Authored, calls: &[Call], universe: &Universe) -> Ambiguity {
     let partner = universe.all();
     let nothing_shown = core::array::from_fn(|_| universe.all());
-    let offers: Vec<Offer> = bids(authored, calls, universe, &nothing_shown)
+    let offers: Vec<Offer> = bids(authored, calls, universe, &nothing_shown, Vec::new())
         .into_iter()
         .map(|bound| Offer {
             node: bound.node,
@@ -133,14 +133,20 @@ pub fn ambiguity(authored: &Authored, calls: &[Call], universe: &Universe) -> Am
 }
 
 /// Every bid the generic nodes available here stand for, given what each seat
-/// has shown, or none if the auction is over
-fn bids(authored: &Authored, calls: &[Call], universe: &Universe, shown: &[StateSet; 4]) -> Vec<Bound> {
+/// has shown and which node made each call, or none if the auction is over
+fn bids(
+    authored: &Authored,
+    calls: &[Call],
+    universe: &Universe,
+    shown: &[StateSet; 4],
+    history: Vec<Option<String>>,
+) -> Vec<Bound> {
     let mut auction = Auction::new();
 
     if auction.try_extend(calls.iter().copied()).is_err() || auction.has_ended() {
         return Vec::new();
     }
-    let view = AuctionView::new(calls, universe, shown);
+    let view = AuctionView::new(calls, universe, shown).with_history(history);
     authored
         .nodes
         .iter()
@@ -189,7 +195,8 @@ struct Compiler<'a> {
 impl Compiler<'_> {
     /// Whether any generic node offers a bid here
     fn has_bids(&self, calls: &[Call], knowledge: &[StateSet; 4]) -> bool {
-        !bids(self.authored, calls, self.universe, knowledge).is_empty()
+        let history = self.compiled.system.history(calls);
+        !bids(self.authored, calls, self.universe, knowledge, history).is_empty()
     }
 
     /// Compile the next point with bids on offer: here, or after a silent opponent
@@ -262,7 +269,8 @@ impl Compiler<'_> {
         let reach = knowledge[position].clone();
         let partner = &knowledge[(position + 2) % 4];
 
-        let mut bids = bids(self.authored, calls, universe, &knowledge);
+        let history = self.compiled.system.history(calls);
+        let mut bids = bids(self.authored, calls, universe, &knowledge, history);
         for bid in &mut bids {
             bid.eligible = bid.eligible.resolve(partner, universe);
         }

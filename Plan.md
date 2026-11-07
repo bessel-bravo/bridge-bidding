@@ -170,7 +170,7 @@ Ordered if/else per position        src/system/flatten.rs  (core abstractions)
 
 - **Position keys stay `Vec<Call>`**, matching `contract-bridge`, pons and PBN. A compiled `Position` is one literal point in the auction. Literal keys can't share (`1♥` and `P 1♥` differ), so sharing lives in generic nodes, which match on `AuctionView` roles (`src/system/view.rs`).
 - **Generic node:** one bidding decision, written once: where it's available, optionally which generic suits it ranges over (`for_each_suit(role)`), what it bids (`bid(level, SUIT)` for the bound suit, or `bid(level, strain)` for a fixed strain), and which hands may bid it. Suit roles are major, minor, any, partner's, unbid and so on, and bind to real suits wherever the node is available. There's no ordering of nodes: at each position, every available node offers its bids.
-- **Public goes in `available`, private in `when`.** `available` is data, not code (`src/system/available.rs`), so it prints and explains itself. Its atoms read only public information: `role(...)`, `call_count(n)`, and `shows(who, fact)` for what a seat's calls have proved, combined with `.and()`, `.or()` and `!`. For example, `role(Role::Responder).and(shows(Who::Partner, at_least(Suit::Diamonds, 4)))`. `when` reads the bidder's own hand. Partnership facts like `partnership(CombinedHcp(25), Proven)` go in `when`, since they combine this hand with partner's proofs.
+- **Public goes in `available`, private in `when`.** `available` is data, not code (`src/system/available.rs`), so it prints and explains itself. Its atoms read only public information: `role(...)`, `call_count(n)`, `opening_was(node)` (which generic node made the opening bid), `has_bid(who)`, and `shows(who, fact)` for what a seat's calls have proved, combined with `.and()`, `.or()` and `!`. For example, `role(Role::Responder).and(shows(Who::Partner, at_least(Suit::Diamonds, 4)))`. `when` reads the bidder's own hand. Partnership facts like `partnership(CombinedHcp(25), Proven)` go in `when`, since they combine this hand with partner's proofs.
 - **Suit discriminator:** chooses between the suits of one generic node, such as longest suit then higher-ranking. It only ever sees suits, and only a node with `for_each_suit` can have one or bid `SUIT`; the compiler enforces both.
 - **Discriminator:** chooses between bids of different nodes, and names the set of nodes it may decide between. `Discriminator::in_order(&[...])` prefers whichever is listed first. Two nodes sharing hands with no discriminator naming both is an error, so every choice between nodes is deliberate.
 - **Pass** is the default wherever any node is available: it takes every hand no bid takes, and what it proves is derived.
@@ -197,6 +197,18 @@ Discriminators: within each suited node, the longest suit, then the higher-ranki
 **Assertions** (`src/prove.rs`) are statements the system should make true, written as test cases with `assert_proves`. Each is proved over every hand that reaches the call, or the test fails listing the hands that break it. `pass_proves_eleven_or_fewer` in `tests/opening.rs` is known false, because of the 4=4=3=2 hands above, and is marked `should_panic` until they open.
 
 **Discriminator necessity**: `check` drops each discriminator in turn and recompiles. It's needed if that leaves ties, and otherwise a choice that only changes calls. Compiling proves a tie-breaker is needed only when dropping it leaves a tie. "Longest suit" isn't needed in that sense, since higher-ranking alone orders every pair; it's a choice that changes calls.
+
+### Major responses
+
+`src/system/major_responses.rs`, available to responder's first bid after partner opened with a major opening (`opening_was("major opening")`). Each binds to the opening suit and carries notes.
+
+| Node | Hands | Bid |
+|---|---|---|
+| Single raise | 6-10, exactly 3 support | 2 of the major |
+| Jump raise | 6-10, 4+ support | 3 of the major |
+| 1NT response | 11-12 with 3+ support, or 6-12 with fewer than 3 | 1NT |
+
+The nodes never overlap, so no discriminator is needed: four-card support always jump raises. 13+ has no response yet, so it passes. A single raise proves a 5-3 fit (`tests/major_responses.rs`). `src/system/mine.rs` combines every node and discriminator into the whole system, which the CLI uses.
 
 `cargo run -- deals 10 [SEED]` bids random deals with North dealing, and prints the seed so a run can be replayed.
 

@@ -13,7 +13,7 @@ use bridge_bidding::system::flatten::{Branch, FlatPosition, flatten};
 use bridge_bidding::system::compile::{ambiguity, compile};
 use bridge_bidding::system::author::Authored;
 use bridge_bidding::system::view::AuctionView;
-use bridge_bidding::system::{System, When, opening};
+use bridge_bidding::system::{System, When, mine, opening};
 use contract_bridge::auction::Call;
 use contract_bridge::deck::full_deal;
 use contract_bridge::{AbsoluteVulnerability, FullDeal, Hand, Seat, Suit};
@@ -112,7 +112,7 @@ impl Loaded {
 
     /// The system being built
     fn mine() -> Self {
-        Self::new(&opening::authored())
+        Self::new(&mine::authored())
     }
 
     fn flat(&self) -> Vec<FlatPosition> {
@@ -174,7 +174,7 @@ fn print_check() -> Result<ExitCode, Box<dyn Error>> {
     }
 
     println!("\nDiscriminators (states summed over every position they apply to)");
-    for necessity in necessity(&opening::authored(), &loaded.universe) {
+    for necessity in necessity(&loaded.authored, &loaded.universe) {
         if necessity.is_needed() {
             println!("  needed      {}: dropping it leaves {} tied states", necessity.name, necessity.ties);
         } else {
@@ -232,10 +232,13 @@ fn print_tree(calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
     print!("{}", loaded.flat_node(&calls)?);
 
     if let Some(shown) = loaded.analysis.knowledge_at(&calls) {
-        let view = AuctionView::new(&calls, &loaded.universe, shown);
+        let view = AuctionView::new(&calls, &loaded.universe, shown).with_history(loaded.system.history(&calls));
         println!("  nodes available here:");
         for node in loaded.authored.nodes.iter().filter(|node| node.is_available(&view)) {
             println!("    {} (when {})", node.name, node.availability());
+            if !node.notes().is_empty() {
+                println!("      {}", node.notes());
+            }
         }
     }
     for finding in loaded.findings_at(&calls) {

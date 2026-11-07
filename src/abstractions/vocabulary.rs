@@ -182,6 +182,23 @@ pub fn at_least(suit: Suit, length: u8) -> Pred {
     )
 }
 
+/// Exactly this many cards in a suit
+///
+/// # Panics
+///
+/// When `length` isn't a band of its own: both it and one more must be band
+/// edges, as 3 is (3 and 4) but 6 isn't (6+ is one band).
+#[must_use]
+pub fn exactly(suit: Suit, length: u8) -> Pred {
+    let thresholds = length_thresholds();
+    let band = thresholds
+        .iter()
+        .position(|&edge| edge == length)
+        .filter(|_| thresholds.contains(&(length + 1)))
+        .unwrap_or_else(|| panic!("{length} is not a band of its own; edges are {thresholds:?}"));
+    Pred::classes(length_abstraction(suit), vec![band + 1], format!("{suit} exactly {length}"))
+}
+
 fn compare(a: Suit, b: Suit, a_classes: Vec<usize>, label: String) -> Pred {
     let classes = if a > b { a_classes } else { a_classes.iter().map(|class| 2 - class).collect() };
     Pred::classes(suit_order_abstraction(a, b), classes, label)
@@ -235,6 +252,22 @@ mod tests {
             at_least(Suit::Hearts, 5).set(&universe),
             universe.set_where(|s| s.len(Suit::Hearts) >= 5)
         );
+    }
+
+    #[test]
+    fn exactly_matches_the_lengths() {
+        let universe = Universe::new();
+        assert_eq!(
+            exactly(Suit::Hearts, 3).set(&universe),
+            universe.set_where(|s| s.len(Suit::Hearts) == 3)
+        );
+        assert_eq!(exactly(Suit::Hearts, 3).to_string(), "♥ exactly 3");
+    }
+
+    #[test]
+    #[should_panic(expected = "not a band of its own")]
+    fn exactly_rejects_a_length_with_no_band_of_its_own() {
+        let _ = exactly(Suit::Hearts, 6);
     }
 
     #[test]

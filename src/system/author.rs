@@ -34,6 +34,8 @@ pub enum SuitRole {
     Opponent,
     /// Suits nobody has bid
     Unbid,
+    /// The suit of the opening bid, if it was a suit
+    OpeningSuit,
 }
 
 impl SuitRole {
@@ -49,6 +51,7 @@ impl SuitRole {
             Self::Partner => view.partner_suits.clone(),
             Self::Opponent => view.opponent_suits.clone(),
             Self::Unbid => view.unbid_suits(),
+            Self::OpeningSuit => view.opening.and_then(|bid| bid.strain.suit()).into_iter().collect(),
         };
         suits.sort_unstable_by(|a, b| b.cmp(a));
         suits
@@ -147,6 +150,7 @@ pub struct GenericNode {
     /// Name, for reports and discriminators
     pub name: String,
     available: Available,
+    notes: String,
     bids: Bids,
 }
 
@@ -154,12 +158,14 @@ pub struct GenericNode {
 pub struct NodeStart {
     name: String,
     available: Available,
+    notes: String,
 }
 
 /// A generic node over some suits, before its bid is chosen
 pub struct GenericStart {
     name: String,
     available: Available,
+    notes: String,
     suits: SuitRole,
 }
 
@@ -167,6 +173,7 @@ pub struct GenericStart {
 pub struct SuitedNode {
     name: String,
     available: Available,
+    notes: String,
     suits: SuitRole,
     level: u8,
     target: Target,
@@ -178,6 +185,7 @@ pub struct SuitedNode {
 pub struct FixedNode {
     name: String,
     available: Available,
+    notes: String,
     level: u8,
     strain: Strain,
     when: Pred,
@@ -194,6 +202,7 @@ impl GenericNode {
         NodeStart {
             name: name.into(),
             available: Available::Never,
+            notes: String::new(),
         }
     }
 
@@ -207,6 +216,12 @@ impl GenericNode {
     #[must_use]
     pub const fn availability(&self) -> &Available {
         &self.available
+    }
+
+    /// Free-text notes on what this node means
+    #[must_use]
+    pub fn notes(&self) -> &str {
+        &self.notes
     }
 
     /// This node's suit discriminators, if it's over generic suits
@@ -259,6 +274,12 @@ impl GenericNode {
 }
 
 impl NodeStart {
+    /// Free-text notes on what this node means, for the system notes
+    #[must_use]
+    pub fn notes(mut self, notes: impl Into<String>) -> Self {
+        self.notes = notes.into();
+        self
+    }
     /// Where this node can be used: a test of public information only
     ///
     /// That's the auction, and everything each seat's calls have proved, such
@@ -275,6 +296,7 @@ impl NodeStart {
         GenericStart {
             name: self.name,
             available: self.available,
+            notes: self.notes,
             suits,
         }
     }
@@ -285,6 +307,7 @@ impl NodeStart {
         FixedNode {
             name: self.name,
             available: self.available,
+            notes: self.notes,
             level,
             strain,
             when: never(),
@@ -299,6 +322,7 @@ impl GenericStart {
         SuitedNode {
             name: self.name,
             available: self.available,
+            notes: self.notes,
             suits: self.suits,
             level,
             target: target.into(),
@@ -309,6 +333,12 @@ impl GenericStart {
 }
 
 impl SuitedNode {
+    /// Free-text notes on what this node means, for the system notes
+    #[must_use]
+    pub fn notes(mut self, notes: impl Into<String>) -> Self {
+        self.notes = notes.into();
+        self
+    }
     /// Which hands may bid, for each suit: private information
     ///
     /// This reads the bidder's own hand.  Partnership facts, like combined
@@ -328,6 +358,12 @@ impl SuitedNode {
 }
 
 impl FixedNode {
+    /// Free-text notes on what this node means, for the system notes
+    #[must_use]
+    pub fn notes(mut self, notes: impl Into<String>) -> Self {
+        self.notes = notes.into();
+        self
+    }
     /// Which hands may bid: private information
     ///
     /// This reads the bidder's own hand.  Partnership facts, like combined
@@ -344,6 +380,7 @@ impl From<SuitedNode> for GenericNode {
         Self {
             name: node.name,
             available: node.available,
+            notes: node.notes,
             bids: Bids::Generic {
                 suits: node.suits,
                 level: node.level,
@@ -360,6 +397,7 @@ impl From<FixedNode> for GenericNode {
         Self {
             name: node.name,
             available: node.available,
+            notes: node.notes,
             bids: Bids::Fixed {
                 level: node.level,
                 strain: node.strain,

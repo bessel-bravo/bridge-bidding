@@ -63,6 +63,17 @@ fn only_the_tie_breakers_are_needed() {
 }
 
 #[test]
+fn ties_already_there_do_not_make_a_discriminator_look_needed() {
+    // The whole system still has the two raises tied; "longest suit" must
+    // still read as a choice.
+    let universe = Universe::new();
+    let found = necessity(&bridge_bidding::system::mine::authored(), &universe);
+    let longest = found.iter().find(|n| n.name == "major opening: longest suit").unwrap();
+
+    assert!(!longest.is_needed(), "{longest:?}");
+}
+
+#[test]
 fn counts_are_the_same_in_every_seat() {
     let universe = Universe::new();
     for necessity in necessity(&authored(), &universe) {

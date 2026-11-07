@@ -152,10 +152,26 @@ fn changed(before: &System, analysis: &Analysis, after: &System, universe: &Univ
     changes
 }
 
+/// States the compiler couldn't decide, summed over positions
+fn undecided(findings: &[Finding]) -> usize {
+    findings
+        .iter()
+        .filter_map(|finding| match finding {
+            Finding::NeedsDiscriminator { count, .. } => Some(count),
+            _ => None,
+        })
+        .sum()
+}
+
 /// Test each discriminator by dropping it and compiling again
+///
+/// Ties already present with every discriminator in place don't count: only
+/// the ties a drop adds show that discriminator is needed.
 #[must_use]
 pub fn necessity(authored: &Authored, universe: &Universe) -> Vec<Necessity> {
-    let before = compile(authored, universe).system;
+    let compiled = compile(authored, universe);
+    let baseline = undecided(&compiled.findings);
+    let before = compiled.system;
     let analysis = check(&before, &vocabulary::all(), universe);
     let positions = before.positions.len();
 
@@ -164,14 +180,7 @@ pub fn necessity(authored: &Authored, universe: &Universe) -> Vec<Necessity> {
         .into_iter()
         .map(|name| {
             let dropped = compile(&authored.without_discriminator(&name), universe);
-            let ties = dropped
-                .findings
-                .iter()
-                .filter_map(|finding| match finding {
-                    Finding::NeedsDiscriminator { count, .. } => Some(count),
-                    _ => None,
-                })
-                .sum();
+            let ties = undecided(&dropped.findings).saturating_sub(baseline);
             let changes = changed(&before, &analysis, &dropped.system, universe);
             Necessity { name, ties, changes, positions }
         })

@@ -11,6 +11,8 @@ pub mod author;
 pub mod available;
 pub mod compile;
 pub mod flatten;
+pub mod major_responses;
+pub mod mine;
 pub mod opening;
 pub mod view;
 
@@ -134,6 +136,18 @@ pub struct System {
 }
 
 impl System {
+    /// The generic node that made each call of an auction, where known
+    #[must_use]
+    pub fn history(&self, auction: &[Call]) -> Vec<Option<String>> {
+        (0..auction.len())
+            .map(|index| {
+                let position = self.positions.iter().find(|position| position.auction == auction[..index])?;
+                let rule = position.rules.iter().find(|rule| rule.call == auction[index])?;
+                rule.origin.clone()
+            })
+            .collect()
+    }
+
     /// The rule a hand follows after these calls, or `None` if unauthored
     #[must_use]
     pub fn choose(&self, auction: &[Call], state: &HandState) -> Option<&Rule> {

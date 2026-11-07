@@ -75,6 +75,14 @@ pub struct AuctionView<'a> {
     pub opponent_suits: Vec<Suit>,
     /// Partner's latest bid
     pub partner_last: Option<Bid>,
+    /// The opening bid, if anyone has bid
+    pub opening: Option<Bid>,
+    /// Where the opening bid is in the auction
+    opening_index: Option<usize>,
+    /// Bids (not passes, doubles or redoubles) made by each seat, by [`Who`] order
+    bids: [usize; 4],
+    /// The generic node that made each call, where known
+    history: Vec<Option<String>>,
     universe: &'a Universe,
     /// The hands each seat can hold, given its calls, in call order
     shown: &'a [StateSet; 4],
@@ -95,6 +103,10 @@ impl<'a> AuctionView<'a> {
             partner_suits: Vec::new(),
             opponent_suits: Vec::new(),
             partner_last: None,
+            opening: None,
+            opening_index: None,
+            bids: [0; 4],
+            history: Vec::new(),
             universe,
             shown,
         };
@@ -102,6 +114,11 @@ impl<'a> AuctionView<'a> {
         for (index, call) in auction.iter().enumerate() {
             let Call::Bid(bid) = call else { continue };
             let seat = index % 4;
+            view.bids[(seat + 4 - actor) % 4] += 1;
+            if view.opening.is_none() {
+                view.opening = Some(*bid);
+                view.opening_index = Some(index);
+            }
             let is_own = seat == actor;
             let is_partner = seat == (actor + 2) % 4;
 
@@ -128,6 +145,25 @@ impl<'a> AuctionView<'a> {
             }
         }
         view
+    }
+
+    /// Record which generic node made each call, so availability can ask
+    #[must_use]
+    pub fn with_history(mut self, history: Vec<Option<String>>) -> Self {
+        self.history = history;
+        self
+    }
+
+    /// The generic node that made the opening bid, if known
+    #[must_use]
+    pub fn opening_node(&self) -> Option<&str> {
+        self.history.get(self.opening_index?)?.as_deref()
+    }
+
+    /// How many bids a seat has made
+    #[must_use]
+    pub const fn bids_by(&self, who: Who) -> usize {
+        self.bids[who.offset()]
     }
 
     /// The hands a seat can hold, given what its calls have proved
@@ -217,6 +253,25 @@ mod tests {
         assert_eq!(view.status(Who::Partner, &at_least(Suit::Diamonds, 5)), Status::Open);
         assert_eq!(view.status(Who::Partner, &hcp(..=11)), Status::Denied);
         assert_eq!(view.status(Who::Me, &hcp(12..)), Status::Open);
+    }
+
+    #[test]
+    fn the_opening_and_who_has_bid_are_public() {
+        let view = view("P 1H P 2H P").with_history(vec![
+            None,
+            Some("major opening".to_owned()),
+            None,
+            Some("single raise".to_owned()),
+            None,
+        ]);
+
+        assert_eq!(view.role, Role::Opener);
+        assert_eq!(view.opening.map(|bid| bid.to_string()).as_deref(), Some("1♥"));
+        assert_eq!(view.opening_node(), Some("major opening"));
+        assert_eq!(view.bids_by(Who::Me), 1);
+        assert_eq!(view.bids_by(Who::Partner), 1);
+        assert_eq!(view.bids_by(Who::Lho), 0);
+        assert_eq!(view.bids_by(Who::Rho), 0);
     }
 
     #[test]
