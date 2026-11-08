@@ -10,7 +10,10 @@
 //! a discriminator, which discriminators do nothing or conflict, and which
 //! generic nodes are never available or can never fire.
 
-use super::author::{Authored, Bound, GenericNode};
+use super::author::{Authored, Bound, FitAction, FitEffect, GenericNode};
+use crate::abstractions::fit::SIDED_FITS;
+use crate::abstractions::knowledge::Status;
+use contract_bridge::Suit;
 use super::view::AuctionView;
 use super::{Position, Rule, System};
 use crate::abstractions::state::{StateSet, Universe};
@@ -36,7 +39,7 @@ pub fn compile(authored: &Authored, universe: &Universe) -> Compiled {
         universe,
         compiled: Compiled::default(),
         used: BTreeSet::new(),
-        conflicts: BTreeSet::new(),
+        lengths: length_sets(universe),
         live: BTreeMap::new(),
     };
 
@@ -155,6 +158,50 @@ fn bids(
         .collect()
 }
 
+/// The hands holding at least each length that decides a sided fit, per suit
+fn length_sets(universe: &Universe) -> Vec<(Suit, u8, StateSet)> {
+    let mut lengths: Vec<u8> = SIDED_FITS.iter().flat_map(|kind| [kind.me, kind.partner]).collect();
+    lengths.sort_unstable();
+    lengths.dedup();
+
+    Suit::DESC
+        .into_iter()
+        .flat_map(|suit| lengths.iter().map(move |&length| (suit, length)))
+        .map(|(suit, length)| (suit, length, universe.set_where(|state| state.len(suit) >= length)))
+        .collect()
+}
+
+/// What a bid made by these hands does to each sided fit, given partner's proofs
+#[must_use]
+pub fn fit_actions(hands: &StateSet, partner: &StateSet, lengths: &[(Suit, u8, StateSet)]) -> Vec<FitAction> {
+    let holding = |suit: Suit, length: u8| {
+        lengths
+            .iter()
+            .find(|(s, l, _)| *s == suit && *l == length)
+            .map(|(_, _, set)| set)
+            .expect("every sided-fit length is precomputed")
+    };
+    let mut actions = Vec::new();
+
+    if hands.is_empty() {
+        return actions;
+    }
+    for suit in Suit::DESC {
+        for kind in SIDED_FITS {
+            let mine = Status::of(hands, holding(suit, kind.me));
+            let theirs = Status::of(partner, holding(suit, kind.partner));
+            let effect = match (mine, theirs) {
+                (Status::Proven, Status::Proven) => Some(FitEffect::Confirms),
+                (Status::Proven, Status::Open) => Some(FitEffect::Proposes),
+                (Status::Denied, _) => Some(FitEffect::Denies),
+                _ => None,
+            };
+            actions.extend(effect.map(|effect| FitAction { suit, kind, effect }));
+        }
+    }
+    actions
+}
+
 /// One discriminator's opinion on a pair of bids
 struct Step {
     name: String,
@@ -186,8 +233,8 @@ struct Compiler<'a> {
     universe: &'a Universe,
     compiled: Compiled,
     used: BTreeSet<String>,
-    /// Pairs of discriminators already reported as conflicting
-    conflicts: BTreeSet<(String, String)>,
+    /// The hands holding at least each length in each suit, for fit effects
+    lengths: Vec<(Suit, u8, StateSet)>,
     /// Whether each bid of each generic node fired anywhere
     live: BTreeMap<(String, String), (Call, bool)>,
 }
@@ -214,7 +261,7 @@ impl Compiler<'_> {
     }
 
     /// The discriminator steps deciding between two bids, X's side first
-    fn steps(&mut self, position: &str, x: &Bound, y: &Bound) -> Vec<Step> {
+    fn steps(&self, x: &Bound, y: &Bound) -> Vec<Step> {
         let authored = self.authored;
 
         if x.node == y.node {
@@ -234,31 +281,16 @@ impl Compiler<'_> {
                 .collect();
         }
 
-        let covering: Vec<_> = authored
+        // Every discriminator naming both nodes, in the order listed.
+        authored
             .discriminators
             .iter()
             .filter(|discriminator| discriminator.covers(&x.node, &y.node))
-            .collect();
-
-        if let [first, second, ..] = covering[..] {
-            let pair = (first.name.clone(), second.name.clone());
-            if self.conflicts.insert(pair) {
-                self.compiled.findings.push(Finding::DiscriminatorConflict {
-                    node: position.to_owned(),
-                    first: first.name.clone(),
-                    second: second.name.clone(),
-                });
-            }
-        }
-
-        covering
-            .first()
             .map(|discriminator| Step {
                 name: discriminator.name.clone(),
                 x_wins: discriminator.beats(x, y),
                 y_wins: discriminator.beats(y, x),
             })
-            .into_iter()
             .collect()
     }
 
@@ -273,6 +305,8 @@ impl Compiler<'_> {
         let mut bids = bids(self.authored, calls, universe, &knowledge, history);
         for bid in &mut bids {
             bid.eligible = bid.eligible.resolve(partner, universe);
+            let hands = bid.eligible.set(universe).and(&reach);
+            bid.fits = fit_actions(&hands, partner, &self.lengths);
         }
 
         let eligible: Vec<StateSet> = bids
@@ -283,7 +317,7 @@ impl Compiler<'_> {
         let mut steps = BTreeMap::new();
         for (index, x) in bids.iter().enumerate() {
             for (offset, y) in bids.iter().enumerate().skip(index + 1) {
-                let pair = self.steps(&name, x, y);
+                let pair = self.steps(x, y);
                 self.decide(&name, &pair, x, y, eligible[index].and(&eligible[offset]));
                 steps.insert((index, offset), pair);
             }

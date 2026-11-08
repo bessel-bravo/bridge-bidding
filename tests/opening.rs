@@ -1,7 +1,6 @@
 //! The openings: what each node allows, which discriminators are needed, and
 //! what Pass is left proving.
 
-use bridge_bidding::abstractions::knowledge::Status;
 use bridge_bidding::abstractions::private::ShapeClass;
 use bridge_bidding::abstractions::state::{HandState, StateSet, Universe};
 use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp};
@@ -10,7 +9,7 @@ use bridge_bidding::prove::{Assertion, assert_proves};
 use bridge_bidding::system::author::Authored;
 use bridge_bidding::system::compile::{Ambiguity, ambiguity, compile};
 use bridge_bidding::system::calls;
-use bridge_bidding::system::opening::authored;
+use bridge_bidding::systems::leo_standard::opening::authored;
 use contract_bridge::Suit;
 use contract_bridge::auction::Call;
 
@@ -56,7 +55,7 @@ fn each_node_allows_exactly_its_definition() {
     assert_eq!(*hands(&report, "1S"), length(Suit::Spades, 5));
     assert_eq!(*hands(&report, "1H"), length(Suit::Hearts, 5));
     assert_eq!(*hands(&report, "1D"), length(Suit::Diamonds, 4));
-    assert_eq!(*hands(&report, "1C"), length(Suit::Clubs, 3));
+    assert_eq!(*hands(&report, "1C"), length(Suit::Clubs, 2));
     assert_eq!(
         *hands(&report, "1N"),
         universe.set_where(|s| (15..=17).contains(&s.hcp) && s.shape() == ShapeClass::Balanced)
@@ -119,47 +118,18 @@ fn one_notrump_proves_at_least_two_spades() {
     assert_proves(&authored(), &Assertion::proves("", "1N", at_least(Suit::Spades, 2)));
 }
 
-/// Known false: 4=4=3=2 hands with 12-14 or 18+ have no opening, so they pass.
-/// Delete `should_panic` once they open, or to see the full disproof.
+/// Once false, because 4=4=3=2 hands had no opening; true since 1♣ needs only 2 clubs.
 #[test]
-#[should_panic(expected = "DISPROVED: opening: P proves 11- HCP\n  by 22 states, e.g. 12 HCP 4=4=3=2")]
 fn pass_proves_eleven_or_fewer() {
     assert_proves(&authored(), &Assertion::proves("", "P", hcp(..=11)));
 }
 
 #[test]
-fn pass_does_not_prove_eleven_or_fewer() {
+fn every_hand_with_opening_strength_opens() {
+    // With 2+ clubs enough for 1♣, even 4=4=3=2 has an opening.
     let universe = Universe::new();
-    let compiled = compile(&authored(), &universe);
-    let analysis = check(&compiled.system, &vocabulary::all(), &universe);
-    let pass = analysis
-        .proofs
-        .iter()
-        .find(|proof| proof.auction.is_empty() && proof.call == Call::Pass)
-        .unwrap();
-
-    let eleven_or_fewer = universe.set_where(|state| state.hcp <= 11);
-    assert_eq!(Status::of(&pass.hands, &eleven_or_fewer), Status::Open);
-}
-
-#[test]
-fn the_hands_that_pass_with_opening_strength_are_exactly_four_four_three_two() {
-    let universe = Universe::new();
-    let compiled = compile(&authored(), &universe);
-    let analysis = check(&compiled.system, &vocabulary::all(), &universe);
-    let pass = analysis
-        .proofs
-        .iter()
-        .find(|proof| proof.auction.is_empty() && proof.call == Call::Pass)
-        .unwrap();
-
-    let strong_passes = pass.hands.and(&universe.set_where(|state| state.hcp >= 12));
-    let expected = universe.set_where(|state| {
-        let shape = [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs].map(|suit| state.len(suit));
-        shape == [4, 4, 3, 2] && state.hcp >= 12 && !(15..=17).contains(&state.hcp)
-    });
-    assert_eq!(strong_passes, expected);
-    assert_eq!(strong_passes.count(), 22);
+    let report = report(&universe);
+    assert_eq!(report.by_count[0], universe.set_where(|state| state.hcp < 6 || (6..=11).contains(&state.hcp) && [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs].iter().all(|&suit| state.len(suit) < 6)));
 }
 
 #[test]

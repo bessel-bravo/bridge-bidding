@@ -6,11 +6,11 @@
 //! beats a minor.  Weak openings need no discriminator against the others,
 //! because no hand is eligible for both.
 
-use super::author::{
+use crate::system::author::{
     Authored, Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher,
 };
-use super::available::{Available, role};
-use super::view::Role;
+use crate::system::available::{Available, role};
+use crate::system::view::Role;
 use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{at_least, hcp, shape};
 use crate::constraint::{Pred, all, named};
@@ -24,6 +24,22 @@ fn opening_strength() -> Pred {
     named("opening strength", hcp(12..))
 }
 
+/// The length a suit needs to be opened: 5 in a major, 4 in diamonds, 2 in clubs
+#[must_use]
+pub const fn opening_length(suit: Suit) -> u8 {
+    match suit {
+        Suit::Spades | Suit::Hearts => 5,
+        Suit::Diamonds => 4,
+        Suit::Clubs => 2,
+    }
+}
+
+/// Enough length to open this suit
+#[must_use]
+pub fn has_opening_length(suit: Suit) -> Pred {
+    at_least(suit, opening_length(suit))
+}
+
 /// 1NT: balanced, 15-17
 #[must_use]
 pub fn notrump_opening() -> FixedNode {
@@ -33,28 +49,25 @@ pub fn notrump_opening() -> FixedNode {
         .when(all(vec![hcp(15..=17), shape(ShapeClass::Balanced)]))
 }
 
-/// 1 of a major: 12+, and 5+ in the suit
+/// 1 of a major: 12+, and opening length (5+)
 #[must_use]
 pub fn major_opening() -> SuitedNode {
     GenericNode::new("major opening")
         .available(nobody_has_bid())
         .for_each_suit(SuitRole::Major)
         .bid(1, SUIT)
-        .when(|suit| all(vec![opening_strength(), at_least(suit, 5)]))
+        .when(|suit| all(vec![opening_strength(), has_opening_length(suit)]))
         .discriminate_suits(longest_then_higher())
 }
 
-/// 1 of a minor: 12+, and 4+ in the suit, or 3+ clubs
+/// 1 of a minor: 12+, and opening length (4+ diamonds, 2+ clubs)
 #[must_use]
 pub fn minor_opening() -> SuitedNode {
     GenericNode::new("minor opening")
         .available(nobody_has_bid())
         .for_each_suit(SuitRole::Minor)
         .bid(1, SUIT)
-        .when(|suit| {
-            let length = if suit == Suit::Clubs { 3 } else { 4 };
-            all(vec![opening_strength(), at_least(suit, length)])
-        })
+        .when(|suit| all(vec![opening_strength(), has_opening_length(suit)]))
         .discriminate_suits(longest_then_higher())
 }
 

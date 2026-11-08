@@ -61,12 +61,14 @@ fn ambiguity_lists_the_discriminators_the_openings_need() {
 }
 
 #[test]
-fn check_proves_consistency_and_tests_each_discriminator() {
+fn check_reports_ties_discriminators_and_forcing() {
     let output = run(&["check"]);
-    assert!(output.status.success());
+    assert_eq!(output.status.code(), Some(1));
 
     let text = stdout(&output);
-    assert!(text.starts_with("Consistent:"), "{text}");
+    assert!(text.starts_with("3NT over a minor: 3NT can never be made"), "{text}");
+    assert!(!text.contains("need a discriminator"), "{text}");
+    assert!(text.contains("1♥ P 2NT [Jacoby 2NT, game forcing]\n      points ok; outcome FAILS"), "{text}");
     assert!(text.contains("not needed  major opening: longest suit"), "{text}");
     assert!(text.contains("needed      major opening: higher-ranking suit"), "{text}");
 }
@@ -122,6 +124,17 @@ fn tree_rejects_an_unauthored_position() {
 fn bid_rejects_an_unparsable_call_without_panicking() {
     let output = run(&["bid", "A2.AKQ32.K32.432", "♠1"]);
     assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn a_system_can_be_chosen_by_name() {
+    let output = run(&["--system", "alex_experimental", "tree"]);
+    assert!(output.status.success());
+    assert!(stdout(&output).starts_with("opening\n"));
+
+    let output = run(&["--system", "nope", "tree"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown system"));
 }
 
 #[test]

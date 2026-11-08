@@ -170,45 +170,92 @@ Ordered if/else per position        src/system/flatten.rs  (core abstractions)
 
 - **Position keys stay `Vec<Call>`**, matching `contract-bridge`, pons and PBN. A compiled `Position` is one literal point in the auction. Literal keys can't share (`1♥` and `P 1♥` differ), so sharing lives in generic nodes, which match on `AuctionView` roles (`src/system/view.rs`).
 - **Generic node:** one bidding decision, written once: where it's available, optionally which generic suits it ranges over (`for_each_suit(role)`), what it bids (`bid(level, SUIT)` for the bound suit, or `bid(level, strain)` for a fixed strain), and which hands may bid it. Suit roles are major, minor, any, partner's, unbid and so on, and bind to real suits wherever the node is available. There's no ordering of nodes: at each position, every available node offers its bids.
-- **Public goes in `available`, private in `when`.** `available` is data, not code (`src/system/available.rs`), so it prints and explains itself. Its atoms read only public information: `role(...)`, `call_count(n)`, `opening_was(node)` (which generic node made the opening bid), `has_bid(who)`, and `shows(who, fact)` for what a seat's calls have proved, combined with `.and()`, `.or()` and `!`. For example, `role(Role::Responder).and(shows(Who::Partner, at_least(Suit::Diamonds, 4)))`. `when` reads the bidder's own hand. Partnership facts like `partnership(CombinedHcp(25), Proven)` go in `when`, since they combine this hand with partner's proofs.
+- **Public goes in `available`, private in `when`.** `available` is data, not code (`src/system/available.rs`), so it prints and explains itself. Its atoms read only public information: `role(...)`, `call_count(n)`, `opening_was(node)` (which generic node made the opening bid), `opening_bid("1C")`, `has_bid(who)`, and `shows(who, fact)` for what a seat's calls have proved, combined with `.and()`, `.or()` and `!`. For example, `role(Role::Responder).and(shows(Who::Partner, at_least(Suit::Diamonds, 4)))`. `when` reads the bidder's own hand. Partnership facts like `partnership(CombinedHcp(25), Proven)` go in `when`, since they combine this hand with partner's proofs.
 - **Suit discriminator:** chooses between the suits of one generic node, such as longest suit then higher-ranking. It only ever sees suits, and only a node with `for_each_suit` can have one or bid `SUIT`; the compiler enforces both.
-- **Discriminator:** chooses between bids of different nodes, and names the set of nodes it may decide between. `Discriminator::in_order(&[...])` prefers whichever is listed first. Two nodes sharing hands with no discriminator naming both is an error, so every choice between nodes is deliberate.
+- **Discriminator:** chooses between bids of different nodes, and names the pairs of nodes it may decide between. `in_order(&[...])` prefers whichever is listed first; `prefer(name, winners, losers)` prefers any winner to any loser; `ranked(name, nodes, properties)` prefers the bid with the earlier property, leaving bids of equal rank open. Several discriminators may cover one pair: they're tried in the order listed, and the first with an opinion decides. Two nodes sharing hands with nothing deciding between them is an error, so every choice between nodes is deliberate.
+- **Fit effects and bid properties:** at each position the compiler works out what each bid does to every sided fit, from the bid's eligibility (never its compiled proof, so it isn't circular) and partner's public proofs. My half proven and partner's proven: it **confirms**. Mine proven and partner's open: it **proposes**. Mine denied: it **denies**. `confirms_fit(&MAJORS)` and `proposes_fit(&MAJORS)` are bid properties built on these, for use in `ranked`; later properties (like confirming a balanced hand) sit alongside them.
 - **Pass** is the default wherever any node is available: it takes every hand no bid takes, and what it proves is derived.
 - **Compiled rule:** eligible, and not beaten by any other eligible bid. It's an ordinary `Pred`, so the winner is always eligible and `check` proves discriminators unchanged.
-- **Findings from compiling:** `NeedsDiscriminator`, `DiscriminatorCycle` (circular or contradictory, so eligible hands have no winner), `UnusedDiscriminator`, `DiscriminatorConflict` (two discriminators for one pair), `NeverAvailable`, and `DeadRule` for a node bid that can never fire anywhere. A hand no discriminator decides makes every bid it is eligible for, so `check` reports it as an `Overlap` and what each call proves stays sound.
+- **Findings from compiling:** `NeedsDiscriminator`, `DiscriminatorCycle` (circular or contradictory, so eligible hands have no winner), `UnusedDiscriminator`, `NeverAvailable`, and `DeadRule` for a node bid that can never fire anywhere. A hand no discriminator decides makes every bid it is eligible for, so `check` reports it as an `Overlap` and what each call proves stays sound.
 - **Derived abstractions are free:** `named()` gives a definition a name, and `expand()` decompiles it to core. `check_definable` proves any other abstraction only uses boundaries core can already see, so it adds no proof cost. If it splits a core cell, it needs its own scope or a wider base. Core is `vocabulary::all()`.
 - **Flatten is exact:** it only drops a term if the branch still selects the same hands. Only its brevity is best effort.
 
+### Systems
+
+The framework lives in `src/system/`; bidding systems live in `src/systems/`, each a list of generic nodes and a list of discriminators. Nodes and discriminators are plain functions, so a new system mixes and matches them, and the checker proves whatever results. `leo_standard` is the agreements so far; `alex_experimental` starts as a copy, ready for alternatives. Every command takes `--system NAME`, defaulting to `leo_standard`.
+
 ### Openings as authored
 
-`src/system/opening.rs` holds the first real rules: the opening nodes, their discriminators and assertions. Every node is available only while nobody has bid. The opener makes the first bid, and opening bids prove that.
+`src/systems/leo_standard/opening.rs` holds the first real rules: the opening nodes, their discriminators and assertions. Every node is available only while nobody has bid. The opener makes the first bid, and opening bids prove that.
 
 | Node | Proves | Calls |
 |---|---|---|
 | 1NT opening | balanced, 15-17 | 1NT |
-| Major opening | 12+, 5+ in the suit | 1♠, 1♥ |
-| Minor opening | 12+, 4+ in the suit or 3+ clubs | 1♦, 1♣ |
+| Major opening | 12+, opening length: 5+ | 1♠, 1♥ |
+| Minor opening | 12+, opening length: 4+ diamonds or 2+ clubs | 1♦, 1♣ |
 | Weak opening | 6-11, 6+ in the suit | 2♠, 2♥, 2♦, 2♣ (placeholder level) |
 
 Discriminators: within each suited node, the longest suit, then the higher-ranking; between nodes, 1NT, then major, then minor. Weak openings need no discriminator against the others, because no hand is eligible for both.
 
-`cargo run -- ambiguity` shows what's needed before discriminating. `cargo run -- check` proves the result consistent and deterministic. Pass proves only what the openings leave: 22 states of exactly ♠4 ♥4 ♦3 ♣2 with 12-14 or 18+ have no opening, so Pass does not prove 11 or fewer.
+`cargo run -- ambiguity` shows what's needed before discriminating. With 1♣ needing only 2 clubs, every 12+ hand opens, so Pass proves 11 or fewer.
 
-**Assertions** (`src/prove.rs`) are statements the system should make true, written as test cases with `assert_proves`. Each is proved over every hand that reaches the call, or the test fails listing the hands that break it. `pass_proves_eleven_or_fewer` in `tests/opening.rs` is known false, because of the 4=4=3=2 hands above, and is marked `should_panic` until they open.
+**Assertions** (`src/prove.rs`) are statements the system should make true, written as test cases with `assert_proves`. Each is proved over every hand that reaches the call, or the test fails listing the hands that break it. `pass_proves_eleven_or_fewer` in `tests/opening.rs` was known false (4=4=3=2 hands had no opening) and marked `should_panic`; it became true when 1♣ moved to 2+ clubs.
 
 **Discriminator necessity**: `check` drops each discriminator in turn and recompiles. It's needed if that leaves ties, and otherwise a choice that only changes calls. Compiling proves a tie-breaker is needed only when dropping it leaves a tie. "Longest suit" isn't needed in that sense, since higher-ranking alone orders every pair; it's a choice that changes calls.
 
 ### Major responses
 
-`src/system/major_responses.rs`, available to responder's first bid after partner opened with a major opening (`opening_was("major opening")`). Each binds to the opening suit and carries notes.
+`src/systems/leo_standard/major_responses.rs`, available to responder's first bid after partner opened with a major opening (`opening_was("major opening")`). Each binds to the opening suit and carries notes.
 
 | Node | Hands | Bid |
 |---|---|---|
 | Single raise | 6-10, exactly 3 support | 2 of the major |
 | Jump raise | 6-10, 4+ support | 3 of the major |
-| 1NT response | 11-12 with 3+ support, or 6-12 with fewer than 3 | 1NT |
+| 1NT forcing | 11-12 with 3+ support, or 6-12 with fewer than 3 | 1NT |
+| Jacoby 2NT | 13+, 4+ support, game forcing | 2NT |
+| Splinter over 1♥ / 1♠ | 10-12, 4+ support, singleton or void | double jump in the short suit; with two, the cheapest |
 
-The nodes never overlap, so no discriminator is needed: four-card support always jump raises. 13+ has no response yet, so it passes. A single raise proves a 5-3 fit (`tests/major_responses.rs`). `src/system/mine.rs` combines every node and discriminator into the whole system, which the CLI uses.
+The nodes never overlap, so no discriminator is needed: four-card support always jump raises. 13+ has no response yet, so it passes. A single raise proves a 5-3 fit (`tests/major_responses.rs`). `src/systems/leo_standard.rs` combines every node and discriminator into the whole system.
+
+### Other responses, and forcing
+
+`src/systems/leo_standard/responses.rs` (after any one-level suit opening) and `src/systems/leo_standard/minor_responses.rs` (after a minor opening). Opening length is one shared function, `opening::opening_length`: 5 in a major, 4 in diamonds, 2 in clubs.
+
+| Node | Hands | Bid | Forcing |
+|---|---|---|---|
+| Major 1-over-1 | 6+, 4+ cards | 1 of a major ranking above the opening; longest, then hearts with 4-4 and spades with 5-5 | one round |
+| Minor 1-over-1 | 6+, 4+ cards | 1♦ over 1♣ | one round |
+| 2-over-1 | 13+, opening length | 2 of a suit ranking below the opening; longest, then higher-ranking | game |
+| 2♦ over 1♣ | 13+, opening length in ♦ | 2♦, only over 1♣ | game |
+| Pre-emptive major | 5-7, 6+ cards | jump to 2 of a major ranking above the opening; longest, then higher | |
+| Invitational jump | 11-12, 6+ minor | 3 of a minor over a major; with 6-6, the lower (1♠-3♥ and 1♦-3♣ to check with Leo) | |
+| Inverted minor | 11+, 4+ support | 2 of opener's minor | one round |
+| Minor jump raise | 6-10, 5+ support | 3 of opener's minor | |
+| 1NT / 2NT / 3NT over a minor | balanced, 6-10 / 11-12 / 13+ | 1NT / 2NT / 3NT | 3NT: game |
+
+TODO: 1m-4m (game forcing) and 1m-3M (game forcing, semi-solid major).
+
+**Forcing** is a property of a generic node, checked two ways at every position it's bid (`prove::check_forcing`, shown by `check`), with silent opponents:
+
+- By points: game forcing needs combined 25+ proven from what the bids have shown; one-round forcing needs combined 25+ not denied.
+- By outcome: game forcing means every continuation ends in game; one-round forcing means partner never passes next turn.
+
+All points checks pass. Outcome checks fail everywhere except 3NT, which is already game, because nothing is authored after these bids yet.
+
+**Responder's discriminators** (`responses::discriminators`), tried in order:
+
+1. **Major fit first** (`ranked`): confirming a major fit > 1NT forcing with 3+ support > proposing a major fit > anything else. 1NT forcing with support sits between because it's forcing, so the fit can be shown next turn; that property depends on the hand (`BidProperty::of_hands`).
+2. **Longer proposal first**: the pre-empt's 6-2 before a major 1-over-1's 4-4.
+3. **Splinter before a jump raise** (later, perhaps by a measure of shape interest), and **invitational jump before 1NT forcing**.
+4. **Leo's minor order**: 2-over-1 (and 2♦ over 1♣) > inverted minor > minor 1-over-1 > weak jump raise > the notrump lines. Room to do better, with less overlap.
+
+Tests prove what this should mean: over a minor, every response but a major bid denies the 4-4 major fits; over 1♥ a 2-over-1 denies both the spade fit and heart support. 2♣ proves 4+ clubs over 1♥ and 3+ over 1♠.
+
+Responder always responds with 6+ over 1♣, 1♥ and 1♠ (proved in every seat). Over 1♦ it doesn't: 11-12 with 6+ clubs, at most 3 diamonds and no 4-card major has no response (1♦-3♣ covered it before it was removed), and `responder_always_responds_with_six_or_more_over_one_diamond` is marked `should_panic` until it does.
+
+With the notrump lines at the bottom of Leo's order, 3NT over a minor can never be bid (every balanced 13+ hand has a 4-card suit), and 2NT over a minor is nearly unreachable. 1NT over a minor is Leo's catch-all: 6-10, any shape, taking whatever has no other response (6-10 with long clubs over 1♦, say). It might be refined later. Every response is now decided.
+
+`cargo run --release -- check` is much faster than a debug build.
 
 `cargo run -- deals 10 [SEED]` bids random deals with North dealing, and prints the seed so a run can be replayed.
 

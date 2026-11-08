@@ -11,11 +11,13 @@ use crate::abstractions::state::{StateSet, Universe};
 use crate::abstractions::vocabulary;
 use crate::check::{Analysis, Finding, check, node_name};
 use crate::constraint::Pred;
-use crate::system::author::Authored;
+use crate::abstractions::knowledge::combined_hcp;
+use crate::system::author::{Authored, Forcing};
 use crate::system::compile::compile;
 use crate::system::calls;
 use crate::system::System;
-use contract_bridge::auction::Call;
+use contract_bridge::auction::{Auction, Call};
+use contract_bridge::{Bid, Strain};
 use core::fmt;
 use std::collections::HashSet;
 
@@ -152,26 +154,27 @@ fn changed(before: &System, analysis: &Analysis, after: &System, universe: &Univ
     changes
 }
 
-/// States the compiler couldn't decide, summed over positions
-fn undecided(findings: &[Finding]) -> usize {
-    findings
-        .iter()
-        .filter_map(|finding| match finding {
-            Finding::NeedsDiscriminator { count, .. } => Some(count),
-            _ => None,
-        })
-        .sum()
+/// The generic node that made a call at a named position
+fn origin_of(system: &System, position: &str, call: Call) -> Option<String> {
+    let position = system.positions.iter().find(|p| node_name(&p.auction) == position)?;
+    position.rules.iter().find(|rule| rule.call == call)?.origin.clone()
+}
+
+/// Whether a named discriminator is the one that decides between bids of these nodes
+fn decides(authored: &Authored, name: &str, a: &str, b: &str) -> bool {
+    match authored.discriminators.iter().find(|discriminator| discriminator.name == name) {
+        Some(discriminator) => discriminator.covers(a, b),
+        None => a == b && name.starts_with(&format!("{a}: ")),
+    }
 }
 
 /// Test each discriminator by dropping it and compiling again
 ///
-/// Ties already present with every discriminator in place don't count: only
-/// the ties a drop adds show that discriminator is needed.
+/// Only ties between bids the dropped discriminator decides count, so ties
+/// elsewhere in the system don't make it look needed.
 #[must_use]
 pub fn necessity(authored: &Authored, universe: &Universe) -> Vec<Necessity> {
-    let compiled = compile(authored, universe);
-    let baseline = undecided(&compiled.findings);
-    let before = compiled.system;
+    let before = compile(authored, universe).system;
     let analysis = check(&before, &vocabulary::all(), universe);
     let positions = before.positions.len();
 
@@ -180,9 +183,149 @@ pub fn necessity(authored: &Authored, universe: &Universe) -> Vec<Necessity> {
         .into_iter()
         .map(|name| {
             let dropped = compile(&authored.without_discriminator(&name), universe);
-            let ties = undecided(&dropped.findings).saturating_sub(baseline);
+            let ties = dropped
+                .findings
+                .iter()
+                .filter_map(|finding| match finding {
+                    Finding::NeedsDiscriminator { node, first, second, count, .. } => {
+                        let a = origin_of(&dropped.system, node, *first)?;
+                        let b = origin_of(&dropped.system, node, *second)?;
+                        decides(authored, &name, &a, &b).then_some(*count)
+                    }
+                    _ => None,
+                })
+                .sum();
             let changes = changed(&before, &analysis, &dropped.system, universe);
             Necessity { name, ties, changes, positions }
         })
         .collect()
+}
+
+/// One forcing bid, at one position, checked both ways
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForcingCheck {
+    /// The generic node making the bid
+    pub node: String,
+    /// The calls before it
+    pub auction: Vec<Call>,
+    /// The bid
+    pub call: Call,
+    /// What it claims to force
+    pub forcing: Forcing,
+    /// Whether the combined HCP the bids have shown bears it out
+    pub points: Result<(), String>,
+    /// Whether the compiled bidding bears it out, with silent opponents
+    pub outcome: Result<(), String>,
+}
+
+/// Whether a final bid is game
+fn is_game(bid: Bid) -> bool {
+    match bid.strain {
+        Strain::Notrump => bid.level.get() >= 3,
+        Strain::Spades | Strain::Hearts => bid.level.get() >= 4,
+        Strain::Diamonds | Strain::Clubs => bid.level.get() >= 5,
+    }
+}
+
+/// Every way the bidding can go from here, with silent opponents, reaches game
+fn reaches_game(system: &System, analysis: &Analysis, auction: &[Call]) -> Result<(), String> {
+    let mut replay = Auction::new();
+    if replay.try_extend(auction.iter().copied()).is_err() {
+        return Ok(());
+    }
+
+    if replay.has_ended() {
+        let last = auction.iter().rev().find_map(|call| match call {
+            Call::Bid(bid) => Some(*bid),
+            _ => None,
+        });
+        return match last {
+            Some(bid) if is_game(bid) => Ok(()),
+            Some(bid) => Err(format!("can stop in {bid}: {}", node_name(auction))),
+            None => Err(format!("can be passed out: {}", node_name(auction))),
+        };
+    }
+
+    let Some(position) = system.positions.iter().find(|position| position.auction == auction) else {
+        // Nothing is authored for whoever is to call, so they pass.
+        let mut next = auction.to_vec();
+        next.push(Call::Pass);
+        return reaches_game(system, analysis, &next);
+    };
+
+    for rule in &position.rules {
+        let made = analysis
+            .proofs
+            .iter()
+            .any(|proof| proof.auction == auction && proof.call == rule.call);
+        if made {
+            let mut next = auction.to_vec();
+            next.push(rule.call);
+            reaches_game(system, analysis, &next)?;
+        }
+    }
+    Ok(())
+}
+
+/// Partner, at their next turn with silent opponents, never passes
+fn partner_bids(system: &System, analysis: &Analysis, universe: &Universe, after: &[Call]) -> Result<(), String> {
+    let mut turn = after.to_vec();
+    turn.push(Call::Pass);
+
+    if system.positions.iter().any(|position| position.auction == turn) {
+        let passes = analysis
+            .proofs
+            .iter()
+            .find(|proof| proof.auction == turn && proof.call == Call::Pass);
+        return match passes.and_then(|proof| universe.example(&proof.hands)) {
+            Some(example) => Err(format!("partner can pass with {example}")),
+            None => Ok(()),
+        };
+    }
+    Err(format!("nothing is authored for partner after {}, so partner passes", node_name(after)))
+}
+
+/// Check every forcing bid the system can make, both by points and by outcome
+#[must_use]
+pub fn check_forcing(authored: &Authored, universe: &Universe) -> Vec<ForcingCheck> {
+    let system = compile(authored, universe).system;
+    let analysis = check(&system, &vocabulary::all(), universe);
+    let mut checks = Vec::new();
+
+    for proof in &analysis.proofs {
+        let origin = system
+            .positions
+            .iter()
+            .find(|position| position.auction == proof.auction)
+            .and_then(|position| position.rules.iter().find(|rule| rule.call == proof.call))
+            .and_then(|rule| rule.origin.clone());
+        let Some(node) = origin.and_then(|origin| authored.nodes.iter().find(|node| node.name == origin)) else {
+            continue;
+        };
+        let Some(forcing) = node.forcing() else { continue };
+
+        let (low, high) = combined_hcp(&proof.hands, &proof.partner, universe).unwrap_or((0, 0));
+        let points = match forcing {
+            Forcing::Game if low < 25 => Err(format!("combined HCP can be as low as {low}")),
+            Forcing::OneRound if high < 25 => Err(format!("combined HCP is at most {high}, so game is ruled out")),
+            _ => Ok(()),
+        };
+
+        let mut after = proof.auction.clone();
+        after.push(proof.call);
+        let outcome = match forcing {
+            Forcing::Game => reaches_game(&system, &analysis, &after),
+            Forcing::OneRound => partner_bids(&system, &analysis, universe, &after),
+        };
+
+        checks.push(ForcingCheck {
+            node: node.name.clone(),
+            auction: proof.auction.clone(),
+            call: proof.call,
+            forcing,
+            points,
+            outcome,
+        });
+    }
+    checks
 }

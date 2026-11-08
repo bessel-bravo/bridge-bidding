@@ -143,16 +143,6 @@ pub enum Finding {
         /// The discriminator
         discriminator: String,
     },
-    /// Two discriminators both claim to decide between the same two nodes
-    #[error("{node}: discriminators {first} and {second} both decide between the same nodes")]
-    DiscriminatorConflict {
-        /// The auction
-        node: String,
-        /// One discriminator
-        first: String,
-        /// The other discriminator
-        second: String,
-    },
     /// A generic node is never available anywhere the auction reaches
     #[error("generic node {node} is never available")]
     NeverAvailable {

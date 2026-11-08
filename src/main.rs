@@ -8,12 +8,14 @@ use bridge_bidding::abstractions::vocabulary;
 use bridge_bidding::board::Board;
 use bridge_bidding::check::{Analysis, Finding, Proof, check, node_name};
 use bridge_bidding::io::pbn::{self, PbnBoard};
-use bridge_bidding::prove::necessity;
+use bridge_bidding::prove::{check_forcing, necessity};
 use bridge_bidding::system::flatten::{Branch, FlatPosition, flatten};
 use bridge_bidding::system::compile::{ambiguity, compile};
 use bridge_bidding::system::author::Authored;
 use bridge_bidding::system::view::AuctionView;
-use bridge_bidding::system::{System, When, mine, opening};
+use bridge_bidding::system::{System, When};
+use bridge_bidding::systems;
+use std::sync::OnceLock;
 use contract_bridge::auction::Call;
 use contract_bridge::deck::full_deal;
 use contract_bridge::{AbsoluteVulnerability, FullDeal, Hand, Seat, Suit};
@@ -23,7 +25,9 @@ use std::error::Error;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-Usage:
+Usage: bridge-bidding [--system NAME] <COMMAND>
+  NAME is leo_standard (the default) or alex_experimental.
+
   bridge-bidding hand <HAND>      Print facts about a hand, e.g. AKQ2.KJ3.Q72.J54
   bridge-bidding deal <DEAL>      Print facts about each hand of a PBN deal string
   bridge-bidding replay <FILE>    Replay every board in a PBN file
@@ -36,8 +40,28 @@ Usage:
   bridge-bidding bid <HAND> [CALL...]
                                   Choose a call for a hand after these calls";
 
+/// The system the commands use, from `--system NAME`
+static SYSTEM: OnceLock<String> = OnceLock::new();
+
+fn system_name() -> &'static str {
+    SYSTEM.get().map_or(systems::NAMES[0], String::as_str)
+}
+
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+
+    if let Some(index) = args.iter().position(|arg| arg == "--system") {
+        let Some(name) = args.get(index + 1).cloned() else {
+            eprintln!("--system needs a name: one of {}", systems::NAMES.join(", "));
+            return ExitCode::from(2);
+        };
+        if systems::by_name(&name).is_none() {
+            eprintln!("unknown system {name:?}: expected one of {}", systems::NAMES.join(", "));
+            return ExitCode::from(2);
+        }
+        args.drain(index..=index + 1);
+        let _ = SYSTEM.set(name);
+    }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
 
     let result = match args[..] {
@@ -112,7 +136,7 @@ impl Loaded {
 
     /// The system being built
     fn mine() -> Self {
-        Self::new(&mine::authored())
+        Self::new(&systems::by_name(system_name()).expect("the system name was checked"))
     }
 
     fn flat(&self) -> Vec<FlatPosition> {
@@ -185,6 +209,27 @@ fn print_check() -> Result<ExitCode, Box<dyn Error>> {
         }
     }
 
+    println!("\nForcing bids (opponents silent; first seat only)");
+    for check in check_forcing(&loaded.authored, &loaded.universe) {
+        if check.auction.first() == Some(&Call::Pass) {
+            continue;
+        }
+        let verdict = |result: &Result<(), String>| match result {
+            Ok(()) => "ok".to_owned(),
+            Err(why) => format!("FAILS ({why})"),
+        };
+        passed &= check.points.is_ok() && check.outcome.is_ok();
+        println!(
+            "  {} {} [{}, {}]\n      points {}; outcome {}",
+            node_name(&check.auction),
+            check.call,
+            check.node,
+            check.forcing,
+            verdict(&check.points),
+            verdict(&check.outcome)
+        );
+    }
+
     Ok(if passed { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
@@ -251,7 +296,7 @@ fn print_tree(calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
 
 fn print_ambiguity() -> Result<ExitCode, Box<dyn Error>> {
     let universe = Universe::new();
-    let authored = opening::authored().without_discriminators();
+    let authored = systems::by_name(system_name()).expect("the system name was checked").without_discriminators();
     let report = ambiguity(&authored, &[], &universe);
     let describe = |hands| universe.summary(hands).map_or_else(String::new, |summary| summary.to_string());
     let example = |hands| universe.example(hands).map_or_else(String::new, |state| state.to_string());

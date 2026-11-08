@@ -8,6 +8,7 @@
 use super::view::{AuctionView, Role, Who};
 use crate::abstractions::knowledge::Status;
 use crate::constraint::Pred;
+use contract_bridge::Bid;
 use core::fmt;
 use core::ops::Not;
 
@@ -22,6 +23,8 @@ pub enum Available {
     CallCount(usize),
     /// The opening bid came from this generic node
     OpeningWas(String),
+    /// The opening bid was this bid
+    OpeningBid(Bid),
     /// A seat has made a bid
     HasBid(Who),
     /// A seat's calls give this status to a fact about its hand
@@ -59,6 +62,16 @@ pub fn opening_was(node: &str) -> Available {
     Available::OpeningWas(node.to_owned())
 }
 
+/// The opening bid was this bid, such as `opening_bid("1C")`
+///
+/// # Panics
+///
+/// When the bid is malformed, which is a bug in the system using it.
+#[must_use]
+pub fn opening_bid(bid: &str) -> Available {
+    Available::OpeningBid(bid.parse().expect("opening bids are well formed"))
+}
+
 /// A seat has made a bid
 #[must_use]
 pub const fn has_bid(who: Who) -> Available {
@@ -90,6 +103,7 @@ impl Available {
             Self::Role(role) => view.role == *role,
             Self::CallCount(calls) => view.calls == *calls,
             Self::OpeningWas(node) => view.opening_node() == Some(node.as_str()),
+            Self::OpeningBid(bid) => view.opening == Some(*bid),
             Self::HasBid(who) => view.bids_by(*who) > 0,
             Self::Shows { who, fact, status } => view.status(*who, fact) == *status,
             Self::All(parts) => parts.iter().all(|part| part.holds(view)),
@@ -173,6 +187,7 @@ impl fmt::Display for Available {
             Self::Role(role) => write!(f, "{role}"),
             Self::CallCount(calls) => write!(f, "after {calls} calls"),
             Self::OpeningWas(node) => write!(f, "the opening was a {node}"),
+            Self::OpeningBid(bid) => write!(f, "the opening was {bid}"),
             Self::HasBid(Who::Me) => f.write_str("I have bid"),
             Self::HasBid(who) => write!(f, "{who} has bid"),
             Self::Shows { who, fact, status: Status::Proven } => write!(f, "{who} showed {fact}"),

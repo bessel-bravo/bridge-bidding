@@ -6,11 +6,11 @@ use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp};
 use bridge_bidding::check::{Analysis, Finding, check, check_definable};
 use bridge_bidding::constraint::{all, always, never};
 use bridge_bidding::system::author::{
-    Authored, Discriminator, GenericNode, SUIT, SuitDiscriminator, SuitRole, longest_then_higher,
+    Authored, BidProperty, Discriminator, GenericNode, SUIT, SuitDiscriminator, SuitRole, longest_then_higher,
 };
 use bridge_bidding::system::compile::{Compiled, compile};
 use bridge_bidding::system::flatten::flatten;
-use bridge_bidding::system::opening;
+use bridge_bidding::systems::leo_standard::opening;
 use bridge_bidding::system::available::{Available, call_count, role, shows};
 use bridge_bidding::system::view::{Role, Who};
 use bridge_bidding::system::{System, calls};
@@ -108,17 +108,57 @@ fn a_discriminator_only_decides_between_the_nodes_it_names() {
 }
 
 #[test]
-fn two_discriminators_for_the_same_pair_conflict() {
-    let (compiled, _) = compiled(&two_nodes(vec![
-        Discriminator::in_order(&["one", "two"]),
-        Discriminator::in_order(&["two", "one"]),
-    ]));
+fn a_later_discriminator_decides_what_an_earlier_one_leaves_open() {
+    let no_opinion = Discriminator::new("no opinion", &["one", "two"], |_, _| never());
+    let (compiled, found) = compiled(&two_nodes(vec![no_opinion, Discriminator::in_order(&["two", "one"])]));
 
     assert!(
-        compiled.findings.iter().any(|f| matches!(f, Finding::DiscriminatorConflict { .. })),
+        matches!(&compiled.findings[..], [Finding::DeadRule { node, .. }, ..] if node == "one")
+            || compiled.findings.iter().all(|f| !matches!(f, Finding::NeedsDiscriminator { .. })),
         "{:?}",
         compiled.findings
     );
+    assert!(!found.iter().any(|f| matches!(f, Finding::Overlap { .. })), "{found:?}");
+}
+
+#[test]
+fn the_first_discriminator_with_an_opinion_wins() {
+    let authored = Authored {
+        nodes: vec![notrump("one", 1, 12..=37), notrump("two", 2, 20..=37)],
+        discriminators: vec![Discriminator::in_order(&["two", "one"]), Discriminator::in_order(&["one", "two"])],
+    };
+    let (compiled, _) = compiled(&authored);
+    let strong = HandState::of("AKQ2.AKQ.AKQ.AKQ".parse().unwrap()).unwrap();
+
+    assert_eq!(compiled.system.choose(&[], &strong).unwrap().call, call("2N"));
+    assert!(
+        matches!(&compiled.findings[..], [Finding::UnusedDiscriminator { discriminator }] if discriminator == "one > two"),
+        "{:?}",
+        compiled.findings
+    );
+}
+
+#[test]
+fn a_ranking_prefers_the_earlier_property_and_leaves_equals_open() {
+    let authored = Authored {
+        nodes: vec![notrump("one", 1, 12..=37), notrump("two", 2, 12..=37), notrump("three", 3, 12..=37)],
+        discriminators: vec![Discriminator::ranked(
+            "test",
+            &["one", "two", "three"],
+            vec![BidProperty::new("bids 3NT", |bound| bound.call == call("3N"))],
+        )],
+    };
+    let (compiled, _) = compiled(&authored);
+    let needs: Vec<_> = compiled
+        .findings
+        .iter()
+        .filter_map(|f| match f {
+            Finding::NeedsDiscriminator { first, second, .. } => Some((*first, *second)),
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(needs, [(call("1N"), call("2N"))]);
 }
 
 #[test]

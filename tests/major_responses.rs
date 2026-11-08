@@ -8,13 +8,43 @@ use bridge_bidding::check::check;
 use bridge_bidding::constraint::partnership;
 use bridge_bidding::prove::{Assertion, assert_proves};
 use bridge_bidding::system::compile::compile;
-use bridge_bidding::system::{calls, mine};
+use bridge_bidding::system::author::Authored;
+use bridge_bidding::system::calls;
+use bridge_bidding::systems::leo_standard::{self as mine, major_responses, opening};
 use contract_bridge::Suit;
 use contract_bridge::auction::Call;
 
-fn calls_at(auction: &str) -> Option<Vec<String>> {
+/// The openings with the raises, 1NT forcing and Jacoby, and nothing else
+fn majors_only() -> Authored {
+    let mut nodes = opening::nodes();
+    nodes.extend([
+        major_responses::single_raise().into(),
+        major_responses::jump_raise().into(),
+        major_responses::notrump_response().into(),
+        major_responses::jacoby_two_notrump().into(),
+    ]);
+    Authored {
+        nodes,
+        discriminators: opening::discriminators(),
+    }
+}
+
+/// The generic nodes offering bids after an auction, in the whole system
+fn nodes_at(auction: &str) -> Vec<String> {
     let universe = Universe::new();
     let system = compile(&mine::authored(), &universe).system;
+    let auction = calls(auction);
+    let Some(position) = system.positions.iter().find(|position| position.auction == auction) else {
+        return Vec::new();
+    };
+    let mut nodes: Vec<String> = position.rules.iter().filter_map(|rule| rule.origin.clone()).collect();
+    nodes.dedup();
+    nodes
+}
+
+fn calls_at(auction: &str) -> Option<Vec<String>> {
+    let universe = Universe::new();
+    let system = compile(&majors_only(), &universe).system;
     let auction = calls(auction);
     let position = system.positions.iter().find(|position| position.auction == auction)?;
     Some(position.rules.iter().map(|rule| rule.call.to_string()).collect())
@@ -22,17 +52,18 @@ fn calls_at(auction: &str) -> Option<Vec<String>> {
 
 #[test]
 fn responses_follow_a_major_opening() {
-    assert_eq!(calls_at("1H P"), Some(vec!["2♥".into(), "3♥".into(), "1NT".into(), "P".into()]));
-    assert_eq!(calls_at("1S P"), Some(vec!["2♠".into(), "3♠".into(), "1NT".into(), "P".into()]));
+    assert_eq!(calls_at("1H P"), Some(vec!["2♥".into(), "3♥".into(), "1NT".into(), "2NT".into(), "P".into()]));
+    assert_eq!(calls_at("1S P"), Some(vec!["2♠".into(), "3♠".into(), "1NT".into(), "2NT".into(), "P".into()]));
     assert_eq!(calls_at("P 1S P"), calls_at("1S P"));
 }
 
 #[test]
 fn responses_need_the_opening_to_be_a_major_opening() {
     // A weak two shows hearts too, but it isn't a major opening.
-    assert_eq!(calls_at("2H P"), None);
-    assert_eq!(calls_at("1D P"), None);
-    assert_eq!(calls_at("1N P"), None);
+    for auction in ["2H P", "1D P", "1N P"] {
+        let nodes = nodes_at(auction);
+        assert!(!nodes.iter().any(|node| node == "single raise"), "{auction}: {nodes:?}");
+    }
 }
 
 #[test]
@@ -42,9 +73,9 @@ fn responder_bids_once() {
 }
 
 #[test]
-fn the_responses_never_overlap_so_the_system_is_consistent() {
+fn the_major_responses_never_overlap_each_other() {
     let universe = Universe::new();
-    let compiled = compile(&mine::authored(), &universe);
+    let compiled = compile(&majors_only(), &universe);
     let found = check(&compiled.system, &vocabulary::all(), &universe).findings;
 
     assert_eq!(compiled.findings, []);
@@ -56,7 +87,7 @@ fn four_card_support_always_jump_raises() {
     assert_proves(&mine::authored(), &Assertion::proves("1H P", "2H", exactly(Suit::Hearts, 3)));
 
     let universe = Universe::new();
-    let system = compile(&mine::authored(), &universe).system;
+    let system = compile(&majors_only(), &universe).system;
     let auction = calls("1H P");
     for state in universe.iter(&universe.all()) {
         if (6..=10).contains(&state.hcp) && state.len(Suit::Hearts) >= 4 {
@@ -68,7 +99,7 @@ fn four_card_support_always_jump_raises() {
 #[test]
 fn eleven_or_twelve_with_three_or_more_support_bids_notrump() {
     let universe = Universe::new();
-    let system = compile(&mine::authored(), &universe).system;
+    let system = compile(&majors_only(), &universe).system;
     let auction = calls("1S P");
     for state in universe.iter(&universe.all()) {
         if (11..=12).contains(&state.hcp) && state.len(Suit::Spades) >= 3 {
@@ -90,7 +121,7 @@ fn the_notrump_response_proves_six_to_twelve() {
 
 #[test]
 fn every_response_node_carries_notes() {
-    for node in bridge_bidding::system::major_responses::nodes() {
+    for node in bridge_bidding::systems::leo_standard::major_responses::nodes() {
         assert!(!node.notes().is_empty(), "{}", node.name);
     }
 }
@@ -98,7 +129,7 @@ fn every_response_node_carries_notes() {
 #[test]
 fn typical_responses() {
     let universe = Universe::new();
-    let system = compile(&mine::authored(), &universe).system;
+    let system = compile(&majors_only(), &universe).system;
     let respond = |hand: &str| {
         let state = HandState::of(hand.parse().unwrap()).unwrap();
         system.choose(&calls("1H P"), &state).unwrap().call

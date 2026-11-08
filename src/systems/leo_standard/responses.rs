@@ -1,0 +1,215 @@
+//! Responses to any one-level suit opening: new suits and pre-empts, and the
+//! discriminators that make responder look for a major fit first.
+//!
+//! Each node is available to responder's first bid after partner opened one
+//! of a suit (a major or minor opening).  The 1-over-1 is split by whether the
+//! suit is a major, because the preferences treat the two differently.
+
+use crate::system::author::{
+    BidProperty, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitDiscriminator, SuitRole,
+    SuitedNode, confirms_fit, longest_then_higher, proposes_fit,
+};
+use crate::system::available::{Available, has_bid, opening_bid, opening_was, role};
+use super::opening::has_opening_length;
+use crate::system::view::{Role, Who};
+use crate::abstractions::vocabulary::{at_least, exactly, hcp};
+use crate::constraint::{all, never};
+use contract_bridge::{Strain, Suit};
+
+/// Responder's first bid, after partner opened one of a suit
+#[must_use]
+pub fn first_response_to_one_of_a_suit() -> Available {
+    role(Role::Responder)
+        .and(opening_was("major opening").or(opening_was("minor opening")))
+        .and(!has_bid(Who::Me))
+}
+
+/// With equal length: the lower-ranking suit with exactly four, the higher with five or more
+///
+/// Runs after "longest suit", so it only sees suits of equal length: up the
+/// line with 4-4, down the line with 5-5.
+#[must_use]
+pub fn four_up_five_down() -> SuitDiscriminator {
+    SuitDiscriminator::new("4-4: lower first; 5-5: higher first", |x, y| {
+        if x < y { exactly(x, 4) } else { at_least(x, 5) }
+    })
+}
+
+fn one_over_one(name: &str, notes: &str, suits: SuitRole) -> SuitedNode {
+    GenericNode::new(name)
+        .notes(notes)
+        .available(first_response_to_one_of_a_suit())
+        .for_each_suit(SuitRole::AboveOpening)
+        .within(suits)
+        .bid(1, SUIT)
+        .when(|suit| all(vec![hcp(6..), at_least(suit, 4)]))
+        .forcing(Forcing::OneRound)
+}
+
+/// 1 of a major ranking above the opening suit: 6+, 4+ cards
+#[must_use]
+pub fn major_one_over_one() -> SuitedNode {
+    one_over_one(
+        "major 1-over-1",
+        "6+ HCP and 4+ cards in a major ranking above the opening suit, bid at the 1 level. \
+         The longest major first; with 4-4, hearts; with 5-5, spades.",
+        SuitRole::Major,
+    )
+    .discriminate_suits(vec![SuitDiscriminator::longest(), four_up_five_down()])
+}
+
+/// 1 of a minor ranking above the opening suit, which is only 1♦ over 1♣: 6+, 4+ cards
+#[must_use]
+pub fn minor_one_over_one() -> SuitedNode {
+    one_over_one(
+        "minor 1-over-1",
+        "6+ HCP and 4+ cards in a minor ranking above the opening suit, bid at the 1 level: only 1♦ over 1♣.",
+        SuitRole::Minor,
+    )
+}
+
+/// 2 of a new suit ranking below the opening suit: 13+, opening length
+#[must_use]
+pub fn two_over_one() -> SuitedNode {
+    GenericNode::new("2-over-1")
+        .notes("13+ HCP and opening length in a suit ranking below the opening suit, bid at the 2 level.")
+        .available(first_response_to_one_of_a_suit())
+        .for_each_suit(SuitRole::BelowOpening)
+        .bid(2, SUIT)
+        .when(|suit| all(vec![hcp(13..), has_opening_length(suit)]))
+        // Longest suit, then higher-ranking.  An alternative is the opening
+        // preference: a major before a minor, then higher-ranking before longer.
+        // They only differ on 6-5 hands with a long minor and five hearts, which
+        // are already wow hands and need their own treatment.
+        .discriminate_suits(longest_then_higher())
+        .forcing(Forcing::Game)
+}
+
+/// 2♦ over 1♣: the 2-over-1 when nothing ranks below the opening suit
+#[must_use]
+pub fn two_diamonds_over_one_club() -> FixedNode {
+    GenericNode::new("2♦ over 1♣")
+        .notes("13+ HCP and opening length in diamonds. Plays the part of a 2-over-1, which 1♣ has no room for.")
+        .available(first_response_to_one_of_a_suit().and(opening_bid("1C")))
+        .bid(2, Strain::Diamonds)
+        .when(all(vec![hcp(13..), has_opening_length(Suit::Diamonds)]))
+        .forcing(Forcing::Game)
+}
+
+/// A jump to 2 of a major ranking above the opening suit: 5-7, 6+ cards
+#[must_use]
+pub fn preemptive_major() -> SuitedNode {
+    GenericNode::new("pre-emptive major")
+        .notes(
+            "5-7 HCP and 6+ cards in a major ranking above the opening suit, as a jump to the 2 level. \
+             Over 1♣, 2♦ is taken by the 2♦ over 1♣ response, so only majors pre-empt.",
+        )
+        .available(first_response_to_one_of_a_suit())
+        .for_each_suit(SuitRole::AboveOpening)
+        .within(SuitRole::Major)
+        .bid(2, SUIT)
+        .when(|suit| all(vec![hcp(5..=7), at_least(suit, 6)]))
+        .discriminate_suits(longest_then_higher())
+}
+
+/// 1M-3m: 11-12 with a 6+ card minor
+///
+/// TODO: 1♠-3♥ and 1♦-3♣ could work the same way; to check with Leo.
+#[must_use]
+pub fn invitational_jump() -> SuitedNode {
+    GenericNode::new("invitational jump")
+        .notes("11-12 HCP and a 6+ card minor, as a jump to 3 over a major opening. With 6-6, the lower.")
+        .available(first_response_to_one_of_a_suit().and(opening_was("major opening")))
+        .for_each_suit(SuitRole::Minor)
+        .bid(3, SUIT)
+        .when(|suit| all(vec![hcp(11..=12), at_least(suit, 6)]))
+        .discriminate_suits(vec![SuitDiscriminator::longest(), SuitDiscriminator::lower_ranking()])
+}
+
+/// Every response node shared by major and minor openings
+#[must_use]
+pub fn nodes() -> Vec<GenericNode> {
+    vec![
+        major_one_over_one().into(),
+        minor_one_over_one().into(),
+        two_over_one().into(),
+        two_diamonds_over_one_club().into(),
+        preemptive_major().into(),
+        invitational_jump().into(),
+    ]
+}
+
+/// Every first response to one of a suit, for discriminators spanning them all
+pub const FIRST_RESPONSES: [&str; 17] = [
+    "major 1-over-1",
+    "minor 1-over-1",
+    "2-over-1",
+    "2♦ over 1♣",
+    "pre-emptive major",
+    "invitational jump",
+    "single raise",
+    "jump raise",
+    "1NT forcing",
+    "Jacoby 2NT",
+    "splinter over 1♥",
+    "splinter over 1♠",
+    "inverted minor",
+    "minor jump raise",
+    "1NT over a minor",
+    "2NT over a minor",
+    "3NT over a minor",
+];
+
+/// 1NT forcing with three or more cards in opener's major
+///
+/// It's forcing, so responder will show the fit next turn: that ranks it
+/// between confirming a fit and proposing one.
+#[must_use]
+pub fn forcing_notrump_with_support() -> BidProperty {
+    BidProperty::of_hands("1NT forcing with support", |bound| match (bound.node.as_str(), bound.suit) {
+        ("1NT forcing", Some(suit)) => at_least(suit, 3),
+        _ => never(),
+    })
+}
+
+/// Responder looks for a major fit first, then follows Leo's order over a minor
+///
+/// - A bid confirming a major fit beats 1NT forcing with support, which beats
+///   one proposing a major fit, which beats any other.
+/// - Between proposals, the pre-empt's 6-2 beats a 1-over-1's 4-4.
+/// - A splinter beats a jump raise, and an invitational jump beats 1NT forcing.
+/// - Over a minor, after all that: 2-over-1, inverted minor, 1-over-1, weak
+///   jump raise, then the notrump lines.  TODO: there's room to do better here,
+///   with less overlap between these nodes.
+///
+/// `tests/responses.rs` checks what this should prove: every other response
+/// denies the major fits a preferred bid would have shown.
+#[must_use]
+pub fn discriminators() -> Vec<Discriminator> {
+    vec![
+        Discriminator::ranked(
+            "major fit first",
+            &FIRST_RESPONSES,
+            vec![confirms_fit(&MAJORS), forcing_notrump_with_support(), proposes_fit(&MAJORS)],
+        ),
+        Discriminator::prefer("longer proposal first", &["pre-emptive major"], &["major 1-over-1"]),
+        // TODO: decide this by some measure of shape interest instead.
+        Discriminator::prefer(
+            "splinter before a jump raise",
+            &["splinter over 1♥", "splinter over 1♠"],
+            &["jump raise"],
+        ),
+        Discriminator::prefer("invitational jump before 1NT forcing", &["invitational jump"], &["1NT forcing"]),
+        Discriminator::in_order(&[
+            "2-over-1",
+            "2♦ over 1♣",
+            "inverted minor",
+            "minor 1-over-1",
+            "minor jump raise",
+            "1NT over a minor",
+            "2NT over a minor",
+            "3NT over a minor",
+        ])
+        .named("Leo's minor order"),
+    ]
+}

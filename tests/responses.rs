@@ -1,0 +1,389 @@
+//! Responses shared by major and minor openings, minor responses, and forcing.
+
+use bridge_bidding::abstractions::fit::FOUR_FOUR;
+use bridge_bidding::abstractions::knowledge::{PairFact, Status};
+use bridge_bidding::abstractions::state::{HandState, Universe};
+use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp};
+use bridge_bidding::check::check;
+use bridge_bidding::constraint::partnership;
+use bridge_bidding::prove::{Assertion, ForcingCheck, Outcome, assert_proves, check_forcing, prove};
+use bridge_bidding::system::author::MAJORS;
+use bridge_bidding::system::author::{Authored, Forcing, GenericNode};
+use bridge_bidding::system::available::{has_bid, opening_was, role};
+use bridge_bidding::system::compile::compile;
+use bridge_bidding::systems::leo_standard::opening::{self, opening_length};
+use bridge_bidding::system::view::{Role, Who};
+use bridge_bidding::system::calls;
+use bridge_bidding::systems::leo_standard as mine;
+use contract_bridge::{Strain, Suit};
+use std::collections::BTreeSet;
+
+/// The calls each generic node offers after an auction, in the whole system
+fn offered(auction: &str) -> BTreeSet<(String, String)> {
+    let universe = Universe::new();
+    let system = compile(&mine::authored(), &universe).system;
+    let auction = calls(auction);
+    let Some(position) = system.positions.iter().find(|position| position.auction == auction) else {
+        return BTreeSet::new();
+    };
+    position
+        .rules
+        .iter()
+        .filter_map(|rule| Some((rule.origin.clone()?, rule.call.to_string())))
+        .filter(|(origin, _)| origin != "default pass")
+        .collect()
+}
+
+fn calls_from(auction: &str, node: &str) -> BTreeSet<String> {
+    offered(auction)
+        .into_iter()
+        .filter(|(origin, _)| origin == node)
+        .map(|(_, call)| call)
+        .collect()
+}
+
+fn set(calls: &[&str]) -> BTreeSet<String> {
+    calls.iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn opening_length_is_five_in_a_major_four_in_diamonds_two_in_clubs() {
+    let lengths = [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs].map(opening_length);
+    assert_eq!(lengths, [5, 5, 4, 2]);
+}
+
+#[test]
+fn one_over_one_bids_suits_ranking_above_the_opening() {
+    assert_eq!(calls_from("1C P", "major 1-over-1"), set(&["1♠", "1♥"]));
+    assert_eq!(calls_from("1C P", "minor 1-over-1"), set(&["1♦"]));
+    assert_eq!(calls_from("1D P", "major 1-over-1"), set(&["1♠", "1♥"]));
+    assert!(calls_from("1D P", "minor 1-over-1").is_empty());
+    assert_eq!(calls_from("1H P", "major 1-over-1"), set(&["1♠"]));
+    assert!(calls_from("1S P", "major 1-over-1").is_empty());
+}
+
+#[test]
+fn two_over_one_bids_suits_ranking_below_the_opening() {
+    assert_eq!(calls_from("1S P", "2-over-1"), set(&["2♣", "2♦", "2♥"]));
+    assert_eq!(calls_from("1H P", "2-over-1"), set(&["2♣", "2♦"]));
+    assert_eq!(calls_from("1D P", "2-over-1"), set(&["2♣"]));
+    assert!(calls_from("1C P", "2-over-1").is_empty());
+    assert_eq!(calls_from("1C P", "2♦ over 1♣"), set(&["2♦"]));
+    assert!(calls_from("1D P", "2♦ over 1♣").is_empty());
+}
+
+#[test]
+fn pre_empts_jump_in_a_major_ranking_above_the_opening() {
+    assert_eq!(calls_from("1C P", "pre-emptive major"), set(&["2♠", "2♥"]));
+    assert_eq!(calls_from("1D P", "pre-emptive major"), set(&["2♠", "2♥"]));
+    assert_eq!(calls_from("1H P", "pre-emptive major"), set(&["2♠"]));
+    assert!(calls_from("1S P", "pre-emptive major").is_empty());
+}
+
+#[test]
+fn minor_responses_follow_only_a_minor_opening() {
+    for auction in ["1C P", "1D P"] {
+        let nodes: BTreeSet<String> = offered(auction).into_iter().map(|(node, _)| node).collect();
+        for node in ["inverted minor", "minor jump raise", "1NT over a minor", "2NT over a minor", "3NT over a minor"] {
+            assert!(nodes.contains(node), "{auction}: {node}");
+        }
+    }
+    assert!(calls_from("1H P", "inverted minor").is_empty());
+    assert_eq!(calls_from("1D P", "inverted minor"), set(&["2♦"]));
+    assert_eq!(calls_from("1C P", "minor jump raise"), set(&["3♣"]));
+}
+
+#[test]
+fn nothing_responds_to_a_weak_two_or_one_notrump_yet() {
+    assert!(offered("2H P").is_empty());
+    assert!(offered("1N P").is_empty());
+}
+
+fn forcing() -> Vec<ForcingCheck> {
+    check_forcing(&mine::authored(), &Universe::new())
+}
+
+#[test]
+fn every_forcing_bid_is_borne_out_by_points() {
+    for check in forcing() {
+        assert_eq!(check.points, Ok(()), "{} after {:?}", check.call, check.auction);
+    }
+}
+
+#[test]
+fn the_forcing_bids_are_the_ones_marked() {
+    let marked: BTreeSet<(String, Forcing)> = forcing().into_iter().map(|check| (check.node, check.forcing)).collect();
+    let expected: BTreeSet<(String, Forcing)> = [
+        ("major 1-over-1", Forcing::OneRound),
+        ("minor 1-over-1", Forcing::OneRound),
+        ("Jacoby 2NT", Forcing::Game),
+        ("inverted minor", Forcing::OneRound),
+        ("2-over-1", Forcing::Game),
+        ("2♦ over 1♣", Forcing::Game),
+    ]
+    .map(|(node, forcing)| (node.to_owned(), forcing))
+    .into();
+    assert_eq!(marked, expected);
+}
+
+#[test]
+fn with_notrump_at_the_bottom_three_notrump_over_a_minor_is_never_bid() {
+    // Every balanced 13+ hand has a four-card suit, and some suit bid outranks 3NT.
+    let universe = Universe::new();
+    let compiled = compile(&mine::authored(), &universe);
+    assert!(compiled.findings.iter().any(|finding| {
+        matches!(finding, bridge_bidding::check::Finding::DeadRule { node, .. } if node == "3NT over a minor")
+    }));
+}
+
+#[test]
+fn forcing_bids_without_continuations_are_caught_by_outcome() {
+    // Expected for now: nothing is authored after these bids yet.
+    for check in forcing() {
+        assert!(check.outcome.is_err(), "{} after {:?}", check.call, check.auction);
+    }
+}
+
+#[test]
+fn a_forcing_bid_without_the_points_is_caught() {
+    let mut nodes = opening::nodes();
+    nodes.push(
+        GenericNode::new("weak forcing raise")
+            .available(role(Role::Responder).and(opening_was("weak opening")).and(!has_bid(Who::Me)))
+            .bid(3, Strain::Notrump)
+            .when(hcp(0..=5))
+            .forcing(Forcing::OneRound)
+            .into(),
+    );
+    let authored = Authored {
+        nodes,
+        discriminators: opening::discriminators(),
+    };
+
+    let checks = check_forcing(&authored, &Universe::new());
+    assert!(!checks.is_empty());
+    for check in checks {
+        let Err(why) = check.points else { panic!("{check:?}") };
+        assert!(why.contains("game is ruled out"), "{why}");
+    }
+}
+
+/// Prove every assertion against the whole system, compiling once
+///
+/// A call no hand can reach proves anything, so it passes too.
+fn all_proved(assertions: &[Assertion]) {
+    let universe = Universe::new();
+    let system = compile(&mine::authored(), &universe).system;
+    let analysis = check(&system, &vocabulary::all(), &universe);
+    for (assertion, outcome) in assertions.iter().zip(prove(assertions, &analysis, &universe)) {
+        assert!(matches!(outcome, Outcome::Proved | Outcome::Unreachable), "{assertion}: {outcome:?}");
+    }
+}
+
+fn denies_four_four(suit: Suit) -> bridge_bidding::constraint::Pred {
+    partnership(PairFact::Fit(suit, FOUR_FOUR), Status::Denied)
+}
+
+#[test]
+fn over_a_minor_every_response_but_a_major_denies_a_four_four_major_fit() {
+    let mut assertions = Vec::new();
+    for auction in ["1C P", "1D P"] {
+        let made: BTreeSet<String> = offered(auction).into_iter().map(|(_, call)| call).collect();
+        for call in made.iter().filter(|call| !call.contains('♠') && !call.contains('♥')) {
+            let call = calls(call.replace('♣', "C").replace('♦', "D").as_str())[0].to_string();
+            let text = call.replace('♣', "C").replace('♦', "D");
+            for suit in MAJORS {
+                assertions.push(Assertion::proves(auction, &text, denies_four_four(suit)));
+            }
+        }
+    }
+    assert!(assertions.len() >= 16, "{}", assertions.len());
+    all_proved(&assertions);
+}
+
+#[test]
+fn over_one_heart_a_two_over_one_denies_a_spade_fit_and_heart_support() {
+    let mut assertions = Vec::new();
+    for call in ["2C", "2D"] {
+        assertions.push(Assertion::proves("1H P", call, denies_four_four(Suit::Spades)));
+        assertions.push(Assertion::proves("1H P", call, denies_four_four(Suit::Hearts)));
+    }
+    all_proved(&assertions);
+}
+
+#[test]
+fn jacoby_proves_support_and_game_values() {
+    all_proved(&[
+        Assertion::proves("1H P", "2N", partnership(PairFact::Fit(Suit::Hearts, FOUR_FOUR), Status::Proven)),
+        Assertion::proves("1S P", "2N", partnership(PairFact::CombinedHcp(25), Status::Proven)),
+    ]);
+}
+
+#[test]
+fn confirming_a_fit_beats_proposing_one() {
+    let universe = Universe::new();
+    let system = compile(&mine::authored(), &universe).system;
+    let respond = |hand: &str| {
+        let state = HandState::of(hand.parse().unwrap()).unwrap();
+        system.choose(&calls("1H P"), &state).unwrap().call.to_string()
+    };
+
+    assert_eq!(respond("K432.Q32.J32.432"), "2♥"); // 6, three hearts and four spades: raise
+    assert_eq!(respond("KJ32.Q432.Q2.432"), "3♥"); // 8, four of each: jump raise
+    assert_eq!(respond("KQ32.Q432.A2.432"), "1NT"); // 11, four of each: forcing 1NT with support
+    assert_eq!(respond("AQ32.K32.Q32.432"), "1NT"); // 11, three hearts and four spades
+    assert_eq!(respond("AK32.KQ32.A2.432"), "2NT"); // 16, four of each: Jacoby
+    assert_eq!(respond("KQ32.32.A432.432"), "1♠"); // 9, two hearts: propose spades
+}
+
+#[test]
+fn a_pre_empt_beats_a_one_over_one() {
+    let universe = Universe::new();
+    let system = compile(&mine::authored(), &universe).system;
+    let state = HandState::of("KQ8765.Q432.32.2".parse().unwrap()).unwrap();
+    assert_eq!(system.choose(&calls("1C P"), &state).unwrap().call.to_string(), "2♠");
+}
+
+#[test]
+fn a_two_club_response_over_one_heart_proves_four_clubs() {
+    all_proved(&[Assertion::proves("1H P", "2C", at_least(Suit::Clubs, 4))]);
+}
+
+#[test]
+fn a_two_club_response_over_one_spade_proves_three_clubs() {
+    all_proved(&[Assertion::proves("1S P", "2C", at_least(Suit::Clubs, 3))]);
+
+    // And no more: 3=4=3=3 has no other 2-over-1.
+    let universe = Universe::new();
+    let system = compile(&mine::authored(), &universe).system;
+    let state = HandState::of("AK2.KQ32.Q32.432".parse().unwrap()).unwrap();
+    assert_eq!(system.choose(&calls("1S P"), &state).unwrap().call.to_string(), "2♣");
+}
+
+fn choose(auction: &str, hand: &str) -> String {
+    let universe = Universe::new();
+    let system = compile(&mine::authored(), &universe).system;
+    let state = HandState::of(hand.parse().unwrap()).unwrap();
+    system.choose(&calls(auction), &state).unwrap().call.to_string()
+}
+
+#[test]
+fn splinters_double_jump_in_every_other_suit() {
+    assert_eq!(calls_from("1H P", "splinter over 1♥"), set(&["3♠", "4♦", "4♣"]));
+    assert_eq!(calls_from("1S P", "splinter over 1♠"), set(&["4♥", "4♦", "4♣"]));
+    assert!(calls_from("1S P", "splinter over 1♥").is_empty());
+    assert!(calls_from("1C P", "splinter over 1♠").is_empty());
+}
+
+#[test]
+fn a_splinter_beats_forcing_notrump_with_support() {
+    // 11, four hearts, a singleton spade.
+    assert_eq!(choose("1H P", "2.KQ32.KJ32.Q432"), "3♠");
+}
+
+#[test]
+fn invitational_jumps_are_three_of_a_minor_over_a_major() {
+    assert_eq!(calls_from("1H P", "invitational jump"), set(&["3♦", "3♣"]));
+    assert_eq!(calls_from("1S P", "invitational jump"), set(&["3♦", "3♣"]));
+    assert!(calls_from("1D P", "invitational jump").is_empty());
+    assert!(calls_from("1C P", "invitational jump").is_empty());
+}
+
+#[test]
+fn a_splinter_beats_a_jump_raise() {
+    // 10, four hearts, a singleton spade: eligible for 3♥ too.
+    assert_eq!(choose("1H P", "2.KQ32.KJ32.J432"), "3♠");
+}
+
+#[test]
+fn with_two_short_suits_the_cheapest_splinter() {
+    // Singletons in spades and clubs over 1♥: 3♠ comes before 4♣.
+    assert_eq!(choose("1H P", "2.AQ432.KJ5432.2"), "3♠");
+    // Over 1♠ every splinter is at the 4 level, so the lowest: 4♣ before 4♥.
+    assert_eq!(choose("1S P", "AQ432.2.KJ5432.2"), "4♣");
+}
+
+#[test]
+fn an_invitational_jump_beats_one_notrump_forcing() {
+    assert_eq!(choose("1H P", "32.2.AQJ432.KJ32"), "3♦");
+}
+
+#[test]
+fn an_invitational_six_six_bids_the_lower_minor() {
+    assert_eq!(choose("1S P", "2..AQJ432.KJ5432"), "3♣");
+}
+
+#[test]
+fn every_response_is_decided() {
+    let universe = Universe::new();
+    let compiled = compile(&mine::authored(), &universe);
+    let found = check(&compiled.system, &vocabulary::all(), &universe).findings;
+    let undecided = |finding: &&bridge_bidding::check::Finding| {
+        matches!(
+            finding,
+            bridge_bidding::check::Finding::NeedsDiscriminator { .. } | bridge_bidding::check::Finding::Overlap { .. }
+        )
+    };
+
+    assert_eq!(compiled.findings.iter().filter(undecided).count(), 0, "{:?}", compiled.findings);
+    assert_eq!(found.iter().filter(undecided).count(), 0, "{found:?}");
+}
+
+#[test]
+fn major_one_over_ones_go_longest_then_up_with_four_and_down_with_five() {
+    assert_eq!(choose("1C P", "KJ32.Q432.32.432"), "1♥"); // 4-4: hearts
+    assert_eq!(choose("1C P", "KJ432.Q5432.2.32"), "1♠"); // 5-5: spades
+    assert_eq!(choose("1C P", "KJ32.Q5432.32.32"), "1♥"); // 4-5: the longer
+}
+
+#[test]
+fn pre_empts_go_longest_then_higher() {
+    assert_eq!(choose("1C P", "QJ8765.K87654.2."), "2♠");
+}
+
+#[test]
+fn leos_minor_order() {
+    assert_eq!(choose("1C P", "K32.Q32.AKJ2.432"), "2♦"); // 13, four diamonds: 2♦ over 1♣
+    assert_eq!(choose("1C P", "K32.2.KJ32.AJ432"), "2♣"); // 12, both minors: inverted
+    assert_eq!(choose("1C P", "32.2.KJ32.Q65432"), "1♦"); // 6, both minors: 1-over-1 before 3♣
+    assert_eq!(choose("1D P", "K32.Q32.AKJ2.432"), "2♣"); // 13: 2-over-1 before inverted
+}
+
+#[test]
+fn every_system_is_named_and_alex_starts_as_leo() {
+    use bridge_bidding::systems;
+    for name in systems::NAMES {
+        assert!(systems::by_name(name).is_some(), "{name}");
+    }
+    assert!(systems::by_name("nope").is_none());
+
+    let names = |name| -> Vec<String> {
+        systems::by_name(name).unwrap().nodes.iter().map(|node| node.name.clone()).collect()
+    };
+    assert_eq!(names("alex_experimental"), names("leo_standard"));
+}
+
+/// "Responder passes only with 5 or fewer", in every seat the opening can come in
+fn pass_proves_five_or_fewer(opening: &str) -> Vec<Assertion> {
+    ["", "P ", "P P ", "P P P "]
+        .map(|seat| Assertion::proves(&format!("{seat}{opening} P"), "P", hcp(..=5)))
+        .to_vec()
+}
+
+#[test]
+fn responder_always_responds_with_six_or_more_over_one_club_or_a_major() {
+    for opening in ["1C", "1H", "1S"] {
+        all_proved(&pass_proves_five_or_fewer(opening));
+    }
+}
+
+/// Known false: 11-12 with 6+ clubs, at most 3 diamonds and no 4-card major has
+/// no response to 1♦ (3=3=1=6, say).  1♦-3♣ covered it before it was removed;
+/// 1NT over a minor catches 6-10.  Delete `should_panic` once they have one.
+#[test]
+#[should_panic(expected = "DISPROVED: 1♦ P: P proves 5- HCP\n  by 118 states")]
+fn responder_always_responds_with_six_or_more_over_one_diamond() {
+    for assertion in pass_proves_five_or_fewer("1D") {
+        assert_proves(&mine::authored(), &assertion);
+    }
+}

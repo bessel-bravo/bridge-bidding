@@ -1,0 +1,91 @@
+//! Responses to a minor opening: raises and notrump.
+//!
+//! Each node is available to responder's first bid after partner opened with a
+//! minor opening.
+
+use crate::system::author::{FixedNode, Forcing, GenericNode, SUIT, SuitRole, SuitedNode};
+use crate::system::available::{Available, has_bid, opening_was, role};
+use crate::system::view::{Role, Who};
+use crate::abstractions::private::ShapeClass;
+use crate::abstractions::vocabulary::{at_least, hcp, shape};
+use crate::constraint::all;
+use contract_bridge::Strain;
+
+// TODO: 1m-4m: game forcing; details to come.
+// TODO: 1m-3M: game forcing, with a semi-solid major.
+
+/// Responder's first bid, after partner opened with a minor opening
+fn first_response_to_a_minor() -> Available {
+    role(Role::Responder)
+        .and(opening_was("minor opening"))
+        .and(!has_bid(Who::Me))
+}
+
+/// 2 of opener's minor: 11+, 4+ support
+#[must_use]
+pub fn inverted_minor() -> SuitedNode {
+    GenericNode::new("inverted minor")
+        .notes("11+ HCP with 4+ cards in opener's minor.")
+        .available(first_response_to_a_minor())
+        .for_each_suit(SuitRole::OpeningSuit)
+        .bid(2, SUIT)
+        .when(|suit| all(vec![hcp(11..), at_least(suit, 4)]))
+        .forcing(Forcing::OneRound)
+}
+
+/// 3 of opener's minor: 6-10, 5+ support
+#[must_use]
+pub fn minor_jump_raise() -> SuitedNode {
+    GenericNode::new("minor jump raise")
+        .notes("6-10 HCP with 5+ cards in opener's minor.")
+        .available(first_response_to_a_minor())
+        .for_each_suit(SuitRole::OpeningSuit)
+        .bid(3, SUIT)
+        .when(|suit| all(vec![hcp(6..=10), at_least(suit, 5)]))
+}
+
+fn notrump(name: &str, notes: &str, level: u8, range: core::ops::RangeInclusive<u8>) -> FixedNode {
+    GenericNode::new(name)
+        .notes(notes)
+        .available(first_response_to_a_minor())
+        .bid(level, Strain::Notrump)
+        .when(all(vec![hcp(range), shape(ShapeClass::Balanced)]))
+}
+
+/// 1NT over a minor: 6-10, any shape
+///
+/// A catch-all: Leo's minor order puts it below every suit bid, so it takes
+/// the 6-10 hands with nothing else to say (6-10 with long clubs over 1♦,
+/// say).  Might be refined later.
+#[must_use]
+pub fn one_notrump() -> FixedNode {
+    GenericNode::new("1NT over a minor")
+        .notes("6-10 HCP, any shape: whatever has no other response.")
+        .available(first_response_to_a_minor())
+        .bid(1, Strain::Notrump)
+        .when(hcp(6..=10))
+}
+
+/// 2NT over a minor: balanced, 11-12
+#[must_use]
+pub fn two_notrump() -> FixedNode {
+    notrump("2NT over a minor", "Balanced, 11-12 HCP.", 2, 11..=12)
+}
+
+/// 3NT over a minor: balanced, 13+
+#[must_use]
+pub fn three_notrump() -> FixedNode {
+    notrump("3NT over a minor", "Balanced, 13+ HCP.", 3, 13..=37).forcing(Forcing::Game)
+}
+
+/// Every minor response node
+#[must_use]
+pub fn nodes() -> Vec<GenericNode> {
+    vec![
+        inverted_minor().into(),
+        minor_jump_raise().into(),
+        one_notrump().into(),
+        two_notrump().into(),
+        three_notrump().into(),
+    ]
+}
