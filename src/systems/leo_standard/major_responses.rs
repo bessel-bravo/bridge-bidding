@@ -3,18 +3,19 @@
 //! Each node is available to responder's first bid after partner opened with a
 //! major opening.  "The opening suit" is whichever major partner opened.  The
 //! raises, 1NT forcing and Jacoby never overlap: four-card support always jump
-//! raises, because the single raise promises exactly three.  A splinter names
-//! its major, since the support it shows isn't the suit it bids.
+//! raises, because the single raise promises exactly three.  A splinter binds
+//! two suits: the short suit it bids, and opener's major it supports.
 
 use crate::system::author::{Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode};
-use crate::system::available::{Available, has_bid, opening_bid, opening_was, role};
+use crate::system::available::{Available, has_bid, opening_was, role};
 use crate::system::view::{Role, Who};
 use crate::abstractions::vocabulary::{at_least, exactly, hcp};
-use crate::constraint::{all, always, any, never, not};
+use crate::constraint::{all, any, not};
 use contract_bridge::{Strain, Suit};
 
 /// Responder's first bid, after partner opened with a major opening
-fn first_response_to_a_major() -> Available {
+#[must_use]
+pub fn first_response_to_a_major() -> Available {
     role(Role::Responder)
         .and(opening_was("major opening"))
         .and(!has_bid(Who::Me))
@@ -52,6 +53,7 @@ pub fn notrump_response() -> SuitedNode {
         .available(first_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(1, Strain::Notrump)
+        .forcing(Forcing::OneRound)
         .when(|suit| {
             any(vec![
                 all(vec![hcp(11..=12), at_least(suit, 3)]),
@@ -70,41 +72,27 @@ pub fn jacoby_two_notrump() -> SuitedNode {
         .bid(2, Strain::Notrump)
         .when(|suit| all(vec![hcp(13..), at_least(suit, 4)]))
         .forcing(Forcing::Game)
+        .artificial()
 }
 
-/// With two short suits, the cheapest splinter: suits above opener's major
-/// splinter a level lower than suits below it, so 3♠ comes before 4♣ over 1♥
-fn cheapest_splinter(major: Suit) -> SuitDiscriminator {
-    let order = move |suit: Suit| (suit < major, suit);
-    SuitDiscriminator::new("cheapest splinter", move |x, y| {
-        if order(x) < order(y) { always() } else { never() }
-    })
-}
-
-/// A double jump in a short suit: 10-12, 4+ support, a singleton or void
-fn splinter(major: Suit, opening: &str) -> SuitedNode {
-    GenericNode::new(format!("splinter over 1{major}"))
+/// A double jump in a short suit: 10-12, 4+ support for opener's major, a
+/// singleton or void in the suit bid; with two short suits, the cheapest
+///
+/// It binds two suits: the short suit it bids, and opener's major.
+#[must_use]
+pub fn splinter() -> SuitedNode<[Suit; 2]> {
+    GenericNode::new("splinter")
         .notes(
             "10-12 HCP with 4+ support, and a singleton or void in the suit bid, as a double jump. \
              With two short suits, the cheapest splinter.",
         )
-        .available(first_response_to_a_major().and(opening_bid(opening)))
+        .available(first_response_to_a_major())
         .for_each_suit(SuitRole::Unbid)
+        .with_suit(SuitRole::OpeningSuit)
         .bid_jump(2, SUIT)
-        .when(move |short| all(vec![hcp(10..=12), at_least(major, 4), not(at_least(short, 2))]))
-        .discriminate_suits(vec![cheapest_splinter(major)])
-}
-
-/// Splinters over 1♥: 3♠, 4♣, 4♦
-#[must_use]
-pub fn splinter_over_one_heart() -> SuitedNode {
-    splinter(Suit::Hearts, "1H")
-}
-
-/// Splinters over 1♠: 4♣, 4♦, 4♥
-#[must_use]
-pub fn splinter_over_one_spade() -> SuitedNode {
-    splinter(Suit::Spades, "1S")
+        .when(|[short, major]| all(vec![hcp(10..=12), at_least(major, 4), not(at_least(short, 2))]))
+        .artificial()
+        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
 }
 
 /// Every response node
@@ -115,7 +103,6 @@ pub fn nodes() -> Vec<GenericNode> {
         jump_raise().into(),
         notrump_response().into(),
         jacoby_two_notrump().into(),
-        splinter_over_one_heart().into(),
-        splinter_over_one_spade().into(),
+        splinter().into(),
     ]
 }

@@ -10,16 +10,19 @@
 use crate::abstractions::state::{StateSet, Universe};
 use crate::abstractions::vocabulary;
 use crate::check::{Analysis, Finding, check, node_name};
-use crate::constraint::Pred;
+use crate::constraint::{Pred, all};
 use crate::abstractions::knowledge::combined_hcp;
-use crate::system::author::{Authored, Forcing};
-use crate::system::compile::compile;
+use crate::system::author::{Authored, Forcing, GenericNode};
+use crate::system::goal::Goal;
+use crate::system::compile::{DEFAULT_PASS, compile};
 use crate::system::calls;
 use crate::system::System;
 use contract_bridge::auction::{Auction, Call};
-use contract_bridge::{Bid, Strain};
+use contract_bridge::{Bid, Strain, Suit};
 use core::fmt;
 use std::collections::HashSet;
+
+pub mod goals;
 
 /// A statement that a call, at a point in the auction, proves something
 #[derive(Debug, Clone)]
@@ -293,20 +296,15 @@ pub fn check_forcing(authored: &Authored, universe: &Universe) -> Vec<ForcingChe
     let mut checks = Vec::new();
 
     for proof in &analysis.proofs {
-        let origin = system
-            .positions
-            .iter()
-            .find(|position| position.auction == proof.auction)
-            .and_then(|position| position.rules.iter().find(|rule| rule.call == proof.call))
-            .and_then(|rule| rule.origin.clone());
-        let Some(node) = origin.and_then(|origin| authored.nodes.iter().find(|node| node.name == origin)) else {
-            continue;
-        };
+        let Some(node) = node_of(authored, &system, &proof.auction, proof.call) else { continue };
         let Some(forcing) = node.forcing() else { continue };
 
         let (low, high) = combined_hcp(&proof.hands, &proof.partner, universe).unwrap_or((0, 0));
         let points = match forcing {
-            Forcing::Game if low < 25 => Err(format!("combined HCP can be as low as {low}")),
+            // Game needs 25, less the system's margin, as when bidding a goal.
+            Forcing::Game if low < authored.margin.to_bid(Goal::MajorGame) => {
+                Err(format!("combined HCP can be as low as {low}"))
+            }
             Forcing::OneRound if high < 25 => Err(format!("combined HCP is at most {high}, so game is ruled out")),
             _ => Ok(()),
         };
@@ -328,4 +326,191 @@ pub fn check_forcing(authored: &Authored, universe: &Universe) -> Vec<ForcingChe
         });
     }
     checks
+}
+
+/// The generic node that made this call here, if any
+fn node_of<'a>(authored: &'a Authored, system: &System, auction: &[Call], call: Call) -> Option<&'a GenericNode> {
+    let origin = system
+        .positions
+        .iter()
+        .find(|position| position.auction == auction)
+        .and_then(|position| position.rules.iter().find(|rule| rule.call == call))
+        .and_then(|rule| rule.origin.clone())?;
+    authored.nodes.iter().find(|node| node.name == origin)
+}
+
+/// One pass-or-correct bid, at one position, checked
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PassOrCorrectCheck {
+    /// The generic node making the bid
+    pub node: String,
+    /// The calls before it
+    pub auction: Vec<Call>,
+    /// The bid
+    pub call: Call,
+    /// Whether partner, at their next turn with silent opponents, passes only
+    /// with the bid's suit as one of their longest
+    pub outcome: Result<(), String>,
+}
+
+/// Partner passes only holding this suit as one of their longest
+fn passes_only_in_their_suit(
+    system: &System,
+    analysis: &Analysis,
+    universe: &Universe,
+    after: &[Call],
+    suit: Suit,
+) -> Result<(), String> {
+    let mut turn = after.to_vec();
+    turn.push(Call::Pass);
+    if !system.positions.iter().any(|position| position.auction == turn) {
+        return Err(format!("nothing is authored for partner after {}, so partner always passes", node_name(after)));
+    }
+
+    let longest = all(
+        Suit::ASC
+            .into_iter()
+            .filter(|other| *other != suit)
+            .map(|other| vocabulary::at_least_as_long(suit, other))
+            .collect(),
+    )
+    .set(universe);
+    let Some(passes) = analysis
+        .proofs
+        .iter()
+        .find(|proof| proof.auction == turn && proof.call == Call::Pass)
+        .map(|proof| proof.hands.minus(&longest))
+    else {
+        return Ok(());
+    };
+    match universe.example(&passes) {
+        Some(example) => Err(format!(
+            "partner can pass without {suit} as a longest suit, in {} states, e.g. {example}",
+            passes.count()
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Check every pass-or-correct bid the system can make
+#[must_use]
+pub fn check_pass_or_correct(authored: &Authored, universe: &Universe) -> Vec<PassOrCorrectCheck> {
+    let system = compile(authored, universe).system;
+    let analysis = check(&system, &vocabulary::all(), universe);
+    let mut checks = Vec::new();
+
+    for proof in &analysis.proofs {
+        let Some(node) = node_of(authored, &system, &proof.auction, proof.call) else { continue };
+        if !node.is_pass_or_correct() {
+            continue;
+        }
+
+        let mut after = proof.auction.clone();
+        after.push(proof.call);
+        let outcome = match proof.call {
+            Call::Bid(bid) => match bid.strain.suit() {
+                Some(suit) => passes_only_in_their_suit(&system, &analysis, universe, &after, suit),
+                None => Err("pass or correct needs a suit bid".to_owned()),
+            },
+            _ => Err("pass or correct needs a bid".to_owned()),
+        };
+        checks.push(PassOrCorrectCheck {
+            node: node.name.clone(),
+            auction: proof.auction.clone(),
+            call: proof.call,
+            outcome,
+        });
+    }
+    checks
+}
+
+/// Fewest cards a natural suit bid promises in its suit
+pub const NATURAL_LENGTH: u8 = 3;
+
+/// Whether a bid, made by exactly these hands, is natural: a suit bid
+/// promising [`NATURAL_LENGTH`]+ cards, or a notrump bid promising balanced
+#[must_use]
+pub fn is_natural(bid: Bid, hands: &StateSet, universe: &Universe) -> bool {
+    let promise = match bid.strain.suit() {
+        Some(suit) => vocabulary::at_least(suit, NATURAL_LENGTH),
+        None => vocabulary::shape(crate::abstractions::private::ShapeClass::Balanced),
+    };
+    hands.minus(&promise.set(universe)).is_empty()
+}
+
+/// One bid, at one position, natural or artificial
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtificialCheck {
+    /// The generic node making the bid
+    pub node: String,
+    /// The calls before it
+    pub auction: Vec<Call>,
+    /// The bid
+    pub call: Call,
+    /// Whether the node declares it artificial
+    pub declared: bool,
+    /// Whether what it proves makes it natural
+    pub natural: bool,
+}
+
+impl ArtificialCheck {
+    /// Declared artificial, but natural after all
+    #[must_use]
+    pub const fn is_wrong(&self) -> bool {
+        self.declared && self.natural
+    }
+
+    /// Artificial without declaring it
+    #[must_use]
+    pub const fn is_undeclared(&self) -> bool {
+        !self.declared && !self.natural
+    }
+}
+
+/// Every bid the system can make, natural or artificial, against what its node declares
+#[must_use]
+pub fn check_artificial(authored: &Authored, universe: &Universe) -> Vec<ArtificialCheck> {
+    let system = compile(authored, universe).system;
+    let analysis = check(&system, &vocabulary::all(), universe);
+    analysis
+        .proofs
+        .iter()
+        .filter_map(|proof| {
+            let Call::Bid(bid) = proof.call else { return None };
+            let node = node_of(authored, &system, &proof.auction, proof.call)?;
+            Some(ArtificialCheck {
+                node: node.name.clone(),
+                auction: proof.auction.clone(),
+                call: proof.call,
+                declared: node.is_artificial(),
+                natural: is_natural(bid, &proof.hands, universe),
+            })
+        })
+        .collect()
+}
+
+/// Where these nodes are available, the hands left with the default pass
+///
+/// Wherever a named node has a rule, every hand should have a call authored
+/// for it; any falling back to the compiler's default pass are returned, by
+/// position.  Empty means the nodes answer every hand that reaches them.
+#[must_use]
+pub fn falls_back_to_pass(authored: &Authored, universe: &Universe, nodes: &[&str]) -> Vec<(Vec<Call>, StateSet)> {
+    let system = compile(authored, universe).system;
+    let analysis = check(&system, &vocabulary::all(), universe);
+    let origin = |rule: &crate::system::Rule| rule.origin.clone().unwrap_or_default();
+
+    system
+        .positions
+        .iter()
+        .filter(|position| position.rules.iter().any(|rule| nodes.contains(&origin(rule).as_str())))
+        .filter(|position| position.rules.iter().any(|rule| rule.call == Call::Pass && origin(rule) == DEFAULT_PASS))
+        .filter_map(|position| {
+            let passes = analysis
+                .proofs
+                .iter()
+                .find(|proof| proof.auction == position.auction && proof.call == Call::Pass)?;
+            (!passes.hands.is_empty()).then(|| (position.auction.clone(), passes.hands.clone()))
+        })
+        .collect()
 }

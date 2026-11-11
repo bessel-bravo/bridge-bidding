@@ -2,7 +2,9 @@
 //!
 //! It starts as Leo's standard.  To experiment, build the lists by hand
 //! instead: keep the nodes and discriminators wanted, drop or replace others.
-//! For example, to try a different minor-opening order:
+//! For example, natural weak twos instead of the multi: build Leo's standard
+//! from its modules with `.with(weak_twos::natural())`.  Or a different
+//! minor-opening order:
 //!
 //! ```ignore
 //! let mut authored = leo_standard::authored();

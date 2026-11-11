@@ -47,10 +47,7 @@ fn compiled(authored: &Authored) -> (Compiled, Vec<Finding>) {
 
 /// Two first-seat nodes taking exactly the same hands
 fn two_nodes(discriminators: Vec<Discriminator>) -> Authored {
-    Authored {
-        nodes: vec![notrump("one", 1, 12..=37), notrump("two", 2, 12..=37)],
-        discriminators,
-    }
+    Authored::new(vec![notrump("one", 1, 12..=37), notrump("two", 2, 12..=37)], discriminators)
 }
 
 #[test]
@@ -68,10 +65,7 @@ fn overlapping_nodes_with_no_discriminator_ask_for_one() {
 
 #[test]
 fn a_discriminator_naming_both_nodes_decides() {
-    let authored = Authored {
-        nodes: vec![notrump("one", 1, 12..=37), notrump("two", 2, 20..=37)],
-        discriminators: vec![Discriminator::in_order(&["two", "one"])],
-    };
+    let authored = Authored::new(vec![notrump("one", 1, 12..=37), notrump("two", 2, 20..=37)], vec![Discriminator::in_order(&["two", "one"])]);
     let (compiled, found) = compiled(&authored);
 
     assert_eq!(compiled.findings, []);
@@ -123,10 +117,7 @@ fn a_later_discriminator_decides_what_an_earlier_one_leaves_open() {
 
 #[test]
 fn the_first_discriminator_with_an_opinion_wins() {
-    let authored = Authored {
-        nodes: vec![notrump("one", 1, 12..=37), notrump("two", 2, 20..=37)],
-        discriminators: vec![Discriminator::in_order(&["two", "one"]), Discriminator::in_order(&["one", "two"])],
-    };
+    let authored = Authored::new(vec![notrump("one", 1, 12..=37), notrump("two", 2, 20..=37)], vec![Discriminator::in_order(&["two", "one"]), Discriminator::in_order(&["one", "two"])]);
     let (compiled, _) = compiled(&authored);
     let strong = HandState::of("AKQ2.AKQ.AKQ.AKQ".parse().unwrap()).unwrap();
 
@@ -140,14 +131,11 @@ fn the_first_discriminator_with_an_opinion_wins() {
 
 #[test]
 fn a_ranking_prefers_the_earlier_property_and_leaves_equals_open() {
-    let authored = Authored {
-        nodes: vec![notrump("one", 1, 12..=37), notrump("two", 2, 12..=37), notrump("three", 3, 12..=37)],
-        discriminators: vec![Discriminator::ranked(
+    let authored = Authored::new(vec![notrump("one", 1, 12..=37), notrump("two", 2, 12..=37), notrump("three", 3, 12..=37)], vec![Discriminator::ranked(
             "test",
             &["one", "two", "three"],
             vec![BidProperty::new("bids 3NT", |bound| bound.call == call("3N"))],
-        )],
-    };
+        )]);
     let (compiled, _) = compiled(&authored);
     let needs: Vec<_> = compiled
         .findings
@@ -180,14 +168,11 @@ fn a_cycle_cannot_hide_behind_pass() {
         let index = |name: &str| order.iter().position(|n| *n == name).unwrap();
         if (index(&x.node) + 1) % 3 == index(&y.node) { always() } else { never() }
     });
-    let authored = Authored {
-        nodes: vec![
+    let authored = Authored::new(vec![
             notrump("one", 1, 12..=37),
             notrump("two", 2, 12..=37),
             notrump("three", 3, 12..=37),
-        ],
-        discriminators: vec![rotation],
-    };
+        ], vec![rotation]);
     let (compiled, _) = compiled(&authored);
 
     assert!(
@@ -199,10 +184,7 @@ fn a_cycle_cannot_hide_behind_pass() {
 
 #[test]
 fn a_discriminator_between_nodes_that_never_meet_is_unused() {
-    let authored = Authored {
-        nodes: vec![notrump("weak", 1, 0..=11), notrump("strong", 2, 12..=37)],
-        discriminators: vec![Discriminator::in_order(&["weak", "strong"])],
-    };
+    let authored = Authored::new(vec![notrump("weak", 1, 0..=11), notrump("strong", 2, 12..=37)], vec![Discriminator::in_order(&["weak", "strong"])]);
     let (compiled, found) = compiled(&authored);
 
     assert!(
@@ -217,10 +199,7 @@ fn a_discriminator_between_nodes_that_never_meet_is_unused() {
 #[test]
 fn a_node_never_available_is_reported() {
     let nowhere: GenericNode = GenericNode::new("nowhere").bid(1, Strain::Notrump).when(hcp(12..)).into();
-    let authored = Authored {
-        nodes: vec![notrump("somewhere", 1, 0..=37), nowhere],
-        discriminators: Vec::new(),
-    };
+    let authored = Authored::new(vec![notrump("somewhere", 1, 0..=37), nowhere], Vec::new());
     let (compiled, _) = compiled(&authored);
 
     assert!(
@@ -238,10 +217,7 @@ fn a_node_that_can_never_fire_is_reported_once() {
         .bid(1, Strain::Notrump)
         .when(hcp(12..))
         .into();
-    let authored = Authored {
-        nodes: vec![notrump("first seat", 1, 12..=37), late],
-        discriminators: Vec::new(),
-    };
+    let authored = Authored::new(vec![notrump("first seat", 1, 12..=37), late], Vec::new());
     let (compiled, found) = compiled(&authored);
 
     assert_eq!(compiled.findings, []);
@@ -251,8 +227,7 @@ fn a_node_that_can_never_fire_is_reported_once() {
 #[test]
 fn suit_discriminators_decide_within_a_node() {
     let suited = |discriminators| -> Authored {
-        Authored {
-            nodes: vec![
+        Authored::new(vec![
                 GenericNode::new("any suit")
                     .available(first_seat())
                     .for_each_suit(SuitRole::Any)
@@ -260,9 +235,7 @@ fn suit_discriminators_decide_within_a_node() {
                     .when(|suit| at_least(suit, 4))
                     .discriminate_suits(discriminators)
                     .into(),
-            ],
-            discriminators: Vec::new(),
-        }
+            ], Vec::new())
     };
 
     let (undecided, _) = compiled(&suited(Vec::new()));
@@ -284,10 +257,7 @@ fn a_node_can_bid_a_fixed_suit() {
         .bid(2, Strain::Clubs)
         .when(hcp(22..))
         .into();
-    let authored = Authored {
-        nodes: vec![strong],
-        discriminators: Vec::new(),
-    };
+    let authored = Authored::new(vec![strong], Vec::new());
     let (compiled, found) = compiled(&authored);
     let strong_hand = HandState::of("AKQ2.AKQ.AKQ.AK2".parse().unwrap()).unwrap();
 
@@ -305,7 +275,7 @@ fn a_generic_node_binds_one_bid_per_suit() {
         .when(|suit| at_least(suit, 6))
         .into();
     let universe = Universe::new();
-    let compiled = compile(&Authored { nodes: vec![raise], discriminators: Vec::new() }, &universe);
+    let compiled = compile(&Authored::new(vec![raise], Vec::new()), &universe);
     let bids: Vec<String> = compiled.system.positions[0].rules.iter().map(|r| r.call.to_string()).collect();
 
     assert_eq!(bids, ["4♠", "4♥", "P"]);
@@ -338,10 +308,7 @@ fn availability_reads_what_partner_has_proved() {
 
 #[test]
 fn hands_no_node_takes_pass() {
-    let authored = Authored {
-        nodes: vec![notrump("strong", 1, 12..=37)],
-        discriminators: Vec::new(),
-    };
+    let authored = Authored::new(vec![notrump("strong", 1, 12..=37)], Vec::new());
     let universe = Universe::new();
     let compiled = compile(&authored, &universe);
     let weak = HandState::of("5432.5432.32.432".parse().unwrap()).unwrap();
@@ -393,8 +360,8 @@ fn an_abstraction_splitting_a_core_cell_is_rejected() {
     // down exact lengths, so a narrower core is needed to find a split.
     let universe = Universe::new();
     let core = [vocabulary::hcp_abstraction(), vocabulary::length_abstraction(Suit::Hearts)];
-    let seven_hearts = threshold("7+ hearts", |state| state.len(Suit::Hearts) >= 7);
-    let found = check_definable(&seven_hearts, &core, &universe);
+    let nine_hearts = threshold("9+ hearts", |state| state.len(Suit::Hearts) >= 9);
+    let found = check_definable(&nine_hearts, &core, &universe);
 
     assert!(matches!(found, Some(Finding::NotDefinable { .. })), "{found:?}");
 }
@@ -430,4 +397,45 @@ fn flat_conditions_are_in_core_terms_and_end_in_else() {
     assert!(text.contains("12+ HCP"), "{text}");
     assert!(flat[0].branches.last().unwrap().condition.is_none(), "{text}");
     assert_eq!(flat[0].branches.last().unwrap().call, Call::Pass);
+}
+
+#[test]
+fn a_discriminator_can_read_forcing() {
+    use bridge_bidding::system::author::{Forcing, forcing};
+    let node = |name: &str, level: u8| {
+        GenericNode::new(name).available(role(Role::Unopened)).bid(level, Strain::Notrump).when(hcp(20..))
+    };
+    let authored = Authored::new(vec![
+            node("quiet", 2).into(),
+            node("forcing", 3).forcing(Forcing::OneRound).into(),
+            node("game forcing", 4).forcing(Forcing::Game).into(),
+        ], vec![Discriminator::ranked(
+            "forcing first",
+            &["quiet", "forcing", "game forcing"],
+            vec![forcing(Forcing::Game), forcing(Forcing::OneRound)],
+        )]);
+    let universe = Universe::new();
+    let system = compile(&authored, &universe).system;
+    let state = HandState::of("AKQJ.AKQ.AK2.432".parse().unwrap()).unwrap();
+    assert_eq!(system.choose(&[], &state).unwrap().call, call("4N"));
+}
+
+#[test]
+fn a_second_suit_is_one_partner_can_return_from_cheaply() {
+    use bridge_bidding::abstractions::state::StateSet;
+    use bridge_bidding::system::author::SuitRole;
+    use bridge_bidding::system::view::AuctionView;
+
+    let universe = Universe::new();
+    let shown: [StateSet; 4] = core::array::from_fn(|_| universe.all());
+    let second = |auction: &str| SuitRole::SecondSuit.suits(&AuctionView::new(&calls(auction), &universe, &shown));
+
+    // Over 1M-1NT: below the major, at the 2 level.
+    assert_eq!(second("1H P 1N P"), [Suit::Diamonds, Suit::Clubs]);
+    assert_eq!(second("1S P 1N P"), [Suit::Hearts, Suit::Diamonds, Suit::Clubs]);
+    // Over a one-over-one: back to the minor at the 2 level.
+    assert_eq!(second("1C P 1H P"), [Suit::Spades]);
+    assert_eq!(second("1C P 1S P"), []);
+    assert_eq!(second("1D P 1S P"), [Suit::Clubs]);
+    assert_eq!(second("1C P 1D P"), [Suit::Spades, Suit::Hearts]);
 }

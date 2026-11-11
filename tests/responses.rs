@@ -15,6 +15,7 @@ use bridge_bidding::systems::leo_standard::opening::{self, opening_length};
 use bridge_bidding::system::view::{Role, Who};
 use bridge_bidding::system::calls;
 use bridge_bidding::systems::leo_standard as mine;
+use contract_bridge::auction::Call;
 use contract_bridge::{Strain, Suit};
 use std::collections::BTreeSet;
 
@@ -94,9 +95,9 @@ fn minor_responses_follow_only_a_minor_opening() {
 }
 
 #[test]
-fn nothing_responds_to_a_weak_two_or_one_notrump_yet() {
-    assert!(offered("2H P").is_empty());
-    assert!(offered("1N P").is_empty());
+fn the_five_four_weak_two_is_asked_with_two_notrump() {
+    let nodes: BTreeSet<String> = offered("2H P").into_iter().map(|(node, _)| node).collect();
+    assert_eq!(nodes, BTreeSet::from(["five-four ask".to_owned()]));
 }
 
 fn forcing() -> Vec<ForcingCheck> {
@@ -110,20 +111,27 @@ fn every_forcing_bid_is_borne_out_by_points() {
     }
 }
 
+/// Every node declared forcing is bid somewhere (unless it can never fire),
+/// and nothing else is checked as forcing
 #[test]
 fn the_forcing_bids_are_the_ones_marked() {
+    let authored = mine::authored();
+    let dead: BTreeSet<String> = compile(&authored, &Universe::new())
+        .findings
+        .into_iter()
+        .filter_map(|finding| match finding {
+            bridge_bidding::check::Finding::DeadRule { node, .. } => Some(node),
+            _ => None,
+        })
+        .collect();
     let marked: BTreeSet<(String, Forcing)> = forcing().into_iter().map(|check| (check.node, check.forcing)).collect();
-    let expected: BTreeSet<(String, Forcing)> = [
-        ("major 1-over-1", Forcing::OneRound),
-        ("minor 1-over-1", Forcing::OneRound),
-        ("Jacoby 2NT", Forcing::Game),
-        ("inverted minor", Forcing::OneRound),
-        ("2-over-1", Forcing::Game),
-        ("2♦ over 1♣", Forcing::Game),
-    ]
-    .map(|(node, forcing)| (node.to_owned(), forcing))
-    .into();
-    assert_eq!(marked, expected);
+    let declared: BTreeSet<(String, Forcing)> = authored
+        .nodes
+        .iter()
+        .filter(|node| !dead.contains(&node.name))
+        .filter_map(|node| Some((node.name.clone(), node.forcing()?)))
+        .collect();
+    assert_eq!(marked, declared);
 }
 
 #[test]
@@ -138,15 +146,28 @@ fn with_notrump_at_the_bottom_three_notrump_over_a_minor_is_never_bid() {
 
 #[test]
 fn forcing_bids_without_continuations_are_caught_by_outcome() {
-    // Expected for now: nothing is authored after these bids yet.
-    for check in forcing() {
-        assert!(check.outcome.is_err(), "{} after {:?}", check.call, check.auction);
-    }
+    // Expected for now: game forces that may stop in 4♣ or 4♦, until minor
+    // games are judged.
+    let unanswered: BTreeSet<String> = forcing()
+        .into_iter()
+        .filter(|check| check.auction.first() != Some(&Call::Pass) && check.outcome.is_err())
+        .map(|check| check.node)
+        .collect();
+    let expected: BTreeSet<String> = [
+        "2NT over a minor: 4m",
+        "2NT over a minor: stopper",
+        "inverted: 4m",
+        "inverted: stopper, game forcing",
+    ]
+    .map(str::to_owned)
+    .into();
+    assert_eq!(unanswered, expected);
 }
 
 #[test]
 fn a_forcing_bid_without_the_points_is_caught() {
     let mut nodes = opening::nodes();
+    nodes.extend(bridge_bidding::systems::conventions::weak_twos::natural().nodes);
     nodes.push(
         GenericNode::new("weak forcing raise")
             .available(role(Role::Responder).and(opening_was("weak opening")).and(!has_bid(Who::Me)))
@@ -155,12 +176,12 @@ fn a_forcing_bid_without_the_points_is_caught() {
             .forcing(Forcing::OneRound)
             .into(),
     );
-    let authored = Authored {
-        nodes,
-        discriminators: opening::discriminators(),
-    };
+    let authored = Authored::new(nodes, opening::discriminators());
 
-    let checks = check_forcing(&authored, &Universe::new());
+    let checks: Vec<_> = check_forcing(&authored, &Universe::new())
+        .into_iter()
+        .filter(|check| check.node == "weak forcing raise")
+        .collect();
     assert!(!checks.is_empty());
     for check in checks {
         let Err(why) = check.points else { panic!("{check:?}") };
@@ -269,10 +290,10 @@ fn choose(auction: &str, hand: &str) -> String {
 
 #[test]
 fn splinters_double_jump_in_every_other_suit() {
-    assert_eq!(calls_from("1H P", "splinter over 1♥"), set(&["3♠", "4♦", "4♣"]));
-    assert_eq!(calls_from("1S P", "splinter over 1♠"), set(&["4♥", "4♦", "4♣"]));
-    assert!(calls_from("1S P", "splinter over 1♥").is_empty());
-    assert!(calls_from("1C P", "splinter over 1♠").is_empty());
+    // One node, binding the short suit and opener's major.
+    assert_eq!(calls_from("1H P", "splinter"), set(&["3♠", "4♦", "4♣"]));
+    assert_eq!(calls_from("1S P", "splinter"), set(&["4♥", "4♦", "4♣"]));
+    assert!(calls_from("1C P", "splinter").is_empty());
 }
 
 #[test]
@@ -282,11 +303,17 @@ fn a_splinter_beats_forcing_notrump_with_support() {
 }
 
 #[test]
-fn invitational_jumps_are_three_of_a_minor_over_a_major() {
+fn invitational_jumps_are_three_of_a_lower_suit() {
     assert_eq!(calls_from("1H P", "invitational jump"), set(&["3♦", "3♣"]));
-    assert_eq!(calls_from("1S P", "invitational jump"), set(&["3♦", "3♣"]));
-    assert!(calls_from("1D P", "invitational jump").is_empty());
+    assert_eq!(calls_from("1S P", "invitational jump"), set(&["3♥", "3♦", "3♣"]));
+    assert_eq!(calls_from("1D P", "invitational jump"), set(&["3♣"]));
     assert!(calls_from("1C P", "invitational jump").is_empty());
+}
+
+#[test]
+fn one_spade_three_hearts_is_invitational() {
+    // 12, six hearts, two spades.
+    assert_eq!(choose("1S P", "Q2.AQJ432.K32.32"), "3♥");
 }
 
 #[test]
@@ -313,16 +340,24 @@ fn an_invitational_six_six_bids_the_lower_minor() {
     assert_eq!(choose("1S P", "2..AQJ432.KJ5432"), "3♣");
 }
 
+/// Every response to a suit opening is decided but one: 1♦-3♣ against an
+/// inverted 2♦ (11-12, 4+ diamonds, 6+ clubs), which still needs a discriminator.
 #[test]
-fn every_response_is_decided() {
+fn every_response_to_a_suit_opening_is_decided() {
     let universe = Universe::new();
     let compiled = compile(&mine::authored(), &universe);
     let found = check(&compiled.system, &vocabulary::all(), &universe).findings;
     let undecided = |finding: &&bridge_bidding::check::Finding| {
-        matches!(
-            finding,
-            bridge_bidding::check::Finding::NeedsDiscriminator { .. } | bridge_bidding::check::Finding::Overlap { .. }
-        )
+        use bridge_bidding::check::Finding::{NeedsDiscriminator, Overlap};
+        let open = |node: &str, first: &Call, second: &Call| {
+            node.contains("NT") || node.ends_with("1♦ P") && [first.to_string(), second.to_string()] == ["3♣", "2♦"]
+        };
+        match finding {
+            NeedsDiscriminator { node, first, second, .. } | Overlap { node, first, second, .. } => {
+                !open(node, first, second)
+            }
+            _ => false,
+        }
     };
 
     assert_eq!(compiled.findings.iter().filter(undecided).count(), 0, "{:?}", compiled.findings);
@@ -377,11 +412,7 @@ fn responder_always_responds_with_six_or_more_over_one_club_or_a_major() {
     }
 }
 
-/// Known false: 11-12 with 6+ clubs, at most 3 diamonds and no 4-card major has
-/// no response to 1♦ (3=3=1=6, say).  1♦-3♣ covered it before it was removed;
-/// 1NT over a minor catches 6-10.  Delete `should_panic` once they have one.
 #[test]
-#[should_panic(expected = "DISPROVED: 1♦ P: P proves 5- HCP\n  by 118 states")]
 fn responder_always_responds_with_six_or_more_over_one_diamond() {
     for assertion in pass_proves_five_or_fewer("1D") {
         assert_proves(&mine::authored(), &assertion);

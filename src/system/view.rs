@@ -77,10 +77,14 @@ pub struct AuctionView<'a> {
     pub partner_last: Option<Bid>,
     /// The opening bid, if anyone has bid
     pub opening: Option<Bid>,
+    /// The latest bid by anyone: the contract so far
+    pub contract: Option<Bid>,
     /// Where the opening bid is in the auction
     opening_index: Option<usize>,
     /// Bids (not passes, doubles or redoubles) made by each seat, by [`Who`] order
     bids: [usize; 4],
+    /// Where each seat's latest bid is in the auction, by [`Who`] order
+    last_bid: [Option<usize>; 4],
     /// The generic node that made each call, where known
     history: Vec<Option<String>>,
     universe: &'a Universe,
@@ -104,8 +108,10 @@ impl<'a> AuctionView<'a> {
             opponent_suits: Vec::new(),
             partner_last: None,
             opening: None,
+            contract: None,
             opening_index: None,
             bids: [0; 4],
+            last_bid: [None; 4],
             history: Vec::new(),
             universe,
             shown,
@@ -115,6 +121,8 @@ impl<'a> AuctionView<'a> {
             let Call::Bid(bid) = call else { continue };
             let seat = index % 4;
             view.bids[(seat + 4 - actor) % 4] += 1;
+            view.last_bid[(seat + 4 - actor) % 4] = Some(index);
+            view.contract = Some(*bid);
             if view.opening.is_none() {
                 view.opening = Some(*bid);
                 view.opening_index = Some(index);
@@ -158,6 +166,12 @@ impl<'a> AuctionView<'a> {
     #[must_use]
     pub fn opening_node(&self) -> Option<&str> {
         self.history.get(self.opening_index?)?.as_deref()
+    }
+
+    /// The generic node that made a seat's latest bid, if known
+    #[must_use]
+    pub fn last_bid_node(&self, who: Who) -> Option<&str> {
+        self.history.get(self.last_bid[who.offset()]?)?.as_deref()
     }
 
     /// How many bids a seat has made

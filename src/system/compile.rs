@@ -22,6 +22,9 @@ use crate::constraint::{Pred, all, any, never, not};
 use contract_bridge::auction::{Auction, Call};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The origin of the pass compiled wherever no generic node's bid is chosen
+pub const DEFAULT_PASS: &str = "default pass";
+
 /// The output of compiling
 #[derive(Debug, Clone, Default)]
 pub struct Compiled {
@@ -265,9 +268,9 @@ impl Compiler<'_> {
         let authored = self.authored;
 
         if x.node == y.node {
-            let (Some(x_suit), Some(y_suit)) = (x.suit, y.suit) else {
+            if x.suits.is_empty() || y.suits.is_empty() {
                 return Vec::new();
-            };
+            }
             let node = authored.nodes.iter().find(|node| node.name == x.node);
             return node
                 .map(GenericNode::suit_discriminators)
@@ -275,8 +278,8 @@ impl Compiler<'_> {
                 .iter()
                 .map(|discriminator| Step {
                     name: format!("{}: {}", x.node, discriminator.name),
-                    x_wins: discriminator.prefers(x_suit, y_suit),
-                    y_wins: discriminator.prefers(y_suit, x_suit),
+                    x_wins: discriminator.prefers(x, y),
+                    y_wins: discriminator.prefers(y, x),
                 })
                 .collect();
         }
@@ -360,7 +363,7 @@ impl Compiler<'_> {
         }
 
         // The default: never authored, so never a mistake if nothing reaches it.
-        rules.push(Rule::otherwise(Call::Pass).from_generic("default pass"));
+        rules.push(Rule::otherwise(Call::Pass).from_generic(DEFAULT_PASS));
         sets.push(reach.minus(&won));
 
         let children: Vec<(Call, StateSet)> = rules.iter().map(|rule| rule.call).zip(sets).collect();

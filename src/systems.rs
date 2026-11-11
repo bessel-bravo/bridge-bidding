@@ -2,9 +2,11 @@
 //!
 //! A system is a list of nodes and a list of discriminators.  Nodes are plain
 //! functions, so a new system can mix and match them from existing ones, and
-//! the checker proves whatever combination results.
+//! the checker proves whatever combination results.  A convention that is not
+//! one system's own, such as the [`conventions::multi`], gets a module of its own in [`conventions`].
 
 pub mod alex_experimental;
+pub mod conventions;
 pub mod leo_standard;
 
 use crate::system::author::Authored;

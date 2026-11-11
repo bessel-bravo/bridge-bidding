@@ -112,15 +112,16 @@ pub fn preemptive_major() -> SuitedNode {
         .discriminate_suits(longest_then_higher())
 }
 
-/// 1M-3m: 11-12 with a 6+ card minor
+/// A jump to 3 in a lower suit: 11-12 with 6+ cards
 ///
-/// TODO: 1♠-3♥ and 1♦-3♣ could work the same way; to check with Leo.
+/// 1♥-3♦/3♣, 1♠-3♥/3♦/3♣ and 1♦-3♣.  An alternative would be to show these
+/// hands with 2NT; to be refined.
 #[must_use]
 pub fn invitational_jump() -> SuitedNode {
     GenericNode::new("invitational jump")
-        .notes("11-12 HCP and a 6+ card minor, as a jump to 3 over a major opening. With 6-6, the lower.")
-        .available(first_response_to_one_of_a_suit().and(opening_was("major opening")))
-        .for_each_suit(SuitRole::Minor)
+        .notes("11-12 HCP and 6+ cards in a suit ranking below the opening suit, as a jump to 3. With 6-6, the lower.")
+        .available(first_response_to_one_of_a_suit())
+        .for_each_suit(SuitRole::BelowOpening)
         .bid(3, SUIT)
         .when(|suit| all(vec![hcp(11..=12), at_least(suit, 6)]))
         .discriminate_suits(vec![SuitDiscriminator::longest(), SuitDiscriminator::lower_ranking()])
@@ -140,7 +141,7 @@ pub fn nodes() -> Vec<GenericNode> {
 }
 
 /// Every first response to one of a suit, for discriminators spanning them all
-pub const FIRST_RESPONSES: [&str; 17] = [
+pub const FIRST_RESPONSES: [&str; 16] = [
     "major 1-over-1",
     "minor 1-over-1",
     "2-over-1",
@@ -151,8 +152,7 @@ pub const FIRST_RESPONSES: [&str; 17] = [
     "jump raise",
     "1NT forcing",
     "Jacoby 2NT",
-    "splinter over 1♥",
-    "splinter over 1♠",
+    "splinter",
     "inverted minor",
     "minor jump raise",
     "1NT over a minor",
@@ -166,7 +166,7 @@ pub const FIRST_RESPONSES: [&str; 17] = [
 /// between confirming a fit and proposing one.
 #[must_use]
 pub fn forcing_notrump_with_support() -> BidProperty {
-    BidProperty::of_hands("1NT forcing with support", |bound| match (bound.node.as_str(), bound.suit) {
+    BidProperty::of_hands("1NT forcing with support", |bound| match (bound.node.as_str(), bound.suit()) {
         ("1NT forcing", Some(suit)) => at_least(suit, 3),
         _ => never(),
     })
@@ -196,7 +196,7 @@ pub fn discriminators() -> Vec<Discriminator> {
         // TODO: decide this by some measure of shape interest instead.
         Discriminator::prefer(
             "splinter before a jump raise",
-            &["splinter over 1♥", "splinter over 1♠"],
+            &["splinter"],
             &["jump raise"],
         ),
         Discriminator::prefer("invitational jump before 1NT forcing", &["invitational jump"], &["1NT forcing"]),

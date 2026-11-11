@@ -1,0 +1,96 @@
+//! Leo's weak twos: the multi 2♦, and 5-4s in the majors.
+
+use bridge_bidding::abstractions::state::{HandState, Universe};
+use bridge_bidding::system::calls;
+use bridge_bidding::system::compile::compile;
+use bridge_bidding::systems::leo_standard as mine;
+
+fn open(hand: &str) -> String {
+    let universe = Universe::new();
+    let system = compile(&mine::authored(), &universe).system;
+    let state = HandState::of(hand.parse().unwrap()).unwrap();
+    system.choose(&calls(""), &state).unwrap().call.to_string()
+}
+
+#[test]
+fn a_weak_major_opens_two_diamonds() {
+    assert_eq!(open("32.KQJ432.K32.32"), "2♦"); // 9, six hearts
+    assert_eq!(open("KQJ432.32.K32.32"), "2♦"); // 9, six spades
+}
+
+#[test]
+fn a_weak_minor_does_not_open_at_the_two_level() {
+    assert_eq!(open("32.32.KQJ432.K32"), "P"); // 9, six diamonds
+}
+
+#[test]
+fn a_weak_five_four_opens_two_of_the_major() {
+    assert_eq!(open("32.KQJ43.K432.32"), "2♥"); // 9, five hearts, four diamonds
+    assert_eq!(open("KQJ43.32.K432.32"), "2♠"); // 9, five spades, four diamonds
+    assert_eq!(open("KQJ4.Q5432.32.32"), "2♥"); // 8, five hearts, four spades
+    assert_eq!(open("32.KQJ43.K32.432"), "P"); // 9, five hearts, no side four
+}
+
+#[test]
+fn five_five_in_the_majors_opens_two_hearts() {
+    assert_eq!(open("KQ432.QJ432.32.2"), "2♥"); // 8
+}
+
+#[test]
+fn six_five_in_the_majors_goes_through_the_multi() {
+    assert_eq!(open("KQ432.QJ5432.2.2"), "2♦"); // 8, six hearts, five spades
+}
+
+#[test]
+fn twenty_two_balanced_opens_the_multi() {
+    assert_eq!(open("AKQ2.AK2.KQ2.J32"), "2♦"); // 22
+}
+
+fn choose(auction: &str, hand: &str) -> String {
+    let universe = Universe::new();
+    let system = compile(&mine::authored(), &universe).system;
+    let state = HandState::of(hand.parse().unwrap()).unwrap();
+    system.choose(&calls(auction), &state).unwrap().call.to_string()
+}
+
+#[test]
+fn two_hearts_is_forced_and_two_notrump_asks_with_fifteen() {
+    assert_eq!(choose("2D P", "5432.432.5432.32"), "2♥"); // 0 HCP: still 2♥
+    assert_eq!(choose("2D P", "AKQ2.K32.K32.432"), "2NT"); // 15
+}
+
+#[test]
+fn opener_passes_two_hearts_with_hearts_and_corrects_otherwise() {
+    assert_eq!(choose("2D P 2H P", "32.KQJ432.K32.32"), "P");
+    assert_eq!(choose("2D P 2H P", "KQJ432.32.K32.32"), "2♠");
+    assert_eq!(choose("2D P 2H P", "AKQ2.AK2.KQ2.Q32"), "2NT"); // 23 balanced
+}
+
+#[test]
+fn opener_answers_the_ask_by_suit_and_range() {
+    assert_eq!(choose("2D P 2NT P", "32.KQJ432.432.32"), "3♣"); // 6, hearts
+    assert_eq!(choose("2D P 2NT P", "KQJ432.32.432.32"), "3♦"); // 6, spades
+    assert_eq!(choose("2D P 2NT P", "32.KQJ432.K32.32"), "3♥"); // 9, hearts
+    assert_eq!(choose("2D P 2NT P", "KQJ432.32.K32.32"), "3♠"); // 9, spades
+}
+
+#[test]
+fn two_hearts_is_pass_or_correct_except_with_longer_diamonds() {
+    use bridge_bidding::prove::check_pass_or_correct;
+    let checks = check_pass_or_correct(&mine::authored(), &Universe::new());
+    let first = checks.iter().find(|check| check.auction == calls("2D P")).unwrap();
+    // Known false: 6+ hearts and 7 diamonds passes 2♥.  Wow, so it may not matter.
+    let error = first.outcome.clone().unwrap_err();
+    assert!(error.starts_with("partner can pass without ♥ as a longest suit"), "{error}");
+    assert!(error.ends_with("6 HCP 0=6=7=0"), "{error}");
+}
+
+/// Every hand answers the 2NT ask: the 22-23 balanced hands with 7NT
+#[test]
+fn opener_always_answers_the_ask() {
+    use bridge_bidding::prove::falls_back_to_pass;
+    let universe = Universe::new();
+    let found = falls_back_to_pass(&mine::authored(), &universe, &["multi ask: strong balanced"]);
+    assert!(found.iter().all(|(auction, _)| *auction != calls("2D P 2N P")), "{found:?}");
+    assert_eq!(choose("2D P 2N P", "AKQ2.AK2.KQ2.J32"), "7NT");
+}

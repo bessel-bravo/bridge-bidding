@@ -9,9 +9,15 @@ use bridge_bidding::prove::{Assertion, assert_proves};
 use bridge_bidding::system::author::Authored;
 use bridge_bidding::system::compile::{Ambiguity, ambiguity, compile};
 use bridge_bidding::system::calls;
-use bridge_bidding::systems::leo_standard::opening::authored;
+use bridge_bidding::systems::leo_standard::opening;
 use contract_bridge::Suit;
 use contract_bridge::auction::Call;
+
+/// Leo's openings, with natural weak twos
+fn authored() -> bridge_bidding::system::author::Authored {
+    opening::authored().with(bridge_bidding::systems::conventions::weak_twos::natural())
+}
+
 
 fn report(universe: &Universe) -> Ambiguity {
     ambiguity(&authored().without_discriminators(), &[], universe)
@@ -60,7 +66,11 @@ fn each_node_allows_exactly_its_definition() {
         *hands(&report, "1N"),
         universe.set_where(|s| (15..=17).contains(&s.hcp) && s.shape() == ShapeClass::Balanced)
     );
-    for (call, suit) in [("2S", Suit::Spades), ("2H", Suit::Hearts), ("2D", Suit::Diamonds), ("2C", Suit::Clubs)] {
+    assert_eq!(
+        *hands(&report, "2N"),
+        universe.set_where(|s| (20..=21).contains(&s.hcp) && s.shape() == ShapeClass::Balanced)
+    );
+    for (call, suit) in [("2S", Suit::Spades), ("2H", Suit::Hearts), ("2D", Suit::Diamonds)] {
         assert_eq!(*hands(&report, call), weak(suit), "{call}");
     }
 }
@@ -77,15 +87,20 @@ fn without_discriminators_the_compiler_asks_for_exactly_the_expected_ones() {
         pair("1D", "1C"),
         pair("2S", "2H"),
         pair("2S", "2D"),
-        pair("2S", "2C"),
         pair("2H", "2D"),
-        pair("2H", "2C"),
-        pair("2D", "2C"),
-        // Between 1NT, major and minor openings: a discriminator naming both.
+        // Between 1NT, 2NT, 2♣, major and minor openings: a discriminator naming both.
         pair("1N", "1S"),
         pair("1N", "1H"),
         pair("1N", "1D"),
         pair("1N", "1C"),
+        pair("2N", "1S"),
+        pair("2N", "1H"),
+        pair("2N", "1D"),
+        pair("2N", "1C"),
+        pair("2C", "1S"),
+        pair("2C", "1H"),
+        pair("2C", "1D"),
+        pair("2C", "1C"),
         pair("1S", "1D"),
         pair("1S", "1C"),
         pair("1H", "1D"),
@@ -126,10 +141,11 @@ fn pass_proves_eleven_or_fewer() {
 
 #[test]
 fn every_hand_with_opening_strength_opens() {
-    // With 2+ clubs enough for 1♣, even 4=4=3=2 has an opening.
+    // With 2+ clubs enough for 1♣, even 4=4=3=2 has an opening.  Natural weak
+    // twos are in diamonds, hearts and spades only.
     let universe = Universe::new();
     let report = report(&universe);
-    assert_eq!(report.by_count[0], universe.set_where(|state| state.hcp < 6 || (6..=11).contains(&state.hcp) && [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs].iter().all(|&suit| state.len(suit) < 6)));
+    assert_eq!(report.by_count[0], universe.set_where(|state| state.hcp < 6 || (6..=11).contains(&state.hcp) && [Suit::Spades, Suit::Hearts, Suit::Diamonds].iter().all(|&suit| state.len(suit) < 6)));
 }
 
 #[test]
@@ -138,7 +154,7 @@ fn the_tie_breakers_are_needed_for_determinism() {
         "major opening: higher-ranking suit",
         "minor opening: higher-ranking suit",
         "weak opening: higher-ranking suit",
-        "1NT opening > major opening > minor opening",
+        "1NT opening > 2NT opening > strong 2♣ > major opening > minor opening",
     ] {
         let found = findings(&authored().without_discriminator(name));
         assert!(!needs(&found).is_empty(), "{name} was not needed");

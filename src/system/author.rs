@@ -10,12 +10,14 @@
 //! [`compile`](super::compile) turns all of this into a literal tree.
 
 use super::available::Available;
+use super::goal::{Goal, Margin, Toward};
 use super::view::AuctionView;
 use crate::abstractions::fit::SidedFit;
 use crate::abstractions::vocabulary::longer;
 use crate::constraint::{Pred, all, always, any, never, not};
 use contract_bridge::auction::{Auction, Call};
 use contract_bridge::{Bid, Strain, Suit};
+use core::marker::PhantomData;
 use std::sync::Arc;
 
 /// A generic name for some suits, resolved against the auction
@@ -41,6 +43,21 @@ pub enum SuitRole {
     AboveOpening,
     /// Suits ranking below the opening suit
     BelowOpening,
+    /// The suit of partner's latest bid, if it was a suit
+    PartnerLast,
+    /// Every suit but this one
+    Except(Suit),
+    /// Suits this player could show beside their first suit: partner can
+    /// return to the first suit no higher than this player could have rebid it
+    ///
+    /// Over 1♥-1NT, 2♦ (partner returns with 2♥) but not 2♠ (3♥).  Over
+    /// 1♣-1♥, 1♠ (partner returns with 2♣) but not 2♦ (3♣).  A jump shows the
+    /// same suits, since the return and the rebid both rise a level.
+    SecondSuit,
+    /// The first suit partner bid
+    PartnerFirst,
+    /// Suits whose cheapest bid is at this level
+    CheapestAt(u8),
 }
 
 impl SuitRole {
@@ -60,26 +77,74 @@ impl SuitRole {
             Self::OpeningSuit => opening.into_iter().collect(),
             Self::AboveOpening => Suit::DESC.into_iter().filter(|suit| opening.is_some_and(|o| *suit > o)).collect(),
             Self::BelowOpening => Suit::DESC.into_iter().filter(|suit| opening.is_some_and(|o| *suit < o)).collect(),
+            Self::PartnerLast => view.partner_last.and_then(|bid| bid.strain.suit()).into_iter().collect(),
+            Self::Except(except) => Suit::DESC.into_iter().filter(|suit| *suit != except).collect(),
+            Self::SecondSuit => six_plus_five_four_separable(view),
+            Self::PartnerFirst => view.partner_suits.first().copied().into_iter().collect(),
+            Self::CheapestAt(level) => {
+                Suit::DESC.into_iter().filter(|&suit| cheapest_level(view, suit) == Some(level)).collect()
+            }
         };
         suits.sort_unstable_by(|a, b| b.cmp(a));
         suits
     }
 }
 
-/// A named way of choosing between two suits of one node
+/// The lowest level a suit can be bid at here, if anything has been bid
+fn cheapest_level(view: &AuctionView<'_>, suit: Suit) -> Option<u8> {
+    let contract = view.contract?;
+    let level = contract.level.get();
+    Some(if Strain::from(suit) > contract.strain { level } else { level + 1 })
+}
+
+/// Whether a 5-4 can be shown apart from a 6+ one suiter, here: the suits
+/// this player could show beside their first, with room to return to it
 ///
-/// It only ever sees suits, never notrump, and only applies within a node.
+/// A 5-4 whose second suit isn't listed folds into rebidding the first suit,
+/// alongside the 6+ hands.  A node using the role may still exclude a suit
+/// whose natural bid means something else, like 2♣ as the balanced minimum
+/// after 1M-1NT.
+#[must_use]
+pub fn six_plus_five_four_separable(view: &AuctionView<'_>) -> Vec<Suit> {
+    let (Some(&first), Some(contract)) = (view.own_suits.first(), view.contract) else {
+        return Vec::new();
+    };
+    let cheapest = |suit: Suit| {
+        let level = contract.level.get();
+        if Strain::from(suit) > contract.strain { level } else { level + 1 }
+    };
+    Suit::DESC
+        .into_iter()
+        .filter(|&suit| suit != first && cheapest(suit) + u8::from(first < suit) <= cheapest(first))
+        .collect()
+}
+
+/// A named way of choosing between two bindings of one node
+///
+/// It only applies within a node.  Most compare the first bound suits (the
+/// one the bid is in, or shows); some compare the bids themselves.
 #[derive(Clone)]
 pub struct SuitDiscriminator {
     /// Name, for reports
     pub name: String,
-    prefers: Arc<dyn Fn(Suit, Suit) -> Pred + Send + Sync>,
+    prefers: BoundPreference,
 }
 
+type BoundPreference = Arc<dyn Fn(&Bound, &Bound) -> Pred + Send + Sync>;
+
 impl SuitDiscriminator {
-    /// Create a suit discriminator from the hands preferring X to Y
+    /// Create a suit discriminator from the hands preferring X's first suit to Y's
     #[must_use]
     pub fn new(name: impl Into<String>, prefers: impl Fn(Suit, Suit) -> Pred + Send + Sync + 'static) -> Self {
+        Self::of_bids(name, move |x, y| match (x.suit(), y.suit()) {
+            (Some(x), Some(y)) => prefers(x, y),
+            _ => never(),
+        })
+    }
+
+    /// Create a suit discriminator from the hands preferring bid X to bid Y
+    #[must_use]
+    pub fn of_bids(name: impl Into<String>, prefers: impl Fn(&Bound, &Bound) -> Pred + Send + Sync + 'static) -> Self {
         Self {
             name: name.into(),
             prefers: Arc::new(prefers),
@@ -88,8 +153,17 @@ impl SuitDiscriminator {
 
     /// The hands preferring X to Y
     #[must_use]
-    pub fn prefers(&self, x: Suit, y: Suit) -> Pred {
+    pub fn prefers(&self, x: &Bound, y: &Bound) -> Pred {
         (self.prefers)(x, y)
+    }
+
+    /// Prefer the cheaper bid
+    #[must_use]
+    pub fn cheapest() -> Self {
+        Self::of_bids("cheapest bid", |x, y| match (x.call, y.call) {
+            (Call::Bid(x), Call::Bid(y)) if x < y => always(),
+            _ => never(),
+        })
     }
 
     /// Prefer the longest suit
@@ -117,19 +191,80 @@ pub fn longest_then_higher() -> Vec<SuitDiscriminator> {
     vec![SuitDiscriminator::longest(), SuitDiscriminator::higher_ranking()]
 }
 
-type SuitPred = Arc<dyn Fn(Suit) -> Pred + Send + Sync>;
+/// The suits a generic node binds, each from a role: a suit, or several
+///
+/// The first is the one a bid's [`SUIT`] target refers to; closures receive
+/// them all, as `|suit|`, `|[short, major]|` and so on.
+pub trait Binding: Copy + Send + Sync + 'static {
+    /// Read the binding from the bound suits, in order
+    fn from_suits(suits: &[Suit]) -> Self;
+}
+
+impl Binding for Suit {
+    fn from_suits(suits: &[Suit]) -> Self {
+        suits[0]
+    }
+}
+
+impl<const N: usize> Binding for [Suit; N] {
+    fn from_suits(suits: &[Suit]) -> Self {
+        core::array::from_fn(|index| suits[index])
+    }
+}
+
+/// A binding with one more suit
+pub trait Grow: Binding {
+    /// The binding with one more suit
+    type Next: Binding;
+}
+
+impl Grow for Suit {
+    type Next = [Suit; 2];
+}
+
+impl Grow for [Suit; 2] {
+    type Next = [Suit; 3];
+}
+
+type SuitPred = Arc<dyn Fn(&[Suit]) -> Pred + Send + Sync>;
 
 /// The strain a generic node bids: its generic suit, or a fixed strain
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
     /// Whichever suit the node is bound to
     TheSuit,
+    /// The suit ranking just below the bound suit: a transfer into it
+    SuitBelow,
+    /// The suit ranking just above the bound suit: completing a transfer
+    SuitAbove,
     /// Always this strain
     Fixed(Strain),
 }
 
 /// The suit a generic node is bound to, for use in [`GenericStart::bid`]
 pub const SUIT: Target = Target::TheSuit;
+
+/// The suit just below the bound suit, so bidding it shows the bound suit
+pub const SUIT_BELOW: Target = Target::SuitBelow;
+
+/// The suit just above the bound suit, as when completing a transfer
+pub const SUIT_ABOVE: Target = Target::SuitAbove;
+
+impl Target {
+    /// The strain bid for this bound suit, if there is one
+    fn strain(self, suit: Suit) -> Option<Strain> {
+        let step = |offset: isize| {
+            let index = Suit::ASC.iter().position(|s| *s == suit)?.checked_add_signed(offset)?;
+            Suit::ASC.get(index).map(|s| Strain::from(*s))
+        };
+        match self {
+            Self::TheSuit => Some(suit.into()),
+            Self::SuitBelow => step(-1),
+            Self::SuitAbove => step(1),
+            Self::Fixed(strain) => Some(strain),
+        }
+    }
+}
 
 impl From<Strain> for Target {
     fn from(strain: Strain) -> Self {
@@ -146,19 +281,33 @@ enum Level {
     Jump(u8),
 }
 
+impl Level {
+    /// The level to bid this strain at here, if it's a legal bid
+    fn resolve(self, strain: Strain, auction: &Auction) -> Option<u8> {
+        let level = match self {
+            Self::At(level) => level,
+            Self::Jump(jumps) => {
+                let legal = |level: &u8| auction.can_push(Call::Bid(Bid::new(*level, strain))).is_ok();
+                (1..=7).find(legal)? + jumps
+            }
+        };
+        (level <= 7).then_some(level)
+    }
+}
+
 /// What a generic node bids, and which hands may bid it
 #[derive(Clone)]
 enum Bids {
-    /// One bid per suit a role names
+    /// One bid per binding: per combination of distinct suits, one from each slot
     Generic {
-        suits: Vec<SuitRole>,
+        slots: Vec<Vec<SuitRole>>,
         level: Level,
         target: Target,
         when: SuitPred,
         discriminators: Vec<SuitDiscriminator>,
     },
     /// A single bid
-    Fixed { level: u8, strain: Strain, when: Pred },
+    Fixed { level: Level, strain: Strain, when: Pred },
 }
 
 /// What a bid forces partner to do, if the opponents stay silent
@@ -189,6 +338,9 @@ pub struct GenericNode {
     available: Available,
     notes: String,
     forcing: Option<Forcing>,
+    pass_or_correct: bool,
+    artificial: bool,
+    toward: Option<(Toward, Goal)>,
     bids: Bids,
 }
 
@@ -200,24 +352,30 @@ pub struct NodeStart {
 }
 
 /// A generic node over some suits, before its bid is chosen
-pub struct GenericStart {
+pub struct GenericStart<B: Binding = Suit> {
     name: String,
     available: Available,
     notes: String,
-    suits: Vec<SuitRole>,
+    /// Each bound suit's roles: the suit must be named by every one
+    slots: Vec<Vec<SuitRole>>,
+    binding: PhantomData<B>,
 }
 
-/// A generic node bidding once per suit, so it can discriminate between them
-pub struct SuitedNode {
+/// A generic node bidding once per binding, so it can discriminate between them
+pub struct SuitedNode<B: Binding = Suit> {
     name: String,
     available: Available,
     notes: String,
     forcing: Option<Forcing>,
-    suits: Vec<SuitRole>,
+    pass_or_correct: bool,
+    artificial: bool,
+    toward: Option<(Toward, Goal)>,
+    slots: Vec<Vec<SuitRole>>,
     level: Level,
     target: Target,
     when: SuitPred,
     discriminators: Vec<SuitDiscriminator>,
+    binding: PhantomData<B>,
 }
 
 /// A generic node making one fixed bid
@@ -226,7 +384,10 @@ pub struct FixedNode {
     available: Available,
     notes: String,
     forcing: Option<Forcing>,
-    level: u8,
+    pass_or_correct: bool,
+    artificial: bool,
+    toward: Option<(Toward, Goal)>,
+    level: Level,
     strain: Strain,
     when: Pred,
 }
@@ -270,6 +431,24 @@ impl GenericNode {
         self.forcing
     }
 
+    /// Whether this node's bids are declared artificial
+    #[must_use]
+    pub const fn is_artificial(&self) -> bool {
+        self.artificial
+    }
+
+    /// Whether this node's bids are pass or correct
+    #[must_use]
+    pub const fn is_pass_or_correct(&self) -> bool {
+        self.pass_or_correct
+    }
+
+    /// What this node's bids declare they do about a goal, if anything
+    #[must_use]
+    pub const fn toward(&self) -> Option<(Toward, Goal)> {
+        self.toward
+    }
+
     /// This node's suit discriminators, if it's over generic suits
     #[must_use]
     pub fn suit_discriminators(&self) -> &[SuitDiscriminator] {
@@ -290,42 +469,57 @@ impl GenericNode {
 
     /// The concrete bids this node stands for at this point in the auction
     pub(super) fn bind(&self, view: &AuctionView<'_>, auction: &Auction) -> Vec<Bound> {
-        let bound = |suit, level, strain, eligible| {
+        let bound = |suits: Vec<Suit>, level, strain, eligible| {
             let call = Call::Bid(Bid::new(level, strain));
             auction.can_push(call).is_ok().then(|| Bound {
                 node: self.name.clone(),
-                suit,
+                suits,
                 call,
+                forcing: self.forcing,
+                pass_or_correct: self.pass_or_correct,
+                artificial: self.artificial,
                 eligible,
                 fits: Vec::new(),
             })
         };
 
         match &self.bids {
-            Bids::Generic { suits, level, target, when, .. } => suits[0]
-                .suits(view)
+            Bids::Generic { slots, level, target, when, .. } => bindings(slots, view)
                 .into_iter()
-                .filter(|suit| suits[1..].iter().all(|role| role.suits(view).contains(suit)))
-                .filter_map(|suit| {
-                    let strain = match target {
-                        Target::TheSuit => suit.into(),
-                        Target::Fixed(strain) => *strain,
-                    };
-                    let level = match level {
-                        Level::At(level) => *level,
-                        Level::Jump(jumps) => {
-                            let legal = |level: &u8| auction.can_push(Call::Bid(Bid::new(*level, strain))).is_ok();
-                            (1..=7).find(legal)? + jumps
-                        }
-                    };
-                    (level <= 7).then(|| bound(Some(suit), level, strain, when(suit)))?
+                .filter_map(|suits| {
+                    let strain = target.strain(suits[0])?;
+                    let level = level.resolve(strain, auction)?;
+                    let eligible = when(&suits);
+                    bound(suits, level, strain, eligible)
                 })
                 .collect(),
-            Bids::Fixed { level, strain, when } => {
-                bound(None, *level, *strain, when.clone()).into_iter().collect()
-            }
+            Bids::Fixed { level, strain, when } => level
+                .resolve(*strain, auction)
+                .and_then(|level| bound(Vec::new(), level, *strain, when.clone()))
+                .into_iter()
+                .collect(),
         }
     }
+}
+
+/// Every combination of distinct suits, one from each slot, in slot order
+fn bindings(slots: &[Vec<SuitRole>], view: &AuctionView<'_>) -> Vec<Vec<Suit>> {
+    slots.iter().fold(vec![Vec::new()], |partial, roles| {
+        let suits: Vec<Suit> = roles[0]
+            .suits(view)
+            .into_iter()
+            .filter(|suit| roles[1..].iter().all(|role| role.suits(view).contains(suit)))
+            .collect();
+        let mut grown = Vec::new();
+        for binding in partial {
+            for suit in suits.iter().filter(|suit| !binding.contains(suit)) {
+                let mut next = binding.clone();
+                next.push(*suit);
+                grown.push(next);
+            }
+        }
+        grown
+    })
 }
 
 impl NodeStart {
@@ -353,18 +547,32 @@ impl NodeStart {
             name: self.name,
             available: self.available,
             notes: self.notes,
-            suits: vec![suits],
+            slots: vec![vec![suits]],
+            binding: PhantomData,
         }
     }
 
     /// Bid this strain at this level
     #[must_use]
     pub fn bid(self, level: u8, strain: Strain) -> FixedNode {
+        self.bid_at(Level::At(level), strain)
+    }
+
+    /// Bid this strain at the cheapest legal level, such as clubs over any notrump
+    #[must_use]
+    pub fn bid_cheapest(self, strain: Strain) -> FixedNode {
+        self.bid_at(Level::Jump(0), strain)
+    }
+
+    fn bid_at(self, level: Level, strain: Strain) -> FixedNode {
         FixedNode {
             name: self.name,
             available: self.available,
             notes: self.notes,
             forcing: None,
+            pass_or_correct: false,
+            artificial: false,
+            toward: None,
             level,
             strain,
             when: never(),
@@ -372,42 +580,69 @@ impl NodeStart {
     }
 }
 
-impl GenericStart {
-    /// Keep only the suits this role also names, such as unbid suits that are majors
+impl<B: Grow> GenericStart<B> {
+    /// Bind another suit, from another role, such as opener's suit beside a
+    /// short suit; every binding has distinct suits
+    #[must_use]
+    pub fn with_suit(mut self, suits: SuitRole) -> GenericStart<B::Next> {
+        self.slots.push(vec![suits]);
+        GenericStart {
+            name: self.name,
+            available: self.available,
+            notes: self.notes,
+            slots: self.slots,
+            binding: PhantomData,
+        }
+    }
+}
+
+impl<B: Binding> GenericStart<B> {
+    /// Keep only the suits this role also names, such as unbid suits that are
+    /// majors; it narrows the suit bound last
     #[must_use]
     pub fn within(mut self, suits: SuitRole) -> Self {
-        self.suits.push(suits);
+        self.slots.last_mut().expect("a generic node binds a suit").push(suits);
         self
     }
 
     /// Bid at this level, in the bound suit ([`SUIT`]) or a fixed strain
     #[must_use]
-    pub fn bid(self, level: u8, target: impl Into<Target>) -> SuitedNode {
+    pub fn bid(self, level: u8, target: impl Into<Target>) -> SuitedNode<B> {
         self.bid_at(Level::At(level), target.into())
+    }
+
+    /// Bid at the cheapest legal level, in the bound suit or another target
+    #[must_use]
+    pub fn bid_cheapest(self, target: impl Into<Target>) -> SuitedNode<B> {
+        self.bid_at(Level::Jump(0), target.into())
     }
 
     /// Jump this many levels above the cheapest legal bid: 1 is a jump, 2 a double jump
     #[must_use]
-    pub fn bid_jump(self, jumps: u8, target: impl Into<Target>) -> SuitedNode {
+    pub fn bid_jump(self, jumps: u8, target: impl Into<Target>) -> SuitedNode<B> {
         self.bid_at(Level::Jump(jumps), target.into())
     }
 
-    fn bid_at(self, level: Level, target: Target) -> SuitedNode {
+    fn bid_at(self, level: Level, target: Target) -> SuitedNode<B> {
         SuitedNode {
             name: self.name,
             available: self.available,
             notes: self.notes,
             forcing: None,
-            suits: self.suits,
+            pass_or_correct: false,
+            artificial: false,
+            toward: None,
+            slots: self.slots,
             level,
             target,
             when: Arc::new(|_| never()),
             discriminators: Vec::new(),
+            binding: PhantomData,
         }
     }
 }
 
-impl SuitedNode {
+impl<B: Binding> SuitedNode<B> {
     /// Free-text notes on what this node means, for the system notes
     #[must_use]
     pub fn notes(mut self, notes: impl Into<String>) -> Self {
@@ -415,13 +650,13 @@ impl SuitedNode {
         self
     }
 
-    /// Which hands may bid, for each suit: private information
+    /// Which hands may bid, for each binding: private information
     ///
     /// This reads the bidder's own hand.  Partnership facts, like combined
     /// HCP, may also appear: they combine this hand with partner's proofs.
     #[must_use]
-    pub fn when(mut self, when: impl Fn(Suit) -> Pred + Send + Sync + 'static) -> Self {
-        self.when = Arc::new(when);
+    pub fn when(mut self, when: impl Fn(B) -> Pred + Send + Sync + 'static) -> Self {
+        self.when = Arc::new(move |suits| when(B::from_suits(suits)));
         self
     }
 
@@ -436,6 +671,62 @@ impl SuitedNode {
     #[must_use]
     pub const fn forcing(mut self, forcing: Forcing) -> Self {
         self.forcing = Some(forcing);
+        self
+    }
+
+    /// Partner passes if this strain suits them, and otherwise corrects
+    ///
+    /// The checker proves it: partner, at their next turn, passes only with
+    /// the bid's suit as one of their longest.
+    #[must_use]
+    pub const fn pass_or_correct(mut self) -> Self {
+        self.pass_or_correct = true;
+        self
+    }
+
+    /// Not made to play in its strain: a suit bid that doesn't promise 3+
+    /// cards in the suit, or a notrump bid that doesn't promise a balanced hand
+    ///
+    /// The checker proves it, and lists bids that are artificial without saying so.
+    #[must_use]
+    pub const fn artificial(mut self) -> Self {
+        self.artificial = true;
+        self
+    }
+
+    /// Invite the goal: partner decides, and the checker proves every hand
+    /// partner holds can
+    #[must_use]
+    pub const fn invites(mut self, goal: Goal) -> Self {
+        self.toward = Some((Toward::Invites, goal));
+        self
+    }
+
+    /// Accept partner's invitation: the checker proves this hand has enough
+    #[must_use]
+    pub const fn accepts(mut self, goal: Goal) -> Self {
+        self.toward = Some((Toward::Accepts, goal));
+        self
+    }
+
+    /// Bid the goal unasked: the checker proves this hand has enough
+    #[must_use]
+    pub const fn to_play(mut self, goal: Goal) -> Self {
+        self.toward = Some((Toward::ToPlay, goal));
+        self
+    }
+
+    /// Decline partner's invitation: stop below the goal
+    #[must_use]
+    pub const fn declines(mut self, goal: Goal) -> Self {
+        self.toward = Some((Toward::Declines, goal));
+        self
+    }
+
+    /// Decline, correcting out of a bad suit into a better part score
+    #[must_use]
+    pub const fn escapes(mut self, goal: Goal) -> Self {
+        self.toward = Some((Toward::Escapes, goal));
         self
     }
 }
@@ -464,17 +755,76 @@ impl FixedNode {
         self.forcing = Some(forcing);
         self
     }
+
+    /// Partner passes if this strain suits them, and otherwise corrects
+    ///
+    /// The checker proves it: partner, at their next turn, passes only with
+    /// the bid's suit as one of their longest.
+    #[must_use]
+    pub const fn pass_or_correct(mut self) -> Self {
+        self.pass_or_correct = true;
+        self
+    }
+
+    /// Not made to play in its strain: a suit bid that doesn't promise 3+
+    /// cards in the suit, or a notrump bid that doesn't promise a balanced hand
+    ///
+    /// The checker proves it, and lists bids that are artificial without saying so.
+    #[must_use]
+    pub const fn artificial(mut self) -> Self {
+        self.artificial = true;
+        self
+    }
+
+    /// Invite the goal: partner decides, and the checker proves every hand
+    /// partner holds can
+    #[must_use]
+    pub const fn invites(mut self, goal: Goal) -> Self {
+        self.toward = Some((Toward::Invites, goal));
+        self
+    }
+
+    /// Accept partner's invitation: the checker proves this hand has enough
+    #[must_use]
+    pub const fn accepts(mut self, goal: Goal) -> Self {
+        self.toward = Some((Toward::Accepts, goal));
+        self
+    }
+
+    /// Bid the goal unasked: the checker proves this hand has enough
+    #[must_use]
+    pub const fn to_play(mut self, goal: Goal) -> Self {
+        self.toward = Some((Toward::ToPlay, goal));
+        self
+    }
+
+    /// Decline partner's invitation: stop below the goal
+    #[must_use]
+    pub const fn declines(mut self, goal: Goal) -> Self {
+        self.toward = Some((Toward::Declines, goal));
+        self
+    }
+
+    /// Decline, correcting out of a bad suit into a better part score
+    #[must_use]
+    pub const fn escapes(mut self, goal: Goal) -> Self {
+        self.toward = Some((Toward::Escapes, goal));
+        self
+    }
 }
 
-impl From<SuitedNode> for GenericNode {
-    fn from(node: SuitedNode) -> Self {
+impl<B: Binding> From<SuitedNode<B>> for GenericNode {
+    fn from(node: SuitedNode<B>) -> Self {
         Self {
             name: node.name,
             available: node.available,
             notes: node.notes,
             forcing: node.forcing,
+            pass_or_correct: node.pass_or_correct,
+            artificial: node.artificial,
+            toward: node.toward,
             bids: Bids::Generic {
-                suits: node.suits,
+                slots: node.slots,
                 level: node.level,
                 target: node.target,
                 when: node.when,
@@ -491,6 +841,9 @@ impl From<FixedNode> for GenericNode {
             available: node.available,
             notes: node.notes,
             forcing: node.forcing,
+            pass_or_correct: node.pass_or_correct,
+            artificial: node.artificial,
+            toward: node.toward,
             bids: Bids::Fixed {
                 level: node.level,
                 strain: node.strain,
@@ -527,10 +880,16 @@ pub struct FitAction {
 pub struct Bound {
     /// The generic node it came from
     pub node: String,
-    /// The suit it was bound to, if any
-    pub suit: Option<Suit>,
+    /// The suits it was bound to, in order; none for a fixed bid
+    pub suits: Vec<Suit>,
     /// The call
     pub call: Call,
+    /// What its node forces partner to do, if anything
+    pub forcing: Option<Forcing>,
+    /// Whether its node is pass or correct
+    pub pass_or_correct: bool,
+    /// Whether its node is declared artificial
+    pub artificial: bool,
     /// Which hands may make it
     pub eligible: Pred,
     /// What it does to each sided fit, from its eligibility and partner's proofs
@@ -540,6 +899,12 @@ pub struct Bound {
 }
 
 impl Bound {
+    /// The first suit it was bound to: the one its bid is in, or shows
+    #[must_use]
+    pub fn suit(&self) -> Option<Suit> {
+        self.suits.first().copied()
+    }
+
     /// Whether this bid has this effect on some sided fit in one of these suits
     #[must_use]
     pub fn has_fit_effect(&self, effect: FitEffect, suits: &[Suit]) -> bool {
@@ -579,6 +944,13 @@ impl BidProperty {
     pub fn hands(&self, bound: &Bound) -> Pred {
         (self.hands)(bound)
     }
+}
+
+/// The bid forces at least this much: `forcing(Forcing::OneRound)` holds for
+/// game-forcing bids too
+#[must_use]
+pub fn forcing(at_least: Forcing) -> BidProperty {
+    BidProperty::new(at_least.to_string(), move |bound| bound.forcing >= Some(at_least))
 }
 
 fn suit_list(suits: &[Suit]) -> String {
@@ -723,9 +1095,31 @@ pub struct Authored {
     pub nodes: Vec<GenericNode>,
     /// Every discriminator between nodes
     pub discriminators: Vec<Discriminator>,
+    /// How precisely the system judges its goals
+    pub margin: Margin,
 }
 
 impl Authored {
+    /// A system of these nodes and discriminators, judging goals with the default margin
+    #[must_use]
+    pub fn new(nodes: Vec<GenericNode>, discriminators: Vec<Discriminator>) -> Self {
+        Self {
+            nodes,
+            discriminators,
+            margin: Margin::default(),
+        }
+    }
+
+    /// This system with another's nodes and discriminators added: a
+    /// convention, say, as a package
+    #[must_use]
+    pub fn with(mut self, other: Self) -> Self {
+        self.nodes.extend(other.nodes);
+        self.discriminators.extend(other.discriminators);
+        self.margin.wider_for_passing.extend(other.margin.wider_for_passing);
+        self
+    }
+
     /// The name of every discriminator: suit ones as `node: name`
     #[must_use]
     pub fn discriminator_names(&self) -> Vec<String> {

@@ -5,7 +5,7 @@
 //! works the same way for every abstraction and every seat.
 
 use super::abstraction::Abstraction;
-use super::fit::SidedFit;
+use super::fit::{FIT_LENGTH, SidedFit};
 use super::state::{MAX_HCP, StateSet, Summary, Universe};
 use super::vocabulary::{at_least, hcp};
 use crate::constraint::{Pred, all, always, named, never, not};
@@ -65,6 +65,19 @@ pub fn combined_hcp(a: &StateSet, b: &StateSet, universe: &Universe) -> Option<(
     Some((a.hcp.0 + b.hcp.0, a.hcp.1 + b.hcp.1))
 }
 
+/// The partnership has proved a fit: [`FIT_LENGTH`]+ cards between them in the
+/// suit, given this hand and what partner has shown
+///
+/// Written in a node's `when`, it reads what partner's calls proved, so a
+/// raise needs three cards opposite a five-card suit and four opposite four.
+#[must_use]
+pub fn fit(suit: Suit) -> Pred {
+    named(
+        format!("{suit} fit"),
+        crate::constraint::partnership(PairFact::CombinedLength(suit, FIT_LENGTH), Status::Proven),
+    )
+}
+
 /// A fact about a partnership, which neither hand settles alone
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PairFact {
@@ -72,6 +85,8 @@ pub enum PairFact {
     CombinedHcp(u8),
     /// This sided fit, seen from the hand making the call
     Fit(Suit, SidedFit),
+    /// The partnership holds at least this many cards in the suit
+    CombinedLength(Suit, u8),
 }
 
 impl fmt::Display for PairFact {
@@ -79,6 +94,7 @@ impl fmt::Display for PairFact {
         match self {
             Self::CombinedHcp(hcp) => write!(f, "combined {hcp}+ HCP"),
             Self::Fit(suit, kind) => write!(f, "{suit} {kind} fit"),
+            Self::CombinedLength(suit, length) => write!(f, "combined {suit} {length}+"),
         }
     }
 }
@@ -110,6 +126,14 @@ impl PairFact {
                 let proven = if low >= kind.partner { at_least(suit, kind.me) } else { never() };
                 let denied = if high < kind.partner { always() } else { not(at_least(suit, kind.me)) };
                 (proven, denied)
+            }
+            Self::CombinedLength(suit, needed) => {
+                let (low, high) = partner.length(suit);
+                let own = |partner: u8| match needed.checked_sub(partner) {
+                    None | Some(0) => always(),
+                    Some(own) => at_least(suit, own),
+                };
+                (own(low), not(own(high)))
             }
         };
 

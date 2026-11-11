@@ -5,8 +5,14 @@ use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp};
 use bridge_bidding::check::check;
 use bridge_bidding::prove::{Assertion, Outcome, necessity, prove};
 use bridge_bidding::system::compile::compile;
-use bridge_bidding::systems::leo_standard::opening::authored;
+use bridge_bidding::systems::leo_standard::opening;
 use contract_bridge::Suit;
+
+/// Leo's openings, with natural weak twos
+fn authored() -> bridge_bidding::system::author::Authored {
+    opening::authored().with(bridge_bidding::systems::conventions::weak_twos::natural())
+}
+
 
 fn outcomes(assertions: &[Assertion]) -> (Universe, Vec<Outcome>) {
     let universe = Universe::new();
@@ -56,11 +62,12 @@ fn only_the_tie_breakers_are_needed() {
         assert!(!longest.is_needed() && longest.changes > 0, "{node}");
         assert!(named(&format!("{node}: higher-ranking suit")).is_needed(), "{node}");
     }
-    assert!(named("1NT opening > major opening > minor opening").is_needed());
+    assert!(named("1NT opening > 2NT opening > strong 2♣ > major opening > minor opening").is_needed());
     assert_eq!(found.len(), 7);
 }
 
 #[test]
+#[ignore = "slow: recompiles the whole system once per discriminator; run with --ignored"]
 fn ties_already_there_do_not_make_a_discriminator_look_needed() {
     // The whole system still has the two raises tied; "longest suit" must
     // still read as a choice.

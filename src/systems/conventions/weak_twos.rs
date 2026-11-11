@@ -1,0 +1,208 @@
+//! Weak twos, as interchangeable sets of opening bids: a system takes one.
+//!
+//! Each set is a package of nodes and discriminators, consistent on its own,
+//! that a system adds with [`Authored::with`].
+//!
+//! - [`natural`]: 2♦, 2♥ and 2♠ each show 6+ cards in the suit, 6-11.
+//! - [`multi`]: 2♦ is a weak two in either major or 22-23 balanced; 2♥ and 2♠
+//!   are 5-4s, 6-11, with exactly 5 in the major.  2♦ touches more of the rest
+//!   of the system than the natural set, through its strong option.
+//!
+//! The multi's continuations:
+//!
+//! - Responder: 2♥ is pass or correct, and forced: every hand without
+//!   something better bids it.  2NT, with 15+, asks.
+//! - Opener, over 2♥: passes with hearts, bids 2♠ with spades, 2NT with 22-23
+//!   balanced.
+//! - Opener, over 2NT: 3♣ is hearts 6-8, 3♦ spades 6-8, 3♥ hearts 9-11, 3♠
+//!   spades 9-11.
+//!
+//! TODO: 3NT to play, which might unify with other paths' to-play game rules.
+
+use crate::abstractions::private::ShapeClass;
+use crate::abstractions::vocabulary::{at_least, exactly, hcp, shape};
+use crate::constraint::{Pred, all, always, any, named};
+use crate::system::author::{
+    Authored, Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
+    longest_then_higher,
+};
+use crate::system::available::{Available, has_bid, last_bid_was, opening_was, role};
+use crate::system::view::{Role, Who};
+use contract_bridge::{Strain, Suit};
+
+/// Natural weak twos: 2♦, 2♥ and 2♠
+#[must_use]
+pub fn natural() -> Authored {
+    Authored::new(vec![natural_weak_two().into()], Vec::new())
+}
+
+/// The multi 2♦, with 5-4 weak twos in the majors
+#[must_use]
+pub fn multi() -> Authored {
+    let mut nodes: Vec<GenericNode> = vec![multi_opening().into(), weak_five_four().into()];
+    nodes.extend(multi_responses());
+    Authored::new(nodes, multi_discriminators())
+}
+
+/// A natural weak two: 6-11, and 6+ in the suit, in any suit but clubs
+#[must_use]
+pub fn natural_weak_two() -> SuitedNode {
+    GenericNode::new("weak opening")
+        .notes("6-11 HCP and 6+ cards in the suit.")
+        .available(role(Role::Unopened))
+        .for_each_suit(SuitRole::Except(Suit::Clubs))
+        .bid(2, SUIT)
+        .when(weak_in)
+        .discriminate_suits(longest_then_higher())
+}
+
+/// A weak two in a major: 6-11, exactly 5 in the major, and a 4+ card side suit
+///
+/// Weak hands with 6+ in a major open the multi 2♦ instead.
+#[must_use]
+pub fn weak_five_four() -> SuitedNode {
+    GenericNode::new("weak five-four")
+        .notes("6-11 HCP, exactly 5 cards in the major, and 4+ cards in another suit.")
+        .available(role(Role::Unopened))
+        .for_each_suit(SuitRole::Major)
+        .bid(2, SUIT)
+        .when(|suit| {
+            let side = Suit::ASC.into_iter().filter(|other| *other != suit).map(|other| at_least(other, 4)).collect();
+            all(vec![hcp(6..=11), exactly(suit, 5), any(side)])
+        })
+        // 5-5 in the majors: hearts.  TODO: perhaps upgrade this hand; to discuss.
+        .discriminate_suits(vec![SuitDiscriminator::lower_ranking()])
+}
+
+fn strong_balanced() -> Pred {
+    named("22-23 balanced", all(vec![hcp(22..=23), shape(ShapeClass::Balanced)]))
+}
+
+fn weak_in(suit: Suit) -> Pred {
+    all(vec![hcp(6..=11), at_least(suit, 6)])
+}
+
+/// 2♦: 6-11 with 6+ hearts, or 6-11 with 6+ spades, or 22-23 balanced
+#[must_use]
+pub fn multi_opening() -> FixedNode {
+    let weak_major = named("a weak two in a major", any(vec![weak_in(Suit::Hearts), weak_in(Suit::Spades)]));
+
+    GenericNode::new("multi 2♦")
+        .notes("6-11 HCP with 6+ hearts, or 6-11 HCP with 6+ spades, or 22-23 HCP balanced.")
+        .available(role(Role::Unopened))
+        .bid(2, Strain::Diamonds)
+        .when(any(vec![weak_major, strong_balanced()]))
+        .artificial()
+}
+
+fn first_response() -> Available {
+    role(Role::Responder).and(opening_was("multi 2♦")).and(!has_bid(Who::Me))
+}
+
+/// 2♥ over the multi: pass or correct, and forced
+#[must_use]
+pub fn pass_or_correct() -> FixedNode {
+    GenericNode::new("multi pass or correct")
+        .notes("Any hand without a better response: opener passes with hearts, and otherwise corrects.")
+        .available(first_response())
+        .bid(2, Strain::Hearts)
+        .when(always())
+        .pass_or_correct()
+        .artificial()
+}
+
+/// 2NT over the multi: 15+, asking
+#[must_use]
+pub fn ask() -> FixedNode {
+    GenericNode::new("multi ask")
+        .notes("15+ HCP: asks opener which major, and how strong.")
+        .available(first_response())
+        .bid(2, Strain::Notrump)
+        .when(hcp(15..))
+        .forcing(Forcing::OneRound)
+        .artificial()
+}
+
+fn opener_after(node: &str) -> Available {
+    role(Role::Opener).and(last_bid_was(Who::Partner, node))
+}
+
+/// Over 2♥, 2♠: the weak two is in spades
+///
+/// Opener passes 2♥ with hearts: that's the default, so it needs no node.
+#[must_use]
+pub fn correct_to_spades() -> FixedNode {
+    GenericNode::new("multi correction")
+        .notes("Spades: corrects pass or correct.")
+        .available(opener_after("multi pass or correct"))
+        .bid(2, Strain::Spades)
+        .when(at_least(Suit::Spades, 6))
+}
+
+/// Over 2♥, 2NT: the strong balanced hand
+#[must_use]
+pub fn strong_rebid() -> FixedNode {
+    GenericNode::new("multi strong rebid")
+        .notes("22-23 HCP balanced.")
+        .available(opener_after("multi pass or correct"))
+        .bid(2, Strain::Notrump)
+        .when(strong_balanced())
+}
+
+/// One answer to the 2NT ask: this suit, in this range
+fn answer(name: &str, strain: Strain, suit: Suit, range: core::ops::RangeInclusive<u8>) -> FixedNode {
+    GenericNode::new(name)
+        .notes(format!("6+ {suit}, {}-{} HCP.", range.start(), range.end()))
+        .available(opener_after("multi ask"))
+        .bid(3, strain)
+        .when(all(vec![hcp(range), at_least(suit, 6)]))
+}
+
+/// Opener's answers to the 2NT ask
+#[must_use]
+pub fn answers() -> Vec<FixedNode> {
+    vec![
+        answer("multi ask: minimum hearts", Strain::Clubs, Suit::Hearts, 6..=8).artificial(),
+        answer("multi ask: minimum spades", Strain::Diamonds, Suit::Spades, 6..=8).artificial(),
+        answer("multi ask: maximum hearts", Strain::Hearts, Suit::Hearts, 9..=11),
+        answer("multi ask: maximum spades", Strain::Spades, Suit::Spades, 9..=11),
+    ]
+}
+
+/// Over the 2NT ask, 7NT: the strong balanced hand
+///
+/// 22-23 opposite 15+ is 37+ combined: the grand slam, whatever the shape.
+#[must_use]
+pub fn strong_answer() -> FixedNode {
+    GenericNode::new("multi ask: strong balanced")
+        .notes("22-23 HCP balanced: 37+ combined, so 7NT.")
+        .available(opener_after("multi ask"))
+        .bid(7, Strain::Notrump)
+        .when(strong_balanced())
+}
+
+/// Every multi node after the opening
+fn multi_responses() -> Vec<GenericNode> {
+    let mut nodes: Vec<GenericNode> = vec![
+        pass_or_correct().into(),
+        ask().into(),
+        correct_to_spades().into(),
+        strong_rebid().into(),
+        strong_answer().into(),
+    ];
+    nodes.extend(answers().into_iter().map(GenericNode::from));
+    nodes
+}
+
+/// The choices between multi nodes, and against the one-level openings
+///
+/// 2♥ is forced, so every other response beats it.  22-23 balanced opens the
+/// multi rather than one of a suit (it names the one-level openings, so a
+/// system using it has nodes by those names).
+fn multi_discriminators() -> Vec<Discriminator> {
+    vec![
+        Discriminator::prefer("22-23 balanced opens the multi", &["multi 2♦"], &["major opening", "minor opening"]),
+        Discriminator::prefer("6+ in a major opens the multi", &["multi 2♦"], &["weak five-four"]),
+        Discriminator::prefer("pass or correct is forced", &["multi ask"], &["multi pass or correct"]),
+    ]
+}

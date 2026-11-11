@@ -27,6 +27,8 @@ pub enum Available {
     OpeningBid(Bid),
     /// A seat has made a bid
     HasBid(Who),
+    /// A seat's latest bid came from this generic node
+    LastBidWas(Who, String),
     /// A seat's calls give this status to a fact about its hand
     Shows {
         /// The seat
@@ -78,6 +80,13 @@ pub const fn has_bid(who: Who) -> Available {
     Available::HasBid(who)
 }
 
+/// A seat's latest bid came from this generic node, such as
+/// `last_bid_was(Who::Partner, "multi 2♦")`
+#[must_use]
+pub fn last_bid_was(who: Who, node: &str) -> Available {
+    Available::LastBidWas(who, node.to_owned())
+}
+
 /// A seat's calls have proved this fact about its hand
 #[must_use]
 pub const fn shows(who: Who, fact: Pred) -> Available {
@@ -105,6 +114,7 @@ impl Available {
             Self::OpeningWas(node) => view.opening_node() == Some(node.as_str()),
             Self::OpeningBid(bid) => view.opening == Some(*bid),
             Self::HasBid(who) => view.bids_by(*who) > 0,
+            Self::LastBidWas(who, node) => view.last_bid_node(*who) == Some(node.as_str()),
             Self::Shows { who, fact, status } => view.status(*who, fact) == *status,
             Self::All(parts) => parts.iter().all(|part| part.holds(view)),
             Self::Any(parts) => parts.iter().any(|part| part.holds(view)),
@@ -190,6 +200,8 @@ impl fmt::Display for Available {
             Self::OpeningBid(bid) => write!(f, "the opening was {bid}"),
             Self::HasBid(Who::Me) => f.write_str("I have bid"),
             Self::HasBid(who) => write!(f, "{who} has bid"),
+            Self::LastBidWas(Who::Me, node) => write!(f, "my last bid was a {node}"),
+            Self::LastBidWas(who, node) => write!(f, "{who}'s last bid was a {node}"),
             Self::Shows { who, fact, status: Status::Proven } => write!(f, "{who} showed {fact}"),
             Self::Shows { who, fact, status } => write!(f, "{who}'s {fact} is {status}"),
             Self::All(parts) => join(f, parts, " and "),

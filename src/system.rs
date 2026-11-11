@@ -11,6 +11,7 @@ pub mod author;
 pub mod available;
 pub mod compile;
 pub mod flatten;
+pub mod goal;
 pub mod view;
 
 use crate::abstractions::state::HandState;

@@ -60,10 +60,16 @@ pub fn is_fit(me: u8, partner: u8) -> bool {
     SIDED_FITS.iter().any(|kind| kind.holds(me, partner))
 }
 
+/// Cards a partnership needs in a suit for a fit
+pub const FIT_LENGTH: u8 = 8;
+
 /// The lengths at which a hand changes which fits it can join, ascending
+///
+/// A sided fit needs one of its own lengths, and a combined fit needs whatever
+/// partner's minimum leaves short of [`FIT_LENGTH`]: so every length from 1.
 #[must_use]
 pub fn length_thresholds() -> Vec<u8> {
-    let mut thresholds: Vec<u8> = SIDED_FITS.iter().map(|kind| kind.me).collect();
+    let mut thresholds: Vec<u8> = SIDED_FITS.iter().map(|kind| kind.me).chain(1..=FIT_LENGTH).collect();
     thresholds.sort_unstable();
     thresholds.dedup();
     thresholds
@@ -121,6 +127,6 @@ mod tests {
 
     #[test]
     fn thresholds_follow_the_fit_kinds() {
-        assert_eq!(length_thresholds(), [2, 3, 4, 5, 6]);
+        assert_eq!(length_thresholds(), [1, 2, 3, 4, 5, 6, 7, 8]);
     }
 }

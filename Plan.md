@@ -135,6 +135,7 @@ src/
 - Every bid's meaning feeds three consumers: choosing (private), reading (public envelope update), and explaining (rendered notes). One source.
 - Deterministic: same hand + board → same call, always.
 - Keep the system file human-readable enough to replace the Google Doc; generate a readable "system notes" rendering from it.
+- **Fork on shown hand facts, not on the path** (agreed 2026-11-11). Wherever possible, a node's availability and conditions, and the discriminators between acceptable bids, read what the auction has shown: partner's proven HCP range, lengths, fits, stoppers, and partnership facts derived from them (`fit(suit)`, combined HCP). Avoid "partner's last bid came from node X". For example, opener corrects 1NT-2♣-2♥-3NT to 4♠ because responder has shown four spades, not because 3NT came from the "no hearts" node. Facts survive restructuring and are shared by every auction that shows them: different paths that show the same thing then reach the same nodes, so a few generic nodes (major game, 3NT, …) can serve many auctions, with thresholds derived from the goal instead of written per line. Keying on the node (`last_bid_was`) is a fallback for what facts can't express yet, such as an artificial bid's meaning before its continuations are written.
 
 ### Proof model (agreed; supersedes the envelope and sampling ideas above where they differ)
 
@@ -148,7 +149,7 @@ Bidding is a tree that works in two directions: a hand's abstract state chooses 
 
 Suits are interchangeable except through named distinguishers (for example, which of two suits is longer).
 
-**The hidden base.** Underneath, every hand reduces to HCP plus exact suit lengths: 15,152 reachable states. Rules can't read it. The checker enumerates it, which makes every check exact, proves new abstractions disjoint, and derives exact counts (5+ hearts and balanced gives exactly 5 hearts). An abstraction can't see anything the base doesn't record, so adding controls or stoppers means widening `HandState`.
+**The hidden base.** Underneath, every hand reduces to HCP, exact suit lengths, and whether each short major (1-3 cards) holds an honour stopper (A, Kx, Qxx): 26,630 reachable states (15,152 without the stopper bits; adding the minors to `STOPPER_SUITS` would make it 44,668). 4+ cards count as covering a suit without a bit. Rules can't read it. The checker enumerates it, which makes every check exact, proves new abstractions disjoint, and derives exact counts (5+ hearts and balanced gives exactly 5 hearts). An abstraction can't see anything the base doesn't record, so adding controls or stoppers means widening `HandState`.
 
 **Adding states.** Don't assume the current states are the only ones. A new abstraction is a named partition of the base; nothing in `check.rs` knows which exist. Prefer scoping a new one inside an existing class, so that its boundaries cleave to existing ones, it only matters in a narrow part of the tree, and the search stays small. The checker enforces the scope.
 
@@ -184,6 +185,51 @@ Ordered if/else per position        src/system/flatten.rs  (core abstractions)
 
 The framework lives in `src/system/`; bidding systems live in `src/systems/`, each a list of generic nodes and a list of discriminators. Nodes and discriminators are plain functions, so a new system mixes and matches them, and the checker proves whatever results. `leo_standard` is the agreements so far; `alex_experimental` starts as a copy, ready for alternatives. Every command takes `--system NAME`, defaulting to `leo_standard`.
 
+**Binding several suits.** A generic node binds one suit per role, as a binding: `for_each_suit(SuitRole::Unbid).with_suit(SuitRole::OpeningSuit)` makes the splinter one node, with `when(|[short, major]| ...)`. Suits come from public auction state through roles, never from another node's internals; every binding has distinct suits, and `within` narrows the suit bound last. The bid's `SUIT` target is the first suit. Suit discriminators compare whole bindings: `SuitDiscriminator::new` by first suit, `of_bids` by the bids (`cheapest()`). Next: a call target for doubles (a negative double binds the opponents' suit and partner's), which needs competitive auctions.
+
+**Packages.** Conventions live in `src/systems/conventions/`, each offering packages: an `Authored` (nodes plus discriminators) consistent on its own, added with `Authored::with`. Alternatives swap: `weak_twos::natural()` (2♦/2♥/2♠, 6+) or `weak_twos::multi()` (multi 2♦, 5-4 2♥/2♠); Leo plays the multi. `notrump::after(&[nodes])` adds Stayman and transfers after whichever notrump bids are named. TODO: Leo's own modules as packages too, and finer (the raises from `major_responses` without the splinters).
+
+### Weak twos (`conventions/weak_twos.rs`): Leo plays the multi
+
+| Seat | Call | Meaning |
+|---|---|---|
+| Opener | 2♦ | 6-11 with 6+♥, or 6-11 with 6+♠, or 22-23 balanced (beats a 1-level opening, and a 5-4 with 6+ in a major) |
+| Opener | 2♥ / 2♠ | 6-11, exactly 5 in the major, 4+ in another suit; 5-5 majors: 2♥ (perhaps upgrade later) |
+| Responder | 2♥ | Pass or correct, and forced: any hand without a better response |
+| Responder | 2NT | 15+, asks; forcing one round |
+| Opener, over 2♥ | P / 2♠ / 2NT | Hearts / spades / 22-23 balanced |
+| Opener, over 2NT | 3♣ / 3♦ / 3♥ / 3♠ | ♥ 6-8 / ♠ 6-8 / ♥ 9-11 / ♠ 9-11 (6-6 majors: open) |
+
+TODO: 3NT to play (perhaps unified with other paths' to-play game rules), and opener's answer to 2NT with 22-23 balanced.
+
+### Notrump (`conventions/notrump.rs`), after 1NT and 2NT openings
+
+Everything is bid at the cheapest level, so one node serves every notrump level.
+
+- **Stayman**: clubs; forcing. Each notrump brings its own Stayman node and condition (`notrump::after(&[(opening, stayman name, when)])`); opener's replies follow any of them: diamonds with no major, hearts with hearts, spades with spades but not hearts.
+- **Transfers**: the suit below a 5+ major (`SUIT_BELOW`), spades with 5-5; forcing. Opener completes in the suit above (`SuitRole::PartnerLast`, `SUIT_ABOVE`).
+
+Leo's ranges and continuations (`leo_standard/notrump_responses.rs`), over 1NT 15-17: invitations are 8-9 and always go through Stayman (with or without a major); 10+ with a 4-card major uses Stayman, without one bids 3NT; 5+ in a major transfers. Opener declines with 15, accepts with 16-17.
+
+- 1NT-2♣-2♥: 3♥ invites with hearts; 2NT invites with spades (opener: 4♠/3NT accept, 3♠/pass decline); 2♠ invites with neither (3NT/2NT); 10+: 4♥, else 3NT, which opener with spades corrects to 4♠.
+- 1NT-2♣-2♠: 3♠ invites, 2NT without spades; 10+: 4♠ or 3NT. 1NT-2♣-2♦: 2♥ invites with spades, 2♠ with hearts, 2NT with neither; 10+: 3NT.
+- After a transfer: 2NT = 8-9 with five, 3M = 8-9 with six, 3NT = 10+ with five, 4M = 10+ with six; opener picks the fit with three. Super accept: 17 with four trumps jumps to 3M; responder with 8+ bids game.
+- Over 2NT, Stayman (4+ with a major) and transfers lead to game: 4M with a fit, else 3NT; 4+ without a major bids 3NT.
+
+### Properties of bids
+
+Declared on a node, and proved by the checker (`check` prints each). Toward a goal, a node `invites`, `accepts`, `declines`, or bids it `to_play`. What a bid does about a major fit is derived, not declared (`prove::goals::fit_move`): it **confirms** a fit (8 cards proven after it, not before), **rules it out**, or **explores** it (still open, but the bidder's possible major lengths, taken jointly, narrowed).
+
+- **Forcing** (one round, game): by points and by outcome.
+- **Pass or correct**: at partner's next turn, partner passes only with the bid's suit as one of their longest.
+- **Artificial**: a suit bid that doesn't promise 3+ cards (`NATURAL_LENGTH`), or notrump that doesn't promise balanced. A declared bid that turns out natural fails; bids artificial without declaring it are listed: transfer completions (opener may hold 2), 1♣ (2+), 1♦-2♣, 1NT forcing, 1♦-1NT.
+
+Bound bids carry their node's properties, so discriminators can read them: `forcing(Forcing::OneRound)` is a `BidProperty` (game forcing counts too).
+
+**Never the default pass.** `prove::falls_back_to_pass(authored, universe, nodes)` returns, wherever the named nodes are available, the hands left to the compiler's default pass. Tests hold Stayman's replies and transfer completions to empty; the multi's ask answers aren't yet (22-23 balanced). The default pass itself is to be replaced by working backwards from to-play states.
+
+Availability can ask which node made a seat's latest bid (`last_bid_was`), which is how answers find Stayman, transfers and the multi's 2♥ and 2NT.
+
 ### Openings as authored
 
 `src/systems/leo_standard/opening.rs` holds the first real rules: the opening nodes, their discriminators and assertions. Every node is available only while nobody has bid. The opener makes the first bid, and opening bids prove that.
@@ -191,11 +237,11 @@ The framework lives in `src/system/`; bidding systems live in `src/systems/`, ea
 | Node | Proves | Calls |
 |---|---|---|
 | 1NT opening | balanced, 15-17 | 1NT |
+| 2NT opening | balanced, 20-21 | 2NT |
 | Major opening | 12+, opening length: 5+ | 1♠, 1♥ |
 | Minor opening | 12+, opening length: 4+ diamonds or 2+ clubs | 1♦, 1♣ |
-| Weak opening | 6-11, 6+ in the suit | 2♠, 2♥, 2♦, 2♣ (placeholder level) |
 
-Discriminators: within each suited node, the longest suit, then the higher-ranking; between nodes, 1NT, then major, then minor. Weak openings need no discriminator against the others, because no hand is eligible for both.
+Discriminators: within each suited node, the longest suit, then the higher-ranking; between nodes, 1NT, then 2NT, then major, then minor. Weak twos are a package (above).
 
 `cargo run -- ambiguity` shows what's needed before discriminating. With 1♣ needing only 2 clubs, every 12+ hand opens, so Pass proves 11 or fewer.
 
@@ -213,7 +259,7 @@ Discriminators: within each suited node, the longest suit, then the higher-ranki
 | Jump raise | 6-10, 4+ support | 3 of the major |
 | 1NT forcing | 11-12 with 3+ support, or 6-12 with fewer than 3 | 1NT |
 | Jacoby 2NT | 13+, 4+ support, game forcing | 2NT |
-| Splinter over 1♥ / 1♠ | 10-12, 4+ support, singleton or void | double jump in the short suit; with two, the cheapest |
+| Splinter | 10-12, 4+ support, singleton or void | double jump in the short suit; with two, the cheapest bid (one node binding the short suit and opener's major) |
 
 The nodes never overlap, so no discriminator is needed: four-card support always jump raises. 13+ has no response yet, so it passes. A single raise proves a 5-3 fit (`tests/major_responses.rs`). `src/systems/leo_standard.rs` combines every node and discriminator into the whole system.
 
@@ -228,7 +274,7 @@ The nodes never overlap, so no discriminator is needed: four-card support always
 | 2-over-1 | 13+, opening length | 2 of a suit ranking below the opening; longest, then higher-ranking | game |
 | 2♦ over 1♣ | 13+, opening length in ♦ | 2♦, only over 1♣ | game |
 | Pre-emptive major | 5-7, 6+ cards | jump to 2 of a major ranking above the opening; longest, then higher | |
-| Invitational jump | 11-12, 6+ minor | 3 of a minor over a major; with 6-6, the lower (1♠-3♥ and 1♦-3♣ to check with Leo) | |
+| Invitational jump | 11-12, 6+ in a suit below the opening suit | A jump to 3: 1♥-3♦/3♣, 1♠-3♥/3♦/3♣, 1♦-3♣; with 6-6, the lower (2NT is an alternative) | |
 | Inverted minor | 11+, 4+ support | 2 of opener's minor | one round |
 | Minor jump raise | 6-10, 5+ support | 3 of opener's minor | |
 | 1NT / 2NT / 3NT over a minor | balanced, 6-10 / 11-12 / 13+ | 1NT / 2NT / 3NT | 3NT: game |
@@ -237,7 +283,7 @@ TODO: 1m-4m (game forcing) and 1m-3M (game forcing, semi-solid major).
 
 **Forcing** is a property of a generic node, checked two ways at every position it's bid (`prove::check_forcing`, shown by `check`), with silent opponents:
 
-- By points: game forcing needs combined 25+ proven from what the bids have shown; one-round forcing needs combined 25+ not denied.
+- By points: game forcing needs combined 25+ proven from what the bids have shown, less the system's margin (so 24 with Leo's); one-round forcing needs combined 25+ not denied.
 - By outcome: game forcing means every continuation ends in game; one-round forcing means partner never passes next turn.
 
 All points checks pass. Outcome checks fail everywhere except 3NT, which is already game, because nothing is authored after these bids yet.
@@ -251,13 +297,76 @@ All points checks pass. Outcome checks fail everywhere except 3NT, which is alre
 
 Tests prove what this should mean: over a minor, every response but a major bid denies the 4-4 major fits; over 1♥ a 2-over-1 denies both the spade fit and heart support. 2♣ proves 4+ clubs over 1♥ and 3+ over 1♠.
 
-Responder always responds with 6+ over 1♣, 1♥ and 1♠ (proved in every seat). Over 1♦ it doesn't: 11-12 with 6+ clubs, at most 3 diamonds and no 4-card major has no response (1♦-3♣ covered it before it was removed), and `responder_always_responds_with_six_or_more_over_one_diamond` is marked `should_panic` until it does.
+Responder always responds with 6+ over every one-level suit opening (proved in every seat).
 
-With the notrump lines at the bottom of Leo's order, 3NT over a minor can never be bid (every balanced 13+ hand has a 4-card suit), and 2NT over a minor is nearly unreachable. 1NT over a minor is Leo's catch-all: 6-10, any shape, taking whatever has no other response (6-10 with long clubs over 1♦, say). It might be refined later. Every response is now decided.
+With the notrump lines at the bottom of Leo's order, 3NT over a minor can never be bid (every balanced 13+ hand has a 4-card suit), and 2NT over a minor is nearly unreachable. 1NT over a minor is Leo's catch-all: 6-10, any shape, taking whatever has no other response (6-10 with long clubs over 1♦, say). It might be refined later. Every response is decided but one: 1♦-3♣ against an inverted 2♦ (11-12, 4+♦, 6+♣) needs a discriminator.
 
-`cargo run --release -- check` is much faster than a debug build.
+### Goals: working backwards from where the auction stops
+
+`src/system/goal.rs`, checked by `prove::goals::check_goal` and shown by `cargo run --release -- games`.
+
+**The partnership state is a rectangle.** Each partner's calls depend only on their own hand and the public auction, so the pairs of hands reaching any point are every hand one partner can hold against every hand the other can. Combined HCP and combined suit lengths are read straight off the two sets: no paired state is stored. Card sharing (13 in a suit, 40 HCP) is ignored.
+
+**A fit is a partnership predicate.** `knowledge::fit(suit)` is "8+ cards between us, proven", resolved against what partner has shown: three cards opposite a five-card suit, four opposite a one-over-one, two opposite a six-card rebid. Length bands now run 1-8 so any such length is expressible.
+
+**A goal** is a threshold on the pair (`Goal::ALL`, all 25 combined HCP):
+
+- **Major game**: an 8-card major fit, in 4M.
+- **Notrump game**: both hands balanced, and each major covered: 5+ cards between the hands, or a stopper (A, Kx, Qxx, or 4+ cards) in either. Opponents' suits will need covering too.
+- **Game values**: points alone. A hand certain of 25 must bid a game or force (a 1-over-1 or inverted minor counts), and a game-forcing auction mustn't stop below 3NT (4♣/4♦ escapes allowed until minor games). A hand with game values must have a line into a game-forcing state: fourth suit forcing, new minor forcing, 1m-1M-1NT-3NT.
+
+One threshold, two obligations (agreed 2026-11-11):
+
+- 25 proven (opposite every hand partner holds), with a fit: **must** bid game or force. Inside a game-forcing auction every bid counts as forcing.
+- 25 ruled out: **must** stop below game (part-score logic; for now, pass).
+- Otherwise game is open: bidding it is allowed (so 8 may accept 15-17: shape will justify it later), and passing below game misses it.
+- Passing may use a wider margin where the system says so (`Margin::wider_for_passing`): Leo's 1M-P passes need 27 ruled out.
+- Game-forcing bids are checked by points against 24 (`Margin::hcp`, default 1).
+
+**What's reported** (indicative, not obligations: HCP and fit alone don't settle game), with silent opponents, including passes where nothing is authored. Pairs where either hand is a wow hand are left out until wow hands get their own treatment:
+
+| Verdict | Means |
+|---|---|
+| reaches game | the auction stops in 4M and no hand has game ruled out |
+| missed game | it stops below game and some pair holds 25 with a fit (27 at 1M-P) |
+| proves game but doesn't bid it | a hand proving 25 with a fit makes a call that's neither 4M nor forcing |
+| bids or invites game where it's ruled out | a 4M bid, or a bid declared `.invites(goal)`, by hands with no pair reaching 25 with a fit |
+| bad game | it stops in 4M (3NT) and some hands rule it out; for 3NT, unbalanced hands or majors no partner can cover |
+| stops below game in a game-forcing auction | the game-values goal: a force passed below 3NT |
+| leaves an open major fit unexplored | game is live, a major fit is open, and the bid (below game) neither explores, confirms nor rules it out |
+
+Notrump game is ruled out for bidding or inviting on points alone, since game-forcing auctions fall back to 3NT whatever the shape. `cargo run --release -- findings` is the fast consistency part of `check`.
+
+Hands that can't sit opposite partner's at all (over 40 HCP, or over 13 cards in a suit, judged from minimums) are skipped.
+
+**Second suits** (`SuitRole::SecondSuit`, from `author::six_plus_five_four_separable`): a 5-4 shows its second suit only where partner can return to the first suit no higher than it could have been rebid, and the bid isn't used for something else; otherwise it folds into rebidding the first suit. So 1♥-1NT-2♦, 1♠-1NT-2♦/2♥, 1♦-1M-2♣, 1m-1♥-1♠ (and 2♠ jump with 15-17), anything over 1♣-1♦; 2♣ after 1M-1NT is the balanced minimum, and new-suit 3-level jumps are 5-5 game forces.
+
+**Leo's ranges** (`leo_standard/strength.rs`): opener min 12, low 13-14 (accepts), invite 15-17, game force 18-19, strong 20-21; responder low 6-8, accept 9-10, invite 11-12, game force 13+.
+
+**Lines** (`leo_standard/major_games.rs`):
+
+- Raise in a fit to 2/3/4 by opener's band (after a raise or a major 1-over-1, so 1H-1S too); responder invites (11-12) or bids game (13+) after opener limits; acceptances.
+- After 1M-1NT (forcing): 2♣ = 12-14 balanced; 2 of a second suit = 12-14, 5-4 (6-4 only with the other major); 2M = 12-14 unbalanced otherwise (6+, or a 5-4 that can't be shown); 3M = 15-17 (5-4 or 6+); a jump in a new suit = 18-21, 5-5, game forcing (responder: game in a major fit, else 3NT); 2NT = 18-21 otherwise, game forcing, then 3♣ relay or 3M with 11-12 and support. Over the 2-level rebids responder confirms a fit at 3 (11-12) or bids 2NT (11-12, no major fit); opener passes 2NT with 12 and bids 3NT with 13+.
+- After 1m-1y (a one-over-one over a minor): a fit raise first, then 1NT = 12-14 balanced (even with four spades), 2NT = 18-21 game forcing (responder: 4M with a fit, else 3NT), a second suit cheaply (12-14) or a major jump (15-17), else the minor at 2 (12-14) or 3 (15-17).
+- After 1m-1M-1NT (`notrump_games.rs`): 2M = five cards, 11-12, inviting (opener: 4M with three, 3NT without, 13-14); 2♠ after 1m-1♥ = 4-4 majors, 11-12 (4♠, 3NT, 2NT with 12); 3m = 5+ in opener's minor, 11-12 (opener: 3NT with the missing major stopped, 3 of that major without, then responder 3NT or 4m); 2NT = 11-12 balanced (3NT with 13-14); 3NT = 13+ when new minor forcing has nothing to find; six cards raise (3M 11-12, 4M 13+). The 6-10 six-card 2M rebid is gone: 2M is the five-card invite. Or responder uses new minor forcing: 13+, game forcing, with 4 of the other major or 5 of mine. Opener shows the lower major that works at the 2 level (3 of responder's, 4 of the other) or 2NT; responder bids 4M with a fit, found by `fit` from what opener showed (even 2NT can prove three hearts), else 3NT; opener corrects 3NT to 4♠ holding both majors.
+
+Known findings (tests in `tests/major_games.rs`): 3M after 1M-1NT hides the sixth card, so a responder with a doubleton passes and misses 6-2 games; after 2M a responder with a doubleton can't tell 6-2 from 5-2 and may land in 3NT; 1m-1M-1NT with 10-12 and five in the major passes 1NT (NMF needs 13); after 1m-1y-1NT a 4-4 spade fit can hide; responder's continuations after the new minor rebids aren't written yet; 1M-3M has no rebids; the splinter isn't forcing.
+
+**Stoppers over a minor raise** (`notrump_games.rs`): after 1m-2m, opener bids 2NT (12-13 balanced), 3NT (14+ balanced), a major at the 2 level (12-13, a stopper in it; hearts first), at the 3 level (14+, game forcing), 3m (12-13, no stopper) or 4m (14+, no major stopper). Responder: 3NT with the other major stopped (13+ over the 2 level), 3m with 11-12, else 4m. After 1m-2NT: 3NT with 13+ balanced, 3M with 14+ and a stopper, 3m with 12-13 unbalanced.
+
+**Fourth suit forcing**: after 1m-1M and opener's second suit, the fourth suit is 13+, game forcing, artificial; opener shows three of responder's major, notrump with a stopper in the fourth suit, or rebids the minor; responder bids 4M with a fit, else 3NT. Over opener's minimum rebids, responder otherwise invites with 2NT (11-12) or bids 3NT (13+).
+
+**After 2-over-1** (`two_over_one.rs`), opener: raise partner's major with a fit; rebid six; jump in a new suit with 5-5 (where the cheapest bid is at the 2 level); a new four-card suit at the cheapest level (every 5-4, and 6-4 in the majors, which shows the sixth card next); 2NT balanced; raise a minor with four. Responder: 4M with a fit, else 2NT waiting after a 2-level new suit (so opener can show the sixth card or support), else 3NT. Jacoby 2NT: 4M minimum, 3M with 15+ (then 4M). After 1M-1NT-2NT-3♣ and the answer: 4M with a fit, else 3NT.
+
+**Weak twos' 2NT ask** (`weak_two_responses.rs`, 15+): over the multi, 3♣/3♦ are minimums in hearts/spades and 3♥/3♠ maximums; over the five-four 2♥/2♠, a minimum bids its side suit at the 3 level and a maximum 3M. Responder bids 4M with a fit or 3NT with game values (always opposite a maximum, 17+ opposite a minimum), else signs off in 3M.
+
+**Refining the bar (open).** One threshold minus a margin can't tell "12 opposite 12, game" from "11 opposite 13, invite": both are what partner's range allows. Candidates: a separate must-bid bar (25) from the may-bid bar (24); a bar that depends on the auction (a wider margin where precision is spent, like the 1M-P exception); or the probability of 25+ over the rectangle, weighted by how many real hands each state stands for.
+
+`cargo run --release -- check` is much faster than a debug build. The two tests that recompile the whole system once per discriminator are `#[ignore]`d: run them at the end with `cargo test --release -- --ignored`.
 
 `cargo run -- deals 10 [SEED]` bids random deals with North dealing, and prints the seed so a run can be replayed.
+
+`cargo run --release -- practice [SEED]`: you bid South (type 1H, 2NT, P; q quits), North bids the system, East-West pass, and the dealer rotates. A miss shows the system's call, its node and notes, why, and what both calls prove; the auction then goes on with the system's call. When it ends: all four hands, the contract, and what each North-South call proved.
 
 **Current limits.** Rules are Rust data; a file format comes later. Opponents are assumed silent. Partnership facts bound partner's hand independently of ours, which can only make them harder to prove. A node bid that can't fire at some positions it's available in (a 12+ bid by a passed hand) isn't reported; only one that can't fire anywhere is.
 
@@ -268,6 +377,12 @@ With the notrump lines at the bottom of Leo's order, 3NT over a minor can never 
 - **V0.5.** System file format + compiler + resolver for a small slice (e.g. 1NT opening and responses: Stayman, transfers). The CLI bids a hand; "explain" prints which rule fired and why.
 - **V0.6.** Coverage checker (holes/overlaps) on that slice.
 - **V1.** Practice loop: random or constrained deal; I bid one seat, bots bid the rest with my system; show the envelope state and where I diverged.
+- **Next steps (agreed 2026-11-09):**
+  - To-play bidding: work backwards from a desired partnership state, starting with "play when fit". Started 2026-11-10 with the major game (see Goals); next: 3NT, minor games, slams.
+  - Competitive bidding: also working backwards from end states ("don't let them play at the 1 level with 22- HCP", "move up a level to improve a 5-2 fit to 5-4").
+  - The rest of the conventions: 2♣ lines, Jacoby 2NT continuations, Blackwood 4NT, cue bids (competitive and at the 4 level).
+  - Generic handling of wow hands.
+  - UI: practice mode against bots that really bid, with the option to expand the bidding tree.
 - **Later:** constrained deal generation from envelopes, Monte Carlo over consistent deals, double-dummy outcomes, information-content measures, web UI, card play.
 
 ## 7. Reference repositories (read-only)

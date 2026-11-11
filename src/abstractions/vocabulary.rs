@@ -3,7 +3,7 @@
 use super::abstraction::Abstraction;
 use super::fit::length_thresholds;
 use super::private::{ShapeClass, is_second_suited, is_wow};
-use super::state::MAX_HCP;
+use super::state::{MAX_HCP, STOPPER_SUITS};
 use crate::constraint::Pred;
 use contract_bridge::Suit;
 use core::ops::{Bound, RangeBounds};
@@ -89,6 +89,13 @@ pub fn length_abstraction(suit: Suit) -> Arc<Abstraction> {
     }))
 }
 
+/// Whether a hand covers a suit for notrump: an A, Kx or Qxx, or 4+ cards
+#[must_use]
+pub fn stopper_abstraction(suit: Suit) -> Arc<Abstraction> {
+    let classes = vec![format!("no {suit} stopper"), format!("{suit} stopper")];
+    Arc::new(Abstraction::new(format!("{suit} stopper"), classes, move |state| usize::from(state.stops(suit))))
+}
+
 /// Which of two suits is longer, with the higher-ranking suit named first
 #[must_use]
 pub fn suit_order_abstraction(a: Suit, b: Suit) -> Arc<Abstraction> {
@@ -115,6 +122,7 @@ pub fn all() -> Vec<Arc<Abstraction>> {
         wow_abstraction(),
     ];
     all.extend(Suit::DESC.map(length_abstraction));
+    all.extend(STOPPER_SUITS.map(stopper_abstraction));
     for (index, &high) in Suit::DESC.iter().enumerate() {
         for &low in &Suit::DESC[index + 1..] {
             all.push(suit_order_abstraction(high, low));
@@ -160,6 +168,19 @@ pub fn second_suited() -> Pred {
 #[must_use]
 pub fn wow() -> Pred {
     Pred::classes(wow_abstraction(), vec![0], "wow shape".to_owned())
+}
+
+/// A stopper in a suit: an A, Kx or Qxx, or 4+ cards
+///
+/// Hands record honour stoppers only in the [`STOPPER_SUITS`]; in the
+/// others, only length counts, as [`HandState::stops`](super::state::HandState::stops) does.
+#[must_use]
+pub fn stopper(suit: Suit) -> Pred {
+    if STOPPER_SUITS.contains(&suit) {
+        Pred::classes(stopper_abstraction(suit), vec![1], format!("{suit} stopper"))
+    } else {
+        crate::constraint::named(format!("{suit} stopper (length)"), at_least(suit, 4))
+    }
 }
 
 /// At least this many cards in a suit
@@ -267,12 +288,12 @@ mod tests {
     #[test]
     #[should_panic(expected = "not a band of its own")]
     fn exactly_rejects_a_length_with_no_band_of_its_own() {
-        let _ = exactly(Suit::Hearts, 6);
+        let _ = exactly(Suit::Hearts, 8);
     }
 
     #[test]
     #[should_panic(expected = "not a length band edge")]
     fn at_least_rejects_a_length_with_no_band() {
-        let _ = at_least(Suit::Hearts, 7);
+        let _ = at_least(Suit::Hearts, 9);
     }
 }

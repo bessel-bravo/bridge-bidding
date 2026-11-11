@@ -1,0 +1,84 @@
+//! The lines toward notrump games, after game forces, and after the weak
+//! twos' 2NT ask: example hands, and the game checks over them.
+
+use bridge_bidding::abstractions::state::{HandState, Universe};
+use bridge_bidding::prove::goals::{GoalCheck, Verdict, check_games};
+use bridge_bidding::system::calls;
+use bridge_bidding::system::compile::{Compiled, compile};
+use bridge_bidding::system::goal::Goal;
+use bridge_bidding::systems::leo_standard as mine;
+use std::sync::LazyLock;
+
+static UNIVERSE: LazyLock<Universe> = LazyLock::new(Universe::new);
+static COMPILED: LazyLock<Compiled> = LazyLock::new(|| compile(&mine::authored(), &UNIVERSE));
+static CHECKS: LazyLock<Vec<GoalCheck>> = LazyLock::new(|| check_games(&mine::authored(), &UNIVERSE));
+
+fn choose(auction: &str, hand: &str) -> String {
+    let state = HandState::of(hand.parse().unwrap()).unwrap();
+    COMPILED.system.choose(&calls(auction), &state).unwrap().call.to_string()
+}
+
+#[test]
+fn over_the_inverted_minor_majors_show_stoppers() {
+    assert_eq!(choose("1C P 2C P", "A2.K32.Q2.KJ5432"), "2♥"); // 13, both: hearts first
+    assert_eq!(choose("1C P 2C P", "A2.432.K2.KQ5432"), "2♠"); // 12, spades only
+    assert_eq!(choose("1C P 2C P", "A2.K32.A2.KQ5432"), "3♥"); // 16: game forcing
+    assert_eq!(choose("1C P 2C P", "432.4.K432.AKQ32"), "3♣"); // 12, no stopper
+    assert_eq!(choose("1C P 2C P 2S P", "32.A32.Q32.AKJ32"), "3NT"); // 14, hearts stopped
+    assert_eq!(choose("1C P 2C P 2S P", "32.432.KQ2.AKJ32"), "4♣"); // 13, no heart stopper
+    assert_eq!(choose("1C P 2C P 2S P", "32.432.K32.AKJ32"), "3♣"); // 11
+}
+
+#[test]
+fn over_two_notrump_a_balanced_thirteen_bids_game() {
+    assert_eq!(choose("1D P 2N P", "A32.K32.QJ32.K32"), "3NT");
+    assert_eq!(choose("1D P 2N P", "A2.A32.KQJ432.32"), "3♥"); // 14, unbalanced
+}
+
+#[test]
+fn after_one_notrump_responder_invites_by_shape() {
+    assert_eq!(choose("1C P 1H P 1N P", "32.KJ432.A32.QJ2"), "2♥"); // 11, five hearts
+    assert_eq!(choose("1C P 1H P 1N P", "KJ32.QJ32.K2.J32"), "2♠"); // 11, 4-4
+    assert_eq!(choose("1C P 1H P 1N P", "K32.QJ32.K32.Q32"), "2NT"); // 11, balanced
+    assert_eq!(choose("1C P 1H P 1N P", "K32.AJ32.K32.Q32"), "3NT"); // 13
+    assert_eq!(choose("1C P 1H P 1N P 2H P", "K32.Q32.AJ32.A32"), "4♥"); // 14, three hearts
+}
+
+#[test]
+fn fourth_suit_forcing_is_game_forcing() {
+    assert_eq!(choose("1D P 1H P 2C P", "K32.AJ32.K2.Q432"), "2♠");
+    assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.K3.KJ432.A432"), "2NT"); // spades stopped, two hearts
+}
+
+/// The 2-over-1 rebids: a major fit, six cards, 5-5, a 5-4, then 2NT
+#[test]
+fn after_two_over_one_opener_shows_shape() {
+    assert_eq!(choose("1H P 2D P", "32.AK5432.K32.32"), "2♥"); // six
+    assert_eq!(choose("1H P 2D P", "AJ32.AK432.32.32"), "2♠"); // 5-4
+    assert_eq!(choose("1H P 2C P", "2.AK432.AJ432.32"), "3♦"); // 5-5
+    assert_eq!(choose("1S P 2H P", "AK432.Q32.K32.32"), "3♥"); // heart fit
+    assert_eq!(choose("1H P 2D P", "AJ32.AK5432.32.2"), "2♠"); // 6-4 majors: the four first
+    assert_eq!(choose("1H P 2D P 2S P 2N P", "AJ32.AK5432.32.2"), "3♥"); // then the sixth
+    assert_eq!(choose("1H P 2D P 2H P", "32.Q2.AKJ32.K432"), "4♥"); // two-card fit with six
+}
+
+#[test]
+fn after_the_weak_two_ask_responder_places_game() {
+    assert_eq!(choose("2D P 2N P 3C P", "AK2.Q2.AK32.5432"), "3♥"); // 16: sign off
+    assert_eq!(choose("2D P 2N P 3C P", "AK2.Q2.AK32.A432"), "4♥"); // 20, fit
+    assert_eq!(choose("2D P 2N P 3H P", "AK32.2.AK32.Q432"), "3NT"); // no fit
+    assert_eq!(choose("2H P", "AK2.Q2.AK32.5432"), "2NT");
+    assert_eq!(choose("2H P 2N P", "2.KJ432.Q432.432"), "3♦"); // 6, diamonds
+    assert_eq!(choose("2H P 2N P", "2.KQ432.Q432.K32"), "3♥"); // 10: maximum
+}
+
+/// Game-forcing auctions stop at 3NT or higher: the force is never dropped
+#[test]
+fn game_forcing_auctions_reach_game() {
+    let dropped: Vec<String> = CHECKS
+        .iter()
+        .filter(|check| check.goal == Goal::AnyGame && check.verdict == Verdict::ForceDropped)
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(dropped, Vec::<String>::new());
+}

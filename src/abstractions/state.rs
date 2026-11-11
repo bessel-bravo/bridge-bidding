@@ -3,23 +3,43 @@
 //! Rules never read this directly.  It's the ground truth the checker
 //! enumerates, which turns "is this consistent?" into exact set arithmetic.
 //! An abstraction can only see what a [`HandState`] records, so one needing
-//! more (controls, say) means widening this type.
+//! more (controls, say) means widening this type, as stoppers did.
 
 use super::private::{ShapeClass, WrongCardCount, sorted_pattern};
 use contract_bridge::eval::{self, HandEvaluator, SimpleEvaluator};
-use contract_bridge::{Hand, Suit};
+use contract_bridge::{Hand, Holding, Rank, Suit};
 use core::fmt;
 
 /// Most honors a hand can hold: AKQ in each suit plus a jack
 pub const MAX_HCP: u8 = 37;
 
-/// A hand reduced to its HCP and exact suit lengths
+/// The suits whose stoppers a state records
+///
+/// Each one roughly doubles the short holdings, so only the majors for now;
+/// minors join when they get stopper bids.
+pub const STOPPER_SUITS: [Suit; 2] = [Suit::Spades, Suit::Hearts];
+
+/// Whether a holding stops the suit on its own: A, Kx or Qxx
+///
+/// Recorded only for 1-3 cards: four or more cover the suit by length (Jxxx
+/// included), which [`HandState::stops`] counts without a bit.
+fn honour_stopper(holding: Holding) -> bool {
+    let length = holding.len();
+    holding.contains(Rank::A)
+        || (holding.contains(Rank::K) && length >= 2)
+        || (holding.contains(Rank::Q) && length >= 3)
+}
+
+/// A hand reduced to its HCP, exact suit lengths, and short-suit stoppers
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HandState {
     /// High card points
     pub hcp: u8,
     /// Suit lengths in [`Suit::ASC`] order
     lengths: [u8; 4],
+    /// Bit per suit ([`Suit::ASC`] order): an honour stopper in a short
+    /// holding of one of the [`STOPPER_SUITS`]
+    stoppers: u8,
 }
 
 impl HandState {
@@ -37,7 +57,19 @@ impl HandState {
         #[allow(clippy::cast_possible_truncation)]
         let lengths = Suit::ASC.map(|suit| hand[suit].len() as u8);
         let hcp = SimpleEvaluator(eval::hcp::<u8>).eval(hand);
-        Ok(Self { hcp, lengths })
+        let stoppers = STOPPER_SUITS
+            .iter()
+            .filter(|&&suit| (1..=3).contains(&hand[suit].len()) && honour_stopper(hand[suit]))
+            .fold(0, |bits, &suit| bits | 1 << suit as u8);
+        Ok(Self { hcp, lengths, stoppers })
+    }
+
+    /// Whether this hand covers the suit: an A, Kx or Qxx, or 4+ cards
+    ///
+    /// Only the [`STOPPER_SUITS`] record honours: in the others, only length counts.
+    #[must_use]
+    pub const fn stops(&self, suit: Suit) -> bool {
+        self.lengths[suit as usize] >= 4 || self.stoppers >> suit as u8 & 1 == 1
     }
 
     /// Length of a suit
@@ -62,33 +94,44 @@ impl HandState {
 impl fmt::Display for HandState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [s, h, d, c] = Suit::DESC.map(|suit| self.len(suit));
-        write!(f, "{} HCP {s}={h}={d}={c}", self.hcp)
+        write!(f, "{} HCP {s}={h}={d}={c}", self.hcp)?;
+        for suit in Suit::DESC {
+            if self.stoppers >> suit as u8 & 1 == 1 {
+                write!(f, " {suit}stop")?;
+            }
+        }
+        Ok(())
     }
 }
 
-/// HCP totals a suit of each length can hold
+/// HCP totals a suit of each length can hold, without and with an honour
+/// stopper (the stopper half is empty unless `stoppers` and 1-3 cards)
 ///
-/// A suit has 4 honors and 9 other cards, which bounds how few honors a long
-/// suit can hold.
-fn suit_hcp_by_length() -> [Vec<u8>; 14] {
+/// A suit has 4 honors (A, K, Q, J as bits 0-3) and 9 other cards, which
+/// bounds how few honors a long suit can hold.
+fn suit_hcp_by_length(stoppers: bool) -> [[Vec<u8>; 2]; 14] {
     core::array::from_fn(|length| {
-        let mut totals: Vec<u8> = (0u8..16)
-            .filter(|honors| {
-                let count = honors.count_ones() as usize;
-                count <= length && length - count <= 9
-            })
-            .map(|honors| {
-                [4, 3, 2, 1]
-                    .iter()
-                    .enumerate()
-                    .filter(|(bit, _)| honors >> bit & 1 == 1)
-                    .map(|(_, points)| points)
-                    .sum()
-            })
-            .collect();
-        totals.sort_unstable();
-        totals.dedup();
-        totals
+        let mut split: [Vec<u8>; 2] = [Vec::new(), Vec::new()];
+        for honors in 0u8..16 {
+            let count = honors.count_ones() as usize;
+            if count > length || length - count > 9 {
+                continue;
+            }
+            let points = [4, 3, 2, 1]
+                .iter()
+                .enumerate()
+                .filter(|(bit, _)| honors >> bit & 1 == 1)
+                .map(|(_, points)| points)
+                .sum();
+            let stopped = honors & 1 == 1 || (honors & 2 == 2 && length >= 2) || (honors & 4 == 4 && length >= 3);
+            let half = usize::from(stoppers && (1..=3).contains(&length) && stopped);
+            split[half].push(points);
+        }
+        for totals in &mut split {
+            totals.sort_unstable();
+            totals.dedup();
+        }
+        split
     })
 }
 
@@ -108,7 +151,8 @@ impl Universe {
     /// Enumerate every reachable state
     #[must_use]
     pub fn new() -> Self {
-        let by_length = suit_hcp_by_length();
+        let plain = suit_hcp_by_length(false);
+        let tracked = suit_hcp_by_length(true);
         let mut states = Vec::new();
 
         for clubs in 0..=13u8 {
@@ -116,17 +160,29 @@ impl Universe {
                 for hearts in 0..=13 - clubs - diamonds {
                     let spades = 13 - clubs - diamonds - hearts;
                     let lengths = [clubs, diamonds, hearts, spades];
-                    let mut totals = vec![0u8];
-
-                    for length in lengths {
+                    // HCP totals so far, for each set of stopper bits
+                    let mut totals: Vec<(u8, Vec<u8>)> = vec![(0, vec![0])];
+                    for suit in Suit::ASC {
+                        let by_length = if STOPPER_SUITS.contains(&suit) { &tracked } else { &plain };
+                        let halves = &by_length[lengths[suit as usize] as usize];
                         totals = totals
                             .iter()
-                            .flat_map(|a| by_length[length as usize].iter().map(move |b| a + b))
+                            .flat_map(|(bits, sums)| {
+                                halves.iter().enumerate().filter(|(_, half)| !half.is_empty()).map(
+                                    move |(stopped, half)| {
+                                        let mut next: Vec<u8> =
+                                            sums.iter().flat_map(|a| half.iter().map(move |b| a + b)).collect();
+                                        next.sort_unstable();
+                                        next.dedup();
+                                        (bits | u8::from(stopped == 1) << suit as u8, next)
+                                    },
+                                )
+                            })
                             .collect();
-                        totals.sort_unstable();
-                        totals.dedup();
                     }
-                    states.extend(totals.into_iter().map(|hcp| HandState { hcp, lengths }));
+                    for (stoppers, sums) in totals {
+                        states.extend(sums.into_iter().map(|hcp| HandState { hcp, lengths, stoppers }));
+                    }
                 }
             }
         }
@@ -308,21 +364,43 @@ mod tests {
     #[test]
     fn universe_has_exactly_the_reachable_states() {
         let universe = Universe::new();
-        assert_eq!(universe.len(), 15_152);
+        // 15,152 by HCP and lengths, split by short major stoppers.
+        assert_eq!(universe.len(), 26_630);
         assert_eq!(universe.summary(&universe.all()).unwrap().hcp, (0, MAX_HCP));
     }
 
     #[test]
     fn impossible_states_are_excluded() {
         let universe = Universe::new();
-        let state = |hcp, lengths| universe.index(&HandState { hcp, lengths });
+        let state = |hcp, lengths| universe.index(&HandState { hcp, lengths, stoppers: 0 });
 
         // 13 spades are all four honors, and 37 HCP needs a 4-3-3-3.
         assert!(state(10, [0, 0, 0, 13]).is_some());
         assert!(state(11, [0, 0, 0, 13]).is_none());
         assert!(state(9, [0, 0, 0, 13]).is_none());
-        assert!(state(37, [3, 3, 3, 4]).is_some());
+        // Three hearts holding AKQ stop them.
+        assert!(state(37, [3, 3, 3, 4]).is_none());
+        assert!(universe.index(&HandState { hcp: 37, lengths: [3, 3, 3, 4], stoppers: 1 << Suit::Hearts as u8 }).is_some());
         assert!(state(37, [2, 3, 4, 4]).is_none());
+
+        // A singleton spade stopper is the ace: 4 HCP at least.
+        let stopped = |hcp, lengths| universe.index(&HandState { hcp, lengths, stoppers: 1 << Suit::Spades as u8 });
+        assert!(stopped(4, [4, 4, 4, 1]).is_some());
+        assert!(stopped(3, [4, 4, 4, 1]).is_none());
+        assert!(state(4, [4, 4, 4, 1]).is_some());
+    }
+
+    #[test]
+    fn stoppers_are_an_ace_a_guarded_king_or_queen_or_length() {
+        let stops = |hand: &str| HandState::of(hand.parse().unwrap()).unwrap().stops(Suit::Spades);
+        assert!(stops("A.KQJ2.5432.5432"));
+        assert!(stops("K2.KQJ.5432.5432"));
+        assert!(stops("Q32.KQJ.5432.543"));
+        assert!(stops("5432.KQJ.5432.54"));
+        assert!(!stops("K.KQJ2.5432.5432"));
+        assert!(!stops("QJ.KQJ.5432.5432"));
+        assert!(!stops("J32.KQJ.5432.543"));
+        assert!(!stops(".KQJ32.5432.5432"));
     }
 
     #[test]

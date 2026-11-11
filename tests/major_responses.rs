@@ -23,10 +23,7 @@ fn majors_only() -> Authored {
         major_responses::notrump_response().into(),
         major_responses::jacoby_two_notrump().into(),
     ]);
-    Authored {
-        nodes,
-        discriminators: opening::discriminators(),
-    }
+    Authored::new(nodes, opening::discriminators())
 }
 
 /// The generic nodes offering bids after an auction, in the whole system

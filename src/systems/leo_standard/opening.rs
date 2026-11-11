@@ -2,21 +2,23 @@
 //!
 //! The opener makes the first bid, and an opening bid proves that.  Every node
 //! here is available only while nobody has bid.  Within a node, the longest
-//! suit wins, then the higher-ranking.  Between nodes, 1NT beats a major, which
-//! beats a minor.  Weak openings need no discriminator against the others,
-//! because no hand is eligible for both.
+//! suit wins, then the higher-ranking.  Between nodes, 1NT and 2NT beat the
+//! strong 2♣, which beats a major, which beats a minor.  Weak twos are a separate package
+//! ([`conventions::weak_twos`](crate::systems::conventions::weak_twos)).
 
 use crate::system::author::{
-    Authored, Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher,
+    Authored, Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher,
 };
 use crate::system::available::{Available, role};
 use crate::system::view::Role;
 use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{at_least, hcp, shape};
-use crate::constraint::{Pred, all, named};
+use crate::constraint::{Pred, all, any, named, not};
 use contract_bridge::{Strain, Suit};
 
-fn nobody_has_bid() -> Available {
+/// Available only while nobody has bid: an opening
+#[must_use]
+pub fn nobody_has_bid() -> Available {
     role(Role::Unopened)
 }
 
@@ -49,6 +51,30 @@ pub fn notrump_opening() -> FixedNode {
         .when(all(vec![hcp(15..=17), shape(ShapeClass::Balanced)]))
 }
 
+/// 2NT: balanced, 20-21
+#[must_use]
+pub fn two_notrump_opening() -> FixedNode {
+    GenericNode::new("2NT opening")
+        .available(nobody_has_bid())
+        .bid(2, Strain::Notrump)
+        .when(all(vec![hcp(20..=21), shape(ShapeClass::Balanced)]))
+}
+
+/// 2♣: 22+ unbalanced, or 24+ balanced; 22-23 balanced opens the multi
+#[must_use]
+pub fn strong_two_clubs() -> FixedNode {
+    GenericNode::new("strong 2♣")
+        .notes("22+ HCP unbalanced, or 24+ HCP balanced. Responses to come.")
+        .available(nobody_has_bid())
+        .bid(2, Strain::Clubs)
+        .when(any(vec![
+            all(vec![hcp(22..), not(shape(ShapeClass::Balanced))]),
+            all(vec![hcp(24..), shape(ShapeClass::Balanced)]),
+        ]))
+        .forcing(Forcing::OneRound)
+        .artificial()
+}
+
 /// 1 of a major: 12+, and opening length (5+)
 #[must_use]
 pub fn major_opening() -> SuitedNode {
@@ -71,39 +97,26 @@ pub fn minor_opening() -> SuitedNode {
         .discriminate_suits(longest_then_higher())
 }
 
-/// A weak two: 6-11, and 6+ in the suit
-#[must_use]
-pub fn weak_opening() -> SuitedNode {
-    GenericNode::new("weak opening")
-        .available(nobody_has_bid())
-        .for_each_suit(SuitRole::Any)
-        .bid(2, SUIT)
-        .when(|suit| all(vec![hcp(6..=11), at_least(suit, 6)]))
-        .discriminate_suits(longest_then_higher())
-}
-
 /// Every opening node
 #[must_use]
 pub fn nodes() -> Vec<GenericNode> {
     vec![
         notrump_opening().into(),
+        two_notrump_opening().into(),
+        strong_two_clubs().into(),
         major_opening().into(),
         minor_opening().into(),
-        weak_opening().into(),
     ]
 }
 
 /// The choices made between opening nodes
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
-    vec![Discriminator::in_order(&["1NT opening", "major opening", "minor opening"])]
+    vec![Discriminator::in_order(&["1NT opening", "2NT opening", "strong 2♣", "major opening", "minor opening"])]
 }
 
 /// The system so far
 #[must_use]
 pub fn authored() -> Authored {
-    Authored {
-        nodes: nodes(),
-        discriminators: discriminators(),
-    }
+    Authored::new(nodes(), discriminators())
 }
