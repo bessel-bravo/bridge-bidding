@@ -19,13 +19,15 @@
 //!
 //! Every other node outranks these ([`discriminators`]): a forcing, exploring,
 //! inviting or signing-off bid comes first, so 3NT is what's left once
-//! nothing explores a major any more.  The splinter and strong 2♣ only lower
+//! nothing explores a major any more.  In competition a proven major game
+//! comes first instead, and is there as soon as I've acted (a double too)
+//! or the opponents have: they take room, so get there.  The splinter and strong 2♣ only lower
 //! the bar ([`margin`]), so they end here too.
 
 use crate::abstractions::knowledge::{fit, game_values};
 use crate::constraint::all;
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
-use crate::system::available::{Available, has_bid, last_bid_was, opening_was, role};
+use crate::system::available::{Available, competitive, has_acted, has_bid, last_bid_was, opening_was, role};
 use crate::system::goal::{Goal, Margin};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
@@ -47,12 +49,14 @@ fn our_auction() -> Available {
 pub fn major_game() -> SuitedNode {
     GenericNode::new("major game")
         .notes("A proven major fit and game values: game in it. With fits in both, the longer, then spades.")
-        .available(our_auction().and(has_bid(Who::Me)))
+        .available(our_auction().and(has_acted(Who::Me).or(competitive())))
         .for_each_suit(SuitRole::Major)
+        .within(SuitRole::NotOpponent)
         .bid(4, SUIT)
         .when(|suit| all(vec![fit(suit), game_values()]))
         .discriminate_suits(longest_then_higher())
         .to_play(Goal::MajorGame)
+        .contested()
 }
 
 /// 3NT: game values, once nothing else explores and no major game applies
@@ -72,10 +76,19 @@ pub fn nodes() -> Vec<GenericNode> {
     vec![major_game().into(), notrump_game().into()]
 }
 
-/// Every other node outranks the generic games
+/// Every other node outranks the generic games, except that in competition
+/// a proven major game comes before every competitive bid: the opponents
+/// take room, so get there (`contested` names the competitive nodes)
 #[must_use]
-pub fn discriminators() -> Vec<Discriminator> {
+pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
+    let contested: Vec<&str> = contested.iter().copied().filter(|node| !GAMES.contains(node)).collect();
     vec![
+        Discriminator::prefer("in competition, a proven major game first", &["major game"], &contested),
+        Discriminator::prefer(
+            "game values: 3NT before the strong double's rebid",
+            &["notrump game"],
+            &["strong double: major", "strong double: minor", "strong double: notrump"],
+        ),
         Discriminator::last("any other bid before a generic game", &GAMES),
         Discriminator::prefer("a major game before 3NT", &["major game"], &["notrump game"]),
     ]

@@ -35,6 +35,9 @@ pub enum Cost {
     /// Each level above two that partner must bid to name the lowest unbid
     /// suit: a takeout double (1♥ and 1♦ cost nothing, 2♠ one level, 3♠ two)
     Advance,
+    /// Each level of the contract so far above this one: a double priced by
+    /// the level of what it doubles (opener's reopening double)
+    Contract(u8),
 }
 
 impl Cost {
@@ -45,6 +48,7 @@ impl Cost {
             (Self::Free, _) => 0,
             (Self::Above(base), Call::Bid(bid)) => bid.level.get().saturating_sub(base),
             (Self::Above(_), _) => 0,
+            (Self::Contract(base), _) => view.contract.map_or(0, |contract| contract.level.get().saturating_sub(base)),
             (Self::Advance, _) => {
                 let lowest = view.unbid_suits().last().copied();
                 match (lowest, view.contract) {
@@ -150,6 +154,7 @@ impl fmt::Display for Strength {
             Cost::Above(1) => f.write_str(", more for each level above one"),
             Cost::Above(base) => write!(f, ", more for each level above {base}"),
             Cost::Advance => f.write_str(", more when partner must answer above two"),
+            Cost::Contract(base) => write!(f, ", more for each level of the contract above {base}"),
         }
     }
 }
@@ -249,6 +254,8 @@ mod tests {
         assert_eq!(levels("1H", Cost::Above(1), "2C"), 1);
         assert_eq!(levels("2S 3H P", Cost::Above(2), "4H"), 2);
         assert_eq!(levels("1H", Cost::Free, "2C"), 0);
+        assert_eq!(levels("1C 1H P P", Cost::Contract(1), "X"), 0);
+        assert_eq!(levels("1S 2H P P", Cost::Contract(1), "X"), 1);
     }
 
     #[test]

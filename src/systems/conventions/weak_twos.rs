@@ -27,7 +27,7 @@ use crate::system::author::{
     longest_then_higher,
 };
 use crate::system::available::{Available, has_bid, last_bid_was, opening_was, role};
-use crate::system::view::{Role, Who};
+use crate::system::view::{MULTI, Role, Who};
 use contract_bridge::{Strain, Suit};
 
 /// Natural weak twos: 2♦, 2♥ and 2♠
@@ -88,7 +88,7 @@ fn weak_in(suit: Suit) -> Pred {
 pub fn multi_opening() -> FixedNode {
     let weak_major = named("a weak two in a major", any(vec![weak_in(Suit::Hearts), weak_in(Suit::Spades)]));
 
-    GenericNode::new("multi 2♦")
+    GenericNode::new(MULTI)
         .notes("6-11 HCP with 6+ hearts, or 6-11 HCP with 6+ spades, or 22-23 HCP balanced.")
         .available(role(Role::Unopened))
         .bid(2, Strain::Diamonds)
@@ -97,7 +97,7 @@ pub fn multi_opening() -> FixedNode {
 }
 
 fn first_response() -> Available {
-    role(Role::Responder).and(opening_was("multi 2♦")).and(!has_bid(Who::Me))
+    role(Role::Responder).and(opening_was(MULTI)).and(!has_bid(Who::Me))
 }
 
 /// 2♥ over the multi: pass or correct, and forced

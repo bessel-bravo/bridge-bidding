@@ -275,18 +275,29 @@ pub fn relay_six_cards() -> SuitedNode {
         .when(|suit| at_least(suit, 6))
 }
 
-/// The longest other suit over the relay, as cheaply as possible
+/// The longest other suit over the relay, 4+, as cheaply as possible
 #[must_use]
 pub fn relay_second_suit() -> SuitedNode<[Suit; 2]> {
     GenericNode::new("relay: second suit")
-        .notes("The longest suit other than the opened major, at the lowest level.")
+        .notes("A four-card or longer suit other than the opened major (not clubs), at the lowest level.")
         .available(after_relay())
         // Not clubs: the relay was 3♣, so they'd be shown at 4, past 3NT.
         .for_each_suit(SuitRole::Except(Suit::Clubs))
         .with_suit(SuitRole::Own)
         .bid_cheapest(SUIT)
-        .when(|_| always())
-        .discriminate_suits(vec![SuitDiscriminator::longest(), SuitDiscriminator::cheapest()])
+        .when(|[suit, _]| at_least(suit, 4))
+        // Never five: a five-five would have jumped, not bid 2NT.
+        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
+}
+
+/// 3NT over the relay: no six-card major and no second suit to show
+#[must_use]
+pub fn relay_notrump() -> FixedNode {
+    GenericNode::new("relay: 3NT")
+        .notes("Balanced, or clubs as the second suit: neither a six-card major nor a four-card red suit or other major.")
+        .available(after_relay())
+        .bid(3, Strain::Notrump)
+        .when(always())
 }
 
 // ---------------------------------------------------------------------------
@@ -463,6 +474,7 @@ pub fn nodes() -> Vec<GenericNode> {
         strong_notrump_relay().into(),
         relay_six_cards().into(),
         relay_second_suit().into(),
+        relay_notrump().into(),
         minor_notrump_rebid().into(),
         minor_two_notrump_rebid().into(),
         minor_second_suit().into(),
@@ -483,7 +495,8 @@ pub fn discriminators() -> Vec<Discriminator> {
         Discriminator::prefer("a second suit before rebidding the major", &["1M-1NT: second suit"], &["1M-1NT: rebid the major"]),
         Discriminator::prefer("five-five before 2NT", &["1M-1NT: five-five game force"], &["1M-1NT: 2NT"]),
         Discriminator::prefer("support before the relay", &["2NT: three-card support"], &["2NT: relay"]),
-        Discriminator::prefer("six cards before a second suit", &["relay: six-card major"], &["relay: second suit"]),
+        Discriminator::in_order(&["relay: six-card major", "relay: second suit", "relay: 3NT"])
+            .named("relay: six cards, then a second suit, then 3NT"),
         Discriminator::in_order(&[
             "raise to two in a fit",
             "opener invites in a fit",

@@ -70,7 +70,10 @@ pub fn authored() -> Authored {
 
     // The generic games end every line, below every other bid.
     authored.nodes.extend(games::nodes());
-    authored.discriminators.extend(games::discriminators());
+    let contested: Vec<String> =
+        authored.nodes.iter().filter(|node| node.is_contested()).map(|node| node.name.clone()).collect();
+    let contested: Vec<&str> = contested.iter().map(String::as_str).collect();
+    authored.discriminators.extend(games::discriminators(&contested));
     authored
 }
 

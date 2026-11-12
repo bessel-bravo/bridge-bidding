@@ -4,7 +4,7 @@
 //! earlier branches didn't take.  A term is only dropped if the branch still
 //! selects exactly the same hands, so the list is exact by construction.
 
-use super::{Rule, System, When};
+use super::{Position, Rule, System, When};
 use crate::abstractions::state::{HandState, StateSet, Universe};
 use crate::check::{Analysis, node_name};
 use crate::constraint::Pred;
@@ -107,26 +107,31 @@ fn flatten_node(rules: &[(&Rule, StateSet)], universe: &Universe) -> Vec<Branch>
 /// Flatten every reachable position
 #[must_use]
 pub fn flatten(system: &System, analysis: &Analysis, universe: &Universe) -> Vec<FlatPosition> {
-    system
-        .positions
-        .iter()
-        .filter_map(|node| {
-            let rules: Vec<(&Rule, StateSet)> = node
-                .rules
-                .iter()
-                .filter_map(|rule| {
-                    let proof = analysis
-                        .proofs
-                        .iter()
-                        .find(|proof| proof.auction == node.auction && proof.call == rule.call)?;
-                    Some((rule, proof.hands.clone()))
-                })
-                .collect();
+    system.positions.iter().filter_map(|node| flatten_node_of(node, analysis, universe)).collect()
+}
 
-            (!rules.is_empty()).then(|| FlatPosition {
-                auction: node.auction.clone(),
-                branches: flatten_node(&rules, universe),
-            })
+/// Flatten one position, or `None` if nothing is authored there
+#[must_use]
+pub fn flatten_at(system: &System, analysis: &Analysis, universe: &Universe, auction: &[Call]) -> Option<FlatPosition> {
+    let node = system.positions.iter().find(|node| node.auction == auction)?;
+    flatten_node_of(node, analysis, universe)
+}
+
+fn flatten_node_of(node: &Position, analysis: &Analysis, universe: &Universe) -> Option<FlatPosition> {
+    let rules: Vec<(&Rule, StateSet)> = node
+        .rules
+        .iter()
+        .filter_map(|rule| {
+            let proof = analysis
+                .proofs
+                .iter()
+                .find(|proof| proof.auction == node.auction && proof.call == rule.call)?;
+            Some((rule, proof.hands.clone()))
         })
-        .collect()
+        .collect();
+
+    (!rules.is_empty()).then(|| FlatPosition {
+        auction: node.auction.clone(),
+        branches: flatten_node(&rules, universe),
+    })
 }

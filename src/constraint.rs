@@ -142,8 +142,32 @@ impl Pred {
 
     /// The exact set of states satisfying this
     #[must_use]
+    ///
+    /// Worked out as set operations over each abstraction's cached classes,
+    /// which agrees with [`Pred::holds`] state by state.
     pub fn set(&self, universe: &Universe) -> StateSet {
-        universe.set_where(|state| self.holds(state))
+        match self {
+            Self::Classes { abstraction, classes, .. } => {
+                let sets = universe.class_sets(abstraction);
+                classes.iter().fold(universe.none(), |hands, &class| hands.or(&sets[class]))
+            }
+            Self::All(parts) => {
+                let mut hands = universe.all();
+                for part in parts {
+                    if hands.is_empty() {
+                        break;
+                    }
+                    hands = hands.and(&part.set(universe));
+                }
+                hands
+            }
+            Self::Any(parts) => parts.iter().fold(universe.none(), |hands, part| hands.or(&part.set(universe))),
+            Self::Not(part) => universe.all().minus(&part.set(universe)),
+            Self::Named { definition, .. } => definition.set(universe),
+            Self::Partnership { .. } => {
+                panic!("resolve facts about partner before evaluating: {self}")
+            }
+        }
     }
 
     /// Replace every derived abstraction with its definition
@@ -358,6 +382,24 @@ mod tests {
     use super::*;
     use crate::abstractions::private::ShapeClass;
     use crate::abstractions::vocabulary::{hcp, shape};
+
+    #[test]
+    fn sets_agree_with_holding_state_by_state() {
+        use crate::abstractions::vocabulary::{at_least, stopper};
+        use contract_bridge::Suit;
+        let universe = Universe::new();
+        let preds = [
+            hcp(12..=14),
+            not(shape(ShapeClass::Balanced)),
+            Pred::Any(vec![at_least(Suit::Spades, 5), all(vec![hcp(..=9), stopper(Suit::Hearts)])]),
+            all(vec![]),
+            Pred::Any(vec![]),
+            named("five spades", at_least(Suit::Spades, 5)),
+        ];
+        for pred in preds {
+            assert_eq!(pred.set(&universe), universe.set_where(|state| pred.holds(state)), "{pred}");
+        }
+    }
 
     #[test]
     fn a_derived_abstraction_means_exactly_its_definition() {

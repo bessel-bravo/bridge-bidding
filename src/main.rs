@@ -11,7 +11,7 @@ use bridge_bidding::io::pbn::{self, PbnBoard};
 use bridge_bidding::prove::goals::{GoalCheck, Verdict, check_games};
 use bridge_bidding::prove::{check_artificial, check_forcing, check_pass_or_correct, necessity};
 use bridge_bidding::system::goal::Goal;
-use bridge_bidding::system::flatten::{Branch, FlatPosition, flatten};
+use bridge_bidding::system::flatten::{Branch, FlatPosition, flatten_at};
 use bridge_bidding::system::compile::{ambiguity, compile};
 use bridge_bidding::system::author::Authored;
 use bridge_bidding::system::view::AuctionView;
@@ -129,6 +129,8 @@ struct Loaded {
     system: System,
     findings: Vec<Finding>,
     analysis: Analysis,
+    /// Positions flattened so far: flattening is only done where asked
+    flat: std::cell::RefCell<std::collections::HashMap<Vec<Call>, Option<FlatPosition>>>,
 }
 
 impl Loaded {
@@ -144,6 +146,7 @@ impl Loaded {
             system: compiled.system,
             findings,
             analysis,
+            flat: std::cell::RefCell::default(),
         }
     }
 
@@ -152,15 +155,18 @@ impl Loaded {
         Self::new(&systems::by_name(system_name()).expect("the system name was checked"))
     }
 
-    fn flat(&self) -> Vec<FlatPosition> {
-        flatten(&self.system, &self.analysis, &self.universe)
+    /// The position after these calls as an ordered list, or `None` if
+    /// nothing is authored there
+    fn flat_at(&self, calls: &[Call]) -> Option<FlatPosition> {
+        self.flat
+            .borrow_mut()
+            .entry(calls.to_vec())
+            .or_insert_with(|| flatten_at(&self.system, &self.analysis, &self.universe, calls))
+            .clone()
     }
 
     fn flat_node(&self, calls: &[Call]) -> Result<FlatPosition, Box<dyn Error>> {
-        self.flat()
-            .into_iter()
-            .find(|node| node.auction == calls)
-            .ok_or_else(|| format!("no rules after {}", node_name(calls)).into())
+        self.flat_at(calls).ok_or_else(|| format!("no rules after {}", node_name(calls)).into())
     }
 
     fn findings_at(&self, calls: &[Call]) -> Vec<&Finding> {
@@ -448,7 +454,6 @@ fn print_deals(count: &str, seed: Option<&str>) -> Result<ExitCode, Box<dyn Erro
     };
     let mut rng = StdRng::seed_from_u64(seed);
     let loaded = Loaded::mine();
-    let flat = loaded.flat();
 
     println!("{count} deals, North dealing, nobody vulnerable (seed {seed})");
     for number in 1..=count {
@@ -458,10 +463,8 @@ fn print_deals(count: &str, seed: Option<&str>) -> Result<ExitCode, Box<dyn Erro
         while let Some(seat) = board.to_act() {
             let calls = board.auction.to_vec();
             let state = HandState::of(board.deal[seat])?;
-            let branch = flat
-                .iter()
-                .find(|position| position.auction == calls)
-                .and_then(|position| position.choose(&state));
+            let position = loaded.flat_at(&calls);
+            let branch = position.as_ref().and_then(|position| position.choose(&state));
 
             // Positions with no rules pass, as do hands no rule takes.
             let call = branch.map_or(Call::Pass, |branch| branch.call);
@@ -500,8 +503,9 @@ struct Advice {
     reason: String,
 }
 
-fn advise(loaded: &Loaded, flat: &[FlatPosition], calls: &[Call], state: &HandState) -> Advice {
-    let branch = flat.iter().find(|position| position.auction == calls).and_then(|position| position.choose(state));
+fn advise(loaded: &Loaded, calls: &[Call], state: &HandState) -> Advice {
+    let position = loaded.flat_at(calls);
+    let branch = position.as_ref().and_then(|position| position.choose(state));
     let Some(branch) = branch else {
         return Advice { call: Call::Pass, node: None, reason: "nothing is authored here: pass".to_owned() };
     };
@@ -552,7 +556,6 @@ fn practice(seed: Option<&str>, silent: bool) -> Result<ExitCode, Box<dyn Error>
     };
     let mut rng = StdRng::seed_from_u64(seed);
     let loaded = Loaded::mine();
-    let flat = loaded.flat();
     let mut input = std::io::stdin().lock().lines();
     let (mut asked, mut matched) = (0, 0);
 
@@ -571,9 +574,9 @@ fn practice(seed: Option<&str>, silent: bool) -> Result<ExitCode, Box<dyn Error>
             let calls = board.auction.to_vec();
             let call = match seat {
                 Seat::East | Seat::West if silent => Call::Pass,
-                Seat::North | Seat::East | Seat::West => advise(&loaded, &flat, &calls, &HandState::of(board.deal[seat])?).call,
+                Seat::North | Seat::East | Seat::West => advise(&loaded, &calls, &HandState::of(board.deal[seat])?).call,
                 Seat::South => {
-                    let advice = advise(&loaded, &flat, &calls, &state);
+                    let advice = advise(&loaded, &calls, &state);
                     let typed = loop {
                         print!("{}South? ", auction_table(&board, true));
                         std::io::stdout().flush()?;

@@ -39,10 +39,12 @@ use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
 use crate::abstractions::vocabulary::{at_least, hcp, longer};
 use crate::constraint::{Pred, all, always, any, never, not, partnership};
 use crate::system::author::{
-    Bound, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitRole, SuitedNode, longest_then_higher,
+    Bound, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
+    longest_then_higher,
 };
 use crate::system::available::{
-    Available, competitive, complex, has_acted, has_bid, last_bid_was, natural_opening, opening_level, role,
+    Available, balancing, bid_count, competitive, contract_at_most, complex, has_acted, has_bid, last_bid_was, natural_opening, opening_level,
+    role,
 };
 use crate::system::goal::Goal;
 use crate::system::view::{Role, Who};
@@ -174,13 +176,15 @@ pub fn takeout_double_jump() -> SuitedNode {
 #[must_use]
 pub fn cue_raise() -> SuitedNode<[Suit; 2]> {
     GenericNode::new("cue raise")
-        .notes("10+ HCP with a fit in partner's suit: their suit, inviting game.")
+        .notes("10-15 HCP with a fit in partner's suit: their suit, inviting game (with game values, game).")
         .available(shared())
         .for_each_suit(SuitRole::Opponent)
         .with_suit(SuitRole::PartnerLast)
         .bid_cheapest(SUIT)
         .when(|[_, ours]| fit(ours))
-        .strength_priced(10.., Cost::Above(2))
+        // At most 15: with more, a proven game comes first, so a cue raise
+        // above the three level is never made.
+        .strength_priced(10..=15, Cost::Above(2))
         .invites(Goal::MajorGame)
         .artificial()
         .contested()
@@ -335,9 +339,9 @@ fn after_cue_raise() -> Available {
 #[must_use]
 pub fn cue_raise_decline() -> SuitedNode {
     GenericNode::new("cue raise: decline")
-        .notes("Without game values: 3 of my suit.")
+        .notes("Without game values: 3 of the suit partner raised.")
         .available(after_cue_raise())
-        .for_each_suit(SuitRole::Own)
+        .for_each_suit(SuitRole::OwnLast)
         .bid(3, SUIT)
         .when(|_| not(game_values()))
         .declines(Goal::MajorGame)
@@ -348,12 +352,87 @@ pub fn cue_raise_decline() -> SuitedNode {
 #[must_use]
 pub fn cue_raise_accept() -> SuitedNode {
     GenericNode::new("cue raise: accept")
-        .notes("Game values: 4 of my suit.")
+        .notes("Game values: 4 of the suit partner raised.")
         .available(after_cue_raise())
-        .for_each_suit(SuitRole::Own)
+        .for_each_suit(SuitRole::OwnLast)
         .bid(4, SUIT)
         .when(|_| game_values())
         .accepts(Goal::MajorGame)
+        .contested()
+}
+
+// ---------------------------------------------------------------------------
+// Opener reopens: 1x-(1y or 2y)-P-P-?
+//
+// Short in their suit (0-1), opener doubles: 9+ over a one-level overcall,
+// 12+ over two, 3 more a level.  With 2+ of theirs: a six-card suit, a new
+// four-card suit or notrump with their suit stopped, cheapest, at 12+ a
+// one-level bid and 3 more a level.  Otherwise (long in theirs, say) pass.
+
+/// Opener in the balancing seat, after an overcall and partner's pass
+fn reopening() -> Available {
+    role(Role::Opener)
+        .and(balancing())
+        .and(bid_count(2))
+        .and(!has_acted(Who::Partner))
+        .and(opening_level(1))
+        .and(contract_at_most(2))
+}
+
+/// X: short in their suit
+#[must_use]
+pub fn reopening_double() -> SuitedNode {
+    GenericNode::new("reopening double")
+        .notes("0-1 cards in their suit: 9+ HCP over a one-level overcall, 12+ over two, 3 more a level.")
+        .available(reopening())
+        .for_each_suit(SuitRole::Opponent)
+        .double()
+        .when(|theirs| not(at_least(theirs, 2)))
+        .strength_priced(9.., Cost::Contract(1))
+        .contested()
+}
+
+/// Opener's own suit again, cheapest: six or more
+#[must_use]
+pub fn reopening_own_suit() -> SuitedNode<[Suit; 2]> {
+    GenericNode::new("reopening: own suit")
+        .notes("Six or more cards in my suit and 2+ of theirs, cheapest: 12+ HCP at one level, 3 more a level.")
+        .available(reopening())
+        .for_each_suit(SuitRole::Own)
+        .with_suit(SuitRole::Opponent)
+        .bid_cheapest(SUIT)
+        .when(|[own, theirs]| all(vec![at_least(own, 6), at_least(theirs, 2)]))
+        .strength_priced(12.., Cost::Above(1))
+        .contested()
+}
+
+/// A new suit, cheapest: four or more
+#[must_use]
+pub fn reopening_new_suit() -> SuitedNode<[Suit; 2]> {
+    GenericNode::new("reopening: new suit")
+        .notes("Four or more cards in a new suit and 2+ of theirs, cheapest: 12+ HCP at one level, 3 more a level.")
+        .available(reopening())
+        .for_each_suit(SuitRole::Unbid)
+        .with_suit(SuitRole::Opponent)
+        .bid_cheapest(SUIT)
+        .when(|[suit, theirs]| all(vec![at_least(suit, 4), at_least(theirs, 2)]))
+        .strength_priced(12.., Cost::Above(1))
+        // Never five: opener would have opened it.
+        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
+        .contested()
+}
+
+/// Notrump, cheapest, with their suit stopped
+#[must_use]
+pub fn reopening_notrump() -> SuitedNode {
+    GenericNode::new("reopening: notrump")
+        .notes("Their suit stopped, cheapest: 12+ HCP at one level, 3 more a level.")
+        .available(reopening())
+        .for_each_suit(SuitRole::Opponent)
+        .bid_cheapest(Strain::Notrump)
+        .when(|theirs| at_least(theirs, 2))
+        .stops_their_suits()
+        .strength_priced(12.., Cost::Above(1))
         .contested()
 }
 
@@ -376,6 +455,10 @@ pub fn nodes() -> Vec<GenericNode> {
         cue_raise_accept().into(),
         takeout_cue_major().into(),
         takeout_cue_notrump().into(),
+        reopening_double().into(),
+        reopening_own_suit().into(),
+        reopening_new_suit().into(),
+        reopening_notrump().into(),
     ];
     nodes.extend(notrumps().into_iter().map(GenericNode::from));
     nodes
@@ -400,6 +483,8 @@ pub fn discriminators() -> Vec<Discriminator> {
     shared.push("negative double");
 
     vec![
+        Discriminator::in_order(&["reopening: own suit", "reopening: new suit", "reopening: notrump"])
+            .named("reopening: my six-card suit, a new suit, notrump"),
         Discriminator::prefer("takeout: penalty pass first", &["takeout: penalty pass"], &takeout),
         Discriminator::prefer("takeout: cue bid before a suit or notrump", &["takeout: cue bid"], &below_cue),
         // Per hand, either every suit beats notrump or notrump beats every

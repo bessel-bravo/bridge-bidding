@@ -46,6 +46,8 @@ pub enum SuitRole {
     BelowOpening,
     /// The suit of partner's latest bid, if it was a suit
     PartnerLast,
+    /// The suit of my latest bid, if it was a suit
+    OwnLast,
     /// Every suit but this one
     Except(Suit),
     /// Suits this player could show beside their first suit: partner can
@@ -81,6 +83,7 @@ impl SuitRole {
             Self::AboveOpening => Suit::DESC.into_iter().filter(|suit| opening.is_some_and(|o| *suit > o)).collect(),
             Self::BelowOpening => Suit::DESC.into_iter().filter(|suit| opening.is_some_and(|o| *suit < o)).collect(),
             Self::PartnerLast => view.partner_last.and_then(|bid| bid.strain.suit()).into_iter().collect(),
+            Self::OwnLast => view.own_last.and_then(|bid| bid.strain.suit()).into_iter().collect(),
             Self::Except(except) => Suit::DESC.into_iter().filter(|suit| *suit != except).collect(),
             Self::SecondSuit => six_plus_five_four_separable(view),
             Self::PartnerFirst => view.partner_suits.first().copied().into_iter().collect(),

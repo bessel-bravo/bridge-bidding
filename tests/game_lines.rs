@@ -94,3 +94,15 @@ fn over_the_preempt_eighteen_to_nineteen_invites() {
     assert_eq!(choose("1D P 2S P 3S P", "QJ9874.K52.5.J54"), "4♠"); // 7: accepts
     assert_eq!(choose("1D P 2S P 3D P", "QJ9874.852.5.J54"), "3♠"); // 4: signs off
 }
+
+#[test]
+fn over_the_two_notrump_relay_a_second_suit_has_four() {
+    let relay = "1S P 1N P 2N P 3C P";
+    assert_eq!(choose(relay, "AKQ432.K2.A2.K32"), "3♠"); // six spades
+    assert_eq!(choose(relay, "AKQ32.KQ32.A2.32"), "3♥"); // four hearts
+    assert_eq!(choose(relay, "AKQ32.2.KQ32.A32"), "3♦"); // four diamonds
+    assert_eq!(choose(relay, "AKQ32.K32.A32.K2"), "3NT"); // balanced
+    assert_eq!(choose(relay, "AKQ32.K2.A2.KJ32"), "3NT"); // clubs: not shown
+    // Responder with four hearts raises the second suit.
+    assert_eq!(choose("1S P 1N P 2N P 3C P 3H P", "2.KJ32.K432.Q432"), "4♥");
+}

@@ -41,6 +41,8 @@ pub enum Available {
     Complex,
     /// The opening bid was at this level
     OpeningLevel(u8),
+    /// The contract so far is at this level or lower
+    ContractAtMost(u8),
     /// The opening bid was in a suit, and the opener showed at least this many cards in it
     NaturalOpening(u8),
     /// A seat's latest bid came from this generic node
@@ -133,6 +135,12 @@ pub const fn opening_level(level: u8) -> Available {
     Available::OpeningLevel(level)
 }
 
+/// The contract so far is at this level or lower
+#[must_use]
+pub const fn contract_at_most(level: u8) -> Available {
+    Available::ContractAtMost(level)
+}
+
 /// The opening bid was in a suit, and the opener showed at least this many
 /// cards in it: `natural_opening(2)` leaves out the multi and a strong 2♣
 #[must_use]
@@ -180,6 +188,8 @@ impl Available {
             Self::Competitive => view.competitive(),
             Self::Complex => view.complex(),
             Self::OpeningLevel(level) => view.opening.is_some_and(|bid| bid.level.get() == *level),
+            Self::ContractAtMost(level) => view.contract.is_some_and(|bid| bid.level.get() <= *level),
+            Self::NaturalOpening(length) if view.weak_two_by_agreement() => *length <= 6,
             Self::NaturalOpening(length) => {
                 let suit = view.opening.and_then(|bid| bid.strain.suit());
                 match (suit, view.opener()) {
@@ -284,6 +294,7 @@ impl fmt::Display for Available {
             Self::Competitive => f.write_str("both sides have acted"),
             Self::Complex => f.write_str("three players have acted"),
             Self::OpeningLevel(level) => write!(f, "the opening was at the {level} level"),
+            Self::ContractAtMost(level) => write!(f, "the contract is at the {level} level or lower"),
             Self::NaturalOpening(length) => write!(f, "the opening showed {length}+ in its suit"),
             Self::LastBidWas(Who::Me, node) => write!(f, "my last bid was a {node}"),
             Self::LastBidWas(who, node) => write!(f, "{who}'s last bid was a {node}"),

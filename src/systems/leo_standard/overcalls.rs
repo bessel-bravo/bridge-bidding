@@ -17,11 +17,13 @@
 //! 2♥-P-P-?) take 3 off every minimum but the strong double's (always 18+).
 //!
 //! The opening must be natural: the opener showed 2+ cards in its suit, so
-//! not over the multi, a strong 2♣ or notrump (later).  Minor stoppers are
+//! not over a strong 2♣ or notrump (later).  Over the multi, the opponents'
+//! 2♥ or 2♠ reads as the opening.  Minor stoppers are
 //! 4+ cards for now: the hidden base only records honour stoppers in short
 //! majors.
 
 use crate::abstractions::private::ShapeClass;
+use crate::abstractions::knowledge::game_values;
 use crate::abstractions::vocabulary::{at_least, shape, stopper};
 use crate::constraint::{all, always};
 use crate::system::adjust::{Adjustment, Cost};
@@ -100,6 +102,17 @@ pub fn strong_double_rebid() -> Vec<GenericNode> {
             .into()
     };
     vec![
+        GenericNode::new("strong double: major game")
+            .notes("The strong double's rebid with game values and a five-card or longer major: game in it.")
+            .available(after_my_double())
+            .for_each_suit(SuitRole::NotOpponent)
+            .within(SuitRole::Major)
+            .bid(4, SUIT)
+            .when(|suit| all(vec![at_least(suit, 5), game_values()]))
+            .strength_priced(STRONG, Cost::Free)
+            .discriminate_suits(longest_then_higher())
+            .contested()
+            .into(),
         suit("strong double: major", "The strong double's rebid: a four-card or longer major, cheapest.", SuitRole::Major, 4),
         suit("strong double: minor", "The strong double's rebid: a five-card or longer minor, cheapest.", SuitRole::Minor, 5),
         GenericNode::new("strong double: notrump")
@@ -156,6 +169,12 @@ pub fn takeout_double() -> SuitedNode {
         .strength(12..=17, Cost::Advance)
 }
 
+// Over the multi the overcaller waits: once their major shows (2♦-P-2♥-?,
+// or 2♦-P-2♥-P-P-?) the auction reads as a natural weak two
+// ([`AuctionView::with_history`]), and these nodes act over it.
+//
+// [`AuctionView::with_history`]: crate::system::view::AuctionView::with_history
+
 /// Every overcaller node
 #[must_use]
 pub fn nodes() -> Vec<GenericNode> {
@@ -177,8 +196,13 @@ pub fn discriminators() -> Vec<Discriminator> {
     vec![
         Discriminator::in_order(&["1NT overcall", "strong double", "jump overcall", "overcall", "takeout double"])
             .named("overcaller: 1NT, strong double, jump overcall, overcall, takeout double"),
-        Discriminator::in_order(&["strong double: major", "strong double: minor", "strong double: notrump"])
-            .named("strong double: a major, a minor, notrump"),
+        Discriminator::in_order(&[
+            "strong double: major game",
+            "strong double: major",
+            "strong double: minor",
+            "strong double: notrump",
+        ])
+        .named("strong double: a major game, a major, a minor, notrump"),
     ]
 }
 

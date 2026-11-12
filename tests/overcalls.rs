@@ -50,10 +50,31 @@ fn over_a_weak_two_the_price_and_the_situation_cancel() {
 }
 
 #[test]
-fn over_artificial_and_notrump_openings_nothing_yet() {
-    assert!(!has_rules("2D")); // the multi
+fn over_strong_and_notrump_openings_nothing_yet() {
     assert!(!has_rules("2C")); // strong
     assert!(!has_rules("1N"));
+}
+
+#[test]
+fn directly_over_the_multi_nothing_yet() {
+    assert!(!has_rules("2D"));
+}
+
+#[test]
+fn once_the_multi_shows_its_major_it_is_a_weak_two() {
+    // Fourth seat over pass or correct: as if 2♥-P-P.  The discounts don't
+    // stack, so takeout of hearts still needs 12 (3♣ is a level up).
+    assert_eq!(choose("2D P 2H", "AT63.2.Q985.AQ64"), "X"); // 12, 4=1=4=4
+    assert_eq!(choose("2D P 2H", "AT63..98652.AQ64"), "P"); // the practice deal's East: 10
+    assert_eq!(choose("2D P 2H", "KJ932.32.Q32.K32"), "2♠"); // 9, five spades
+    // And the doubler's partner answers as to any takeout double.
+    assert_eq!(choose("2D P 2H X P", "K9874.K8765.AJ7."), "2♠");
+    // Sixth seat, after the pass: West balances.
+    assert_eq!(choose("2D P 2H P P", "K9874.K8765.AJ7."), "2♠");
+    // After the correction, spades are theirs.
+    assert_eq!(choose("2D P 2H P 2S", "2.AQ32.KJ32.Q432"), "X"); // 12, takeout
+    // After the 2NT ask nothing is read yet.
+    assert!(!has_rules("2D P 2N"));
 }
 
 #[test]

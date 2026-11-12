@@ -139,7 +139,32 @@ fn suit_hcp_by_length(stoppers: bool) -> [[Vec<u8>; 2]; 14] {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Universe {
     states: Vec<HandState>,
+    class_sets: ClassSets,
+    /// `hcp_at_most[h]`: the states with at most h HCP
+    hcp_at_most: std::sync::Arc<Vec<StateSet>>,
+    /// `length_at_most[suit][n]`: the states with at most n cards in the suit
+    length_at_most: std::sync::Arc<[Vec<StateSet>; 4]>,
 }
+
+/// The states in each class of each abstraction, worked out once per
+/// abstraction name and shared by clones of the universe
+#[derive(Default, Clone)]
+struct ClassSets(std::sync::Arc<std::sync::RwLock<std::collections::HashMap<String, std::sync::Arc<Vec<StateSet>>>>>);
+
+impl core::fmt::Debug for ClassSets {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("ClassSets")
+    }
+}
+
+/// A cache: every universe holds the same states, so caches never differ
+impl PartialEq for ClassSets {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ClassSets {}
 
 impl Default for Universe {
     fn default() -> Self {
@@ -187,7 +212,37 @@ impl Universe {
             }
         }
         states.sort_unstable();
-        Self { states }
+        let mut universe = Self {
+            states,
+            class_sets: ClassSets::default(),
+            hcp_at_most: std::sync::Arc::default(),
+            length_at_most: std::sync::Arc::default(),
+        };
+        universe.hcp_at_most = std::sync::Arc::new((0..=40).map(|hcp| universe.set_where(|state| state.hcp <= hcp)).collect());
+        universe.length_at_most = std::sync::Arc::new(Suit::ASC.map(|suit| {
+            (0..=13).map(|length| universe.set_where(|state| state.len(suit) <= length)).collect()
+        }));
+        universe
+    }
+
+    /// The states in each class of an abstraction, cached by its name and
+    /// class names: abstractions are rebuilt for each predicate, but a name
+    /// always means the same partition
+    #[must_use]
+    pub fn class_sets(&self, abstraction: &crate::abstractions::abstraction::Abstraction) -> std::sync::Arc<Vec<StateSet>> {
+        let key = format!("{}\0{}", abstraction.name, abstraction.classes.join("\0"));
+        if let Some(sets) = self.class_sets.0.read().expect("the cache lock is never poisoned").get(&key) {
+            return sets.clone();
+        }
+        let mut sets = vec![self.none(); abstraction.classes.len()];
+        for (index, state) in self.states.iter().enumerate() {
+            if let Some(class) = abstraction.classify(state) {
+                sets[class].0[index / 64] |= 1 << (index % 64);
+            }
+        }
+        let sets = std::sync::Arc::new(sets);
+        self.class_sets.0.write().expect("the cache lock is never poisoned").insert(key, sets.clone());
+        sets
     }
 
     /// Number of states
@@ -217,7 +272,17 @@ impl Universe {
     /// The set of all states
     #[must_use]
     pub fn all(&self) -> StateSet {
-        self.set_where(|_| true)
+        let mut words = vec![u64::MAX; self.len().div_ceil(64)];
+        if let (Some(last), tail @ 1..) = (words.last_mut(), self.len() % 64) {
+            *last = (1 << tail) - 1;
+        }
+        StateSet(words)
+    }
+
+    /// The empty set
+    #[must_use]
+    pub fn none(&self) -> StateSet {
+        StateSet(vec![0; self.len().div_ceil(64)])
     }
 
     /// The set of states satisfying a test
@@ -268,18 +333,17 @@ impl Universe {
                 };
                 let hcp = room(40, &|other| other.hcp);
                 let lengths: [(u8, u8); 4] = core::array::from_fn(|suit| room(13, &|other| other.lengths[suit]));
-                let within = |(low, high): (u8, u8), (min, max): (u8, u8)| min <= low && high <= max;
+                let inside = |(low, high): (u8, u8), (min, max): (u8, u8)| min <= low && high <= max;
                 if let Some(own) = &bounds[seat]
-                    && within(own.hcp, hcp)
-                    && (0..4).all(|suit| within(own.lengths[suit], lengths[suit]))
+                    && inside(own.hcp, hcp)
+                    && (0..4).all(|suit| inside(own.lengths[suit], lengths[suit]))
                 {
                     continue;
                 }
-                let fits = |state: &HandState| {
-                    (hcp.0..=hcp.1).contains(&state.hcp)
-                        && Suit::ASC.iter().all(|&suit| (lengths[suit as usize].0..=lengths[suit as usize].1).contains(&state.len(suit)))
-                };
-                let kept = knowledge[seat].and(&self.set_where(fits));
+                let mut kept = knowledge[seat].and(&within(&self.hcp_at_most, hcp));
+                for (at_most, &range) in self.length_at_most.iter().zip(&lengths) {
+                    kept = kept.and(&within(at_most, range));
+                }
                 if kept != knowledge[seat] {
                     knowledge[seat] = kept;
                     changed = true;
@@ -293,16 +357,13 @@ impl Universe {
 
     /// The HCP and length ranges of a set, in one pass
     fn bounds(&self, hands: &StateSet) -> Option<Bounds> {
-        let mut found: Option<Bounds> = None;
-        for state in self.iter(hands) {
-            let bounds = found.get_or_insert(Bounds { hcp: (state.hcp, state.hcp), lengths: Suit::ASC.map(|suit| (state.len(suit), state.len(suit))) });
-            bounds.hcp = (bounds.hcp.0.min(state.hcp), bounds.hcp.1.max(state.hcp));
-            for suit in Suit::ASC {
-                let (low, high) = bounds.lengths[suit as usize];
-                bounds.lengths[suit as usize] = (low.min(state.len(suit)), high.max(state.len(suit)));
-            }
+        if hands.is_empty() {
+            return None;
         }
-        found
+        Some(Bounds {
+            hcp: span(hands, &self.hcp_at_most),
+            lengths: core::array::from_fn(|suit| span(hands, &self.length_at_most[suit])),
+        })
     }
 
     /// Everything a set of states pins down, or `None` if it's empty
@@ -326,6 +387,24 @@ fn bounds(values: impl Iterator<Item = u8>) -> Option<(u8, u8)> {
     })
 }
 
+/// The smallest and largest value in a non-empty set, given the sets of
+/// states at most each value
+#[allow(clippy::cast_possible_truncation, reason = "values are at most 40")]
+fn span(hands: &StateSet, at_most: &[StateSet]) -> (u8, u8) {
+    let low = at_most.partition_point(|below| !hands.intersects(below));
+    let high = at_most.partition_point(|below| !hands.is_subset(below));
+    (low as u8, high as u8)
+}
+
+/// The states in `at_most` between two values, inclusive
+fn within(at_most: &[StateSet], (low, high): (u8, u8)) -> StateSet {
+    let upto = &at_most[usize::from(high).min(at_most.len() - 1)];
+    match low.checked_sub(1) {
+        Some(below) => upto.minus(&at_most[usize::from(below).min(at_most.len() - 1)]),
+        None => upto.clone(),
+    }
+}
+
 /// HCP and length ranges of a set of states, in [`Suit::ASC`] order
 struct Bounds {
     hcp: (u8, u8),
@@ -341,6 +420,18 @@ impl StateSet {
     #[must_use]
     pub fn and(&self, other: &Self) -> Self {
         Self(self.0.iter().zip(&other.0).map(|(a, b)| a & b).collect())
+    }
+
+    /// Whether the sets share a state
+    #[must_use]
+    pub fn intersects(&self, other: &Self) -> bool {
+        self.0.iter().zip(&other.0).any(|(a, b)| a & b != 0)
+    }
+
+    /// Whether every state here is also in the other set
+    #[must_use]
+    pub fn is_subset(&self, other: &Self) -> bool {
+        self.0.iter().zip(&other.0).all(|(a, b)| a & !b == 0)
     }
 
     /// The states in either set
@@ -380,7 +471,16 @@ impl StateSet {
 
     /// Positions of the states in the set
     pub fn indices(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.0.len() * 64).filter(|&index| self.contains(index))
+        self.0.iter().enumerate().flat_map(|(word_index, &word)| {
+            let mut rest = word;
+            core::iter::from_fn(move || {
+                (rest != 0).then(|| {
+                    let bit = rest.trailing_zeros() as usize;
+                    rest &= rest - 1;
+                    word_index * 64 + bit
+                })
+            })
+        })
     }
 }
 
@@ -434,6 +534,31 @@ mod tests {
         // 15,152 by HCP and lengths, split by short major stoppers.
         assert_eq!(universe.len(), 26_630);
         assert_eq!(universe.summary(&universe.all()).unwrap().hcp, (0, MAX_HCP));
+    }
+
+    #[test]
+    fn bounds_and_deal_limits_match_the_states() {
+        let universe = Universe::new();
+        let hands = universe.set_where(|state| (12..=14).contains(&state.hcp) && state.len(Suit::Hearts) >= 5);
+        let bounds = universe.bounds(&hands).unwrap();
+        assert_eq!(bounds.hcp, (12, 14));
+        assert_eq!(bounds.lengths[Suit::Hearts as usize].0, 5);
+        let summary = universe.summary(&hands).unwrap();
+        assert_eq!(bounds.hcp, summary.hcp);
+        assert_eq!(bounds.lengths, summary.lengths);
+        assert!(universe.bounds(&universe.none()).is_none());
+        assert_eq!(within(&universe.hcp_at_most, (12, 14)), universe.set_where(|state| (12..=14).contains(&state.hcp)));
+        assert_eq!(within(&universe.hcp_at_most, (0, 40)), universe.all());
+    }
+
+    #[test]
+    fn indices_list_exactly_the_members() {
+        let universe = Universe::new();
+        let hands = universe.set_where(|state| state.hcp == 37 || state.len(Suit::Clubs) == 13);
+        let listed: Vec<usize> = hands.indices().collect();
+        let expected: Vec<usize> = (0..universe.len()).filter(|&index| hands.contains(index)).collect();
+        assert_eq!(listed, expected);
+        assert_eq!(listed.len(), hands.count());
     }
 
     #[test]

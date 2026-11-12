@@ -9,7 +9,11 @@ use crate::abstractions::knowledge::Status;
 use crate::abstractions::state::{StateSet, Universe};
 use crate::constraint::Pred;
 use contract_bridge::auction::Call;
-use contract_bridge::{Bid, Suit};
+use contract_bridge::{Bid, Strain, Suit};
+
+/// The multi's opening node: defenders read its pass or correct, and the
+/// correction, as a natural weak two (see [`AuctionView::with_history`])
+pub const MULTI: &str = "multi 2♦";
 
 /// The caller's relationship to the auction
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +96,8 @@ pub struct AuctionView<'a> {
     pub opponent_suits: Vec<Suit>,
     /// Partner's latest bid
     pub partner_last: Option<Bid>,
+    /// My latest bid
+    pub own_last: Option<Bid>,
     /// The opening bid, if anyone has bid
     pub opening: Option<Bid>,
     /// The latest bid by anyone: the contract so far
@@ -113,6 +119,11 @@ pub struct AuctionView<'a> {
     universe: &'a Universe,
     /// The hands each seat can hold, given its calls, in call order
     shown: &'a [StateSet; 4],
+    /// The calls, as read: the multi's calls before its weak two may be
+    /// read as passes
+    auction: Vec<Call>,
+    /// The opening is a weak two by agreement: the multi's 2♥ or 2♠
+    weak_two_by_agreement: bool,
 }
 
 impl<'a> AuctionView<'a> {
@@ -130,6 +141,7 @@ impl<'a> AuctionView<'a> {
             partner_suits: Vec::new(),
             opponent_suits: Vec::new(),
             partner_last: None,
+            own_last: None,
             opening: None,
             contract: None,
             opening_index: None,
@@ -141,6 +153,8 @@ impl<'a> AuctionView<'a> {
             history: Vec::new(),
             universe,
             shown,
+            auction: auction.to_vec(),
+            weak_two_by_agreement: false,
         };
 
         // Which side has acted first, from the caller's: our side or theirs
@@ -182,6 +196,9 @@ impl<'a> AuctionView<'a> {
             if is_partner {
                 view.partner_last = Some(*bid);
             }
+            if is_own {
+                view.own_last = Some(*bid);
+            }
 
             let suits = match (is_own, is_partner) {
                 (true, _) => &mut view.own_suits,
@@ -198,10 +215,46 @@ impl<'a> AuctionView<'a> {
     }
 
     /// Record which generic node made each call, so availability can ask
+    ///
+    /// Defending against the multi, the opponents' latest 2♥ or 2♠ before
+    /// our side acts (pass or correct, or the correction) is read as a
+    /// natural weak two opened there, and their calls before it as passes:
+    /// 2♦-P-2♥-? is 2♥-P-P-? and 2♦-P-2♥-P-P-? is 2♥-P-P-?.  Over the 2♦
+    /// itself, and after an ask, nothing is read.
     #[must_use]
     pub fn with_history(mut self, history: Vec<Option<String>>) -> Self {
         self.history = history;
-        self
+        let Some(start) = self.multi_weak_two() else { return self };
+        let mut auction = self.auction.clone();
+        auction[..start].fill(Call::Pass);
+        let mut view = Self::new(&auction, self.universe, self.shown);
+        view.auction = self.auction;
+        view.history = self.history;
+        view.weak_two_by_agreement = true;
+        view
+    }
+
+    /// Where the multi's weak two is, read by the defenders, if anywhere
+    fn multi_weak_two(&self) -> Option<usize> {
+        if !self.role.defending() || self.opening_node().is_none_or(|node| !crate::system::origin_includes(node, MULTI)) {
+            return None;
+        }
+        let theirs = self.opening_index? % 2;
+        let ours_first = self.auction.iter().enumerate().find(|(index, call)| index % 2 != theirs && **call != Call::Pass);
+        let before = ours_first.map_or(self.auction.len(), |(index, _)| index);
+        let (index, call) = self.auction[..before]
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(index, call)| index % 2 == theirs && matches!(call, Call::Bid(_)))?;
+        let Call::Bid(bid) = call else { return None };
+        (bid.level.get() == 2 && matches!(bid.strain, Strain::Hearts | Strain::Spades)).then_some(index)
+    }
+
+    /// Whether the opening is the multi's weak two, read by the defenders
+    #[must_use]
+    pub const fn weak_two_by_agreement(&self) -> bool {
+        self.weak_two_by_agreement
     }
 
     /// The generic node that made the opening bid, if known

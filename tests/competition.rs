@@ -96,3 +96,30 @@ fn the_strong_doubler_bids_again() {
     assert_eq!(choose("1H X P 2C P", "AK32.32.AK32.KQ2"), "2♠");
     assert_eq!(choose("1H X P 2C P", "AK2.KQ2.AK32.Q32"), "2NT");
 }
+
+#[test]
+fn in_competition_a_proven_game_comes_first() {
+    // 25 opposite 0+: game values.  Five spades bids game, without a
+    // five-card major 3NT, not the strong double's rebid.
+    assert_eq!(choose("2H P P X P 2S P", "AKJ42.AKQJ4.A.K8"), "4♠");
+    assert_eq!(choose("2H P P X P 2S P", "AKJ4.AKQ.AQ32.K8"), "3NT");
+    // 19 has no game values yet, so it describes.
+    assert_eq!(choose("2H P P X P 2S P", "AKJ4.AK2.AQ32.82"), "3♠");
+}
+
+#[test]
+fn opener_reopens_after_an_overcall_and_two_passes() {
+    // Short in theirs: double (9+ over one level, 12+ over two).
+    assert_eq!(choose("1C 1H P P", "K32.2.Q32.AKJ432"), "X");
+    assert_eq!(choose("1S 2H P P", "AKJ32.2.Q432.K32"), "X");
+    // 2+ of theirs: six of mine (15+ at two), a new four-card suit, notrump.
+    assert_eq!(choose("1C 1H P P", "K2.32.A32.AKJ432"), "2♣"); // 15
+    assert_eq!(choose("1C 1H P P", "K2.32.Q32.AQJ432"), "P"); // 12: 2♣ needs 15
+    assert_eq!(choose("1C 1H P P", "KQ32.32.Q2.AKJ32"), "1♠");
+    assert_eq!(choose("1C 1H P P", "K32.K32.Q32.AJ32"), "1NT"); // 13, hearts stopped
+    // Long in theirs, nothing to show: pass.
+    assert_eq!(choose("1S 2H P P", "AKJ32.KJ32.Q32.2"), "P");
+    // After a reopening, the cue raise's answers are in the suit raised.
+    assert_eq!(choose("1C 1H P P 1S P 2H P", "KQ32.32.Q2.AJ432"), "3♠"); // 12
+    assert_eq!(choose("1C 1H P P 1S P 2H P", "KQ32.32.Q2.AKJ32"), "4♠"); // 15: game values
+}
