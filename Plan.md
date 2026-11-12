@@ -416,11 +416,21 @@ The shifted range is a plain `hcp` predicate in the compiled rule, so what each 
 
 **First answers** (`leo_standard/competition.rs`), before the auction is complex. A node can bid Pass on purpose (the penalty pass), which shares the position's default pass, and can need a stopper in every suit the opponents have bid (`.stops_their_suits()`).
 
-- After a takeout double, (1x)-X-(P)-?: penalty pass (9-11, 6+ of theirs; 5+ vulnerable once vulnerability is public); cue bid (game values opposite the double, so 12+ over a direct one; a four-card unbid major; game forcing); the longest unbid suit, cheapest 0-8, a jump 9-11, a double jump 12+ (a minor: with a major, cue-bid); notrump. With a four-card unbid major a suit comes before notrump, else notrump first.
+- After a takeout double, (1x)-X-(P)-?: penalty pass (9-11, 6+ of theirs; 5+ vulnerable once vulnerability is public); cue bid (game values opposite the double, so 12+ over a direct one; a four-card unbid major; game forcing); the longest unbid suit, cheapest 0-8, a jump 9-11, a double jump 12+ (a minor: with a major, cue-bid); notrump. The suit bands move whole with the price (`Strength::band`, `.strength_band`): +3 for each level above two partner answers at, so over a weak two 0-11 cheapest, 12-14 a jump; the situation doesn't move them, and a band from 0 stays from 0. A major jump is only made over a one-level opening (higher, 12+ with the major cue-bids). With a four-card unbid major a suit comes before notrump, else notrump first.
 - Shared by the advancer (partner overcalled a suit) and the responder (they overcalled or doubled partner's natural one of a suit), in order: cue raise (10+, a fit, invites), competitive jump raise (5-7, 4+, pre-emptive), competitive raise (6-9, a fit), new suit (8+, 5+, +3 a level above one), notrump, negative double (responder only: 8-10, 3+ in both unbid suits).
 - **Notrump** with their suits stopped, from partner's shown minimum: 1NT at a combined 18, 2NT at 23, 3NT at 25 (over a 12+ takeout double: 6-10, 11-12, 13+; over a one-level overcall, 8+: 10-14, 15-16, 17+). The responder's are free bids: 2 more for 1NT, 1 more for 2NT (over a 12+ opening: 8-11, 12, 13+).
 - Over a cue raise: 3 of our suit declines, 4 accepts (game values, opposite an invitation).
 - Placeholders, until the takeout cue bid's continuations are written: the doubler bids 4 of an unbid major with a proven fit, else 3NT. The cue bid needs game values opposite the double, so 12+ over a direct double; in the balancing seat, opposite a passed advancer, the pair may hold only 24.
+
+**Strong doubler's rebid** (`overcalls::strong_double_rebid`): cheapest, never in their suit: a 4+ major, else a 5+ minor, else notrump (every other hand, so no stopper). The strong double is always 18+: situations only lower the minimum of bids near their thresholds (the takeout double's, the overcall's), and the rebid repeats the 18+.
+
+**Price: every bid whose level varies pays 3 a level** (`Cost`): the overcall and competitive new suit above 1; the competitive raise and cue raise above 2; the competitive jump raise above 3; the takeout and negative doubles for each level above two partner must answer at; the takeout answers as a whole band. Fixed-level bids don't pay: 1NT overcall, jump overcall (always 2), strong double (18+ anywhere). A raise to 4♥ over 2♠-3♥ needs 12 and stops at 9, so never; a price that crosses the maximum just takes the bid off offer there. Answers are priced only (`.strength_priced`): the overcaller's situations don't move them. A bid whose price leaves no range isn't on offer there, like an illegal call.
+
+**Known jank, getting to game in competition** (not yet fixed):
+
+- Over a cue raise the decline is always 3 of our suit; it should probably be the cheapest (P 1♣ P P 1♥ P 2♣ P: 2♥). A balancing 1♥ by a passed hand can never accept (14 needed opposite 10+), and the cue raiser has nothing written after a decline.
+- Opener has nothing after responder's competitive new suit: 1♣-(2♠)-3♥ (14, five hearts) is passed by a 14-count with three hearts, missing 28 combined and a fit. Three players have acted, so it's soup.
+- Responder has nothing over a weak-two opening's interference (only one-level openings are answered).
 
 Next: the part-score fight in the soup, the opening side's other answers (redouble, opener's rebids), and total tricks (3 HCP ~ one more trump ~ one trick).
 

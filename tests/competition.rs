@@ -32,6 +32,15 @@ fn after_a_takeout_double() {
 }
 
 #[test]
+fn over_a_weak_two_the_takeout_answers_move_up_a_band() {
+    // Partner must answer at the 3 level: +3 to each band, so 0-11 cheapest.
+    assert_eq!(choose("2S X P", "432.5432.5432.32"), "3♥"); // 0
+    assert_eq!(choose("2S X P", "432.KJ32.Q432.K2"), "3♥"); // 9: no longer a jump to game
+    assert_eq!(choose("2S P P X P", "JT4.QJT2.J842.A8"), "3♥"); // 9, the practice deal that bid 4♥
+    assert_eq!(choose("2S X P", "32.K32.A2.KQJ432"), "4♣"); // 13, no spade stopper: a jump
+}
+
+#[test]
 fn the_advancer_over_an_overcall() {
     assert_eq!(choose("1H 1S P", "K32.432.Q432.J32"), "2♠"); // 6, three spades: raise
     assert_eq!(choose("1H 1S P", "Q432.432.K432.32"), "3♠"); // 5, four spades: jump
@@ -66,4 +75,24 @@ fn preempts_need_the_opponents_to_hold_game_values() {
     // Three passes leave both opponents with 11 at most: no weak two.
     assert_eq!(choose("P P P", "KJ932.32.Q432.32"), "P");
     assert_eq!(choose("", "KJ932.32.Q432.32"), "2♠");
+}
+
+#[test]
+fn a_competitive_raise_pays_for_its_level() {
+    // 2♠ 3♥ P: the cheapest raise is 4♥, which needs 12 (6, +3 a level above
+    // two) and stops at 9, so a 7-count with three hearts passes.
+    assert_eq!(choose("2S 3H P", "KQ74.762.Q53.653"), "P");
+    assert_eq!(choose("1H 1S", "32.K32.Q432.J432"), "2♥"); // 6 at the 2 level
+}
+
+#[test]
+fn the_strong_doubler_bids_again() {
+    // The strong double is always 18+: 16 in the balancing seat over a weak
+    // two overcalls (11+ at the 3 level), and 19 doubles then shows its minor.
+    assert_eq!(choose("2H P P", "KT.AJ6.AQJ852.J4"), "3♦");
+    assert_eq!(choose("2H P P", "KT.AJ6.AKQJ52.A4"), "X");
+    assert_eq!(choose("2H P P X P 3C P", "KT.AJ6.AKQJ52.A4"), "3♦");
+    // 19 with four spades, then with nothing to show: notrump.
+    assert_eq!(choose("1H X P 2C P", "AK32.32.AK32.KQ2"), "2♠");
+    assert_eq!(choose("1H X P 2C P", "AK2.KQ2.AK32.Q32"), "2NT");
 }

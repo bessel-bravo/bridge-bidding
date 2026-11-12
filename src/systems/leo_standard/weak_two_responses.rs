@@ -7,11 +7,12 @@
 //!
 //! Responder then bids game in a fit or 3NT with game values, and over a
 //! minimum signs off in 3 of opener's major without them.  Opposite a maximum
-//! 15+ is always game values; opposite a minimum it takes 17.
+//! 15+ is always game values; opposite a minimum it takes 18 (24 combined).
 
 use super::major_games::after;
 use crate::abstractions::vocabulary::{at_least, hcp};
-use crate::constraint::all;
+use crate::abstractions::knowledge::game_values;
+use crate::constraint::{all, not};
 use crate::system::author::{
     Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
 };
@@ -20,12 +21,15 @@ use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
 
 /// Over a multi minimum: 3 of opener's major, without game values
+///
+/// Written from game values, not a fixed range, so no hand falls between it
+/// and game: "16 or fewer" left a 17 passing the artificial 3♣ (game takes 18).
 fn multi_sign_off(name: &str, answer: &str, strain: Strain) -> FixedNode {
     GenericNode::new(name)
-        .notes("Under 17 HCP: no game opposite a minimum.")
+        .notes("Without game values: 3 of opener's major, never a pass of the artificial answer.")
         .available(after(Role::Responder, &[answer]))
         .bid(3, strain)
-        .when(hcp(..=16))
+        .when(not(game_values()))
 }
 
 // ---------------------------------------------------------------------------
@@ -74,11 +78,11 @@ pub fn five_four_maximum() -> SuitedNode {
 #[must_use]
 pub fn five_four_sign_off() -> SuitedNode {
     GenericNode::new("five-four minimum: 3M")
-        .notes("Under 17 HCP: no game opposite a minimum.")
+        .notes("Without game values: 3 of opener's major.")
         .available(after(Role::Responder, &["five-four ask: minimum"]))
         .for_each_suit(SuitRole::PartnerFirst)
         .bid(3, SUIT)
-        .when(|_| hcp(..=16))
+        .when(|_| not(game_values()))
 }
 
 // ---------------------------------------------------------------------------

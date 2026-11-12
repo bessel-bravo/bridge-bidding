@@ -59,6 +59,8 @@ pub enum SuitRole {
     PartnerFirst,
     /// Suits whose cheapest bid is at this level
     CheapestAt(u8),
+    /// Suits the opponents haven't bid
+    NotOpponent,
 }
 
 impl SuitRole {
@@ -82,6 +84,9 @@ impl SuitRole {
             Self::Except(except) => Suit::DESC.into_iter().filter(|suit| *suit != except).collect(),
             Self::SecondSuit => six_plus_five_four_separable(view),
             Self::PartnerFirst => view.partner_suits.first().copied().into_iter().collect(),
+            Self::NotOpponent => {
+                Suit::DESC.into_iter().filter(|suit| !view.opponent_suits.contains(suit)).collect()
+            }
             Self::CheapestAt(level) => {
                 Suit::DESC.into_iter().filter(|&suit| cheapest_level(view, suit) == Some(level)).collect()
             }
@@ -530,6 +535,12 @@ impl GenericNode {
     /// A node with a [`Strength`] gets its HCP range here, shifted by the
     /// situation and the price of each call.
     pub(super) fn bind(&self, view: &AuctionView<'_>, auction: &Auction, adjust: &Adjustments) -> Vec<Bound> {
+        // A price that leaves no range takes the bid off offer here, as if it
+        // were illegal: a competitive raise to the 4 level (12-9), say.
+        let priced = |call: Call| match &self.extra.strength {
+            Some(strength) => strength.range(adjust.shift(view, strength, call)).is_some(),
+            None => true,
+        };
         let bound = |suits: Vec<Suit>, call: Call, when: Pred| {
             let mut eligible = match &self.extra.strength {
                 Some(strength) => all(vec![strength.hands(adjust.shift(view, strength, call)), when]),
@@ -555,13 +566,14 @@ impl GenericNode {
             Bids::Generic { slots, level, target, when, .. } => bindings(slots, view)
                 .into_iter()
                 .filter_map(|suits| {
-                    let call = target.call(*level, Some(suits[0]), auction)?;
+                    let call = target.call(*level, Some(suits[0]), auction).filter(|call| priced(*call))?;
                     let eligible = when(&suits);
                     Some(bound(suits, call, eligible))
                 })
                 .collect(),
             Bids::Fixed { level, target, when } => target
                 .call(*level, None, auction)
+                .filter(|call| priced(*call))
                 .map(|call| bound(Vec::new(), call, when.clone()))
                 .into_iter()
                 .collect(),
@@ -843,6 +855,22 @@ impl<B: Binding> SuitedNode<B> {
         self
     }
 
+    /// An HCP range whose minimum moves with the price only, not the
+    /// situation: answers like a competitive raise
+    #[must_use]
+    pub fn strength_priced(mut self, range: impl core::ops::RangeBounds<u8>, cost: Cost) -> Self {
+        self.extra.strength = Some(Strength::priced(range, cost));
+        self
+    }
+
+    /// An HCP range that moves whole with the price (maximum too), and not
+    /// with the situation: answers sized relative to the level
+    #[must_use]
+    pub fn strength_band(mut self, range: impl core::ops::RangeBounds<u8>, cost: Cost) -> Self {
+        self.extra.strength = Some(Strength::band(range, cost));
+        self
+    }
+
     /// Made to take the opponents' room, not to describe a good hand: only
     /// available while the opponents may hold game values (see
     /// [`Adjustments::preempt_needs`])
@@ -954,6 +982,22 @@ impl FixedNode {
     #[must_use]
     pub fn strength(mut self, range: impl core::ops::RangeBounds<u8>, cost: Cost) -> Self {
         self.extra.strength = Some(Strength::new(range, cost));
+        self
+    }
+
+    /// An HCP range whose minimum moves with the price only, not the
+    /// situation: answers like a competitive raise
+    #[must_use]
+    pub fn strength_priced(mut self, range: impl core::ops::RangeBounds<u8>, cost: Cost) -> Self {
+        self.extra.strength = Some(Strength::priced(range, cost));
+        self
+    }
+
+    /// An HCP range that moves whole with the price (maximum too), and not
+    /// with the situation: answers sized relative to the level
+    #[must_use]
+    pub fn strength_band(mut self, range: impl core::ops::RangeBounds<u8>, cost: Cost) -> Self {
+        self.extra.strength = Some(Strength::band(range, cost));
         self
     }
 

@@ -9,7 +9,7 @@
 //! |---|---|---|
 //! | Penalty pass | 9-11, 6+ in their suit (5+ vulnerable, once vulnerability is public) | P |
 //! | Cue bid | game values opposite the double (12+ over a direct one), a four-card unbid major; game forcing | their suit, cheapest |
-//! | Suit | longest unbid suit: 0-8 cheapest, 9-11 a jump, 12+ a double jump (a minor: with a major, cue-bid) | |
+//! | Suit | longest unbid suit: 0-8 cheapest, 9-11 a jump, 12+ a double jump (a minor: with a major, cue-bid); +3 to the band for each level above two partner answers at | |
 //! | Notrump | their suit stopped: the shared notrump nodes below (6-10, 11-12, 13+) | |
 //!
 //! With a four-card unbid major a suit comes before notrump, else notrump
@@ -20,12 +20,12 @@
 //!
 //! | Node | Hands | Call |
 //! |---|---|---|
-//! | Cue raise | 10+, a fit; invites | their suit, cheapest |
-//! | Competitive jump raise | 5-7, 4+ support, a fit; pre-emptive | partner's suit, a jump |
-//! | Competitive raise | 6-9, a fit | partner's suit, cheapest |
+//! | Cue raise | 10+, a fit; invites; +3 a level above two | their suit, cheapest |
+//! | Competitive jump raise | 5-7, 4+ support, a fit; pre-emptive; +3 a level above three | partner's suit, a jump |
+//! | Competitive raise | 6-9, a fit; +3 to the minimum a level above two | partner's suit, cheapest |
 //! | Competitive new suit | 8+, 5+ cards; +3 a level above one | cheapest |
 //! | Notrump | their suits stopped, by combined HCP proven | 1NT, 2NT, 3NT |
-//! | Negative double | responder only: 8-10, 3+ in both unbid suits | X |
+//! | Negative double | responder only: 8-10, 3+ in both unbid suits; +3 a level above two opener must answer at | X |
 //!
 //! Notrump reads partner's shown minimum: 1NT needs a combined 18, 2NT 23,
 //! 3NT 25 (over a takeout double, 12+: 6-10, 11-12, 13+).  The responder's
@@ -33,8 +33,10 @@
 //!
 //! Over a cue raise, partner declines at the 3 level and accepts at the 4.
 
+use core::ops::RangeBounds;
+use crate::system::adjust::Cost;
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
-use crate::abstractions::vocabulary::{at_least, hcp};
+use crate::abstractions::vocabulary::{at_least, hcp, longer};
 use crate::constraint::{Pred, all, always, any, never, not, partnership};
 use crate::system::author::{
     Bound, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitRole, SuitedNode, longest_then_higher,
@@ -113,14 +115,25 @@ pub fn takeout_cue_bid() -> SuitedNode {
         .contested()
 }
 
-fn takeout_suit(name: &str, notes: &str, within: SuitRole, jumps: u8, strength: Pred) -> SuitedNode {
+/// Over 1x the ranges stand; each level partner must bid above two to name
+/// the lowest unbid suit adds 3 to the whole band (over 2♠: 0-11 cheapest,
+/// 12-14 a jump), as it does to the double
+fn takeout_suit(
+    name: &str,
+    notes: &str,
+    available: Available,
+    within: SuitRole,
+    jumps: u8,
+    strength: impl RangeBounds<u8>,
+) -> SuitedNode {
     GenericNode::new(name)
         .notes(notes)
-        .available(after_takeout())
+        .available(available)
         .for_each_suit(SuitRole::Unbid)
         .within(within)
         .bid_jump(jumps, SUIT)
-        .when(move |_| strength.clone())
+        .when(|_| always())
+        .strength_band(strength, Cost::Advance)
         .discriminate_suits(longest_then_higher())
         .contested()
 }
@@ -128,13 +141,22 @@ fn takeout_suit(name: &str, notes: &str, within: SuitRole, jumps: u8, strength: 
 /// The longest unbid suit, cheapest: 0-8
 #[must_use]
 pub fn takeout_cheapest() -> SuitedNode {
-    takeout_suit("takeout: cheapest suit", "0-8 HCP: the longest unbid suit, cheapest.", SuitRole::Any, 0, hcp(..=8))
+    takeout_suit("takeout: cheapest suit", "0-8 HCP: the longest unbid suit, cheapest.", after_takeout(), SuitRole::Any, 0, ..=8)
 }
 
-/// The longest unbid suit, a jump: 9-11
+/// The longest unbid suit, a minor, a jump: 9-11
 #[must_use]
 pub fn takeout_jump() -> SuitedNode {
-    takeout_suit("takeout: jump", "9-11 HCP: the longest unbid suit, a jump.", SuitRole::Any, 1, hcp(9..=11))
+    let notes = "9-11 HCP: the longest unbid suit, a minor, a jump.";
+    takeout_suit("takeout: jump", notes, after_takeout(), SuitRole::Minor, 1, 9..=11)
+}
+
+/// The longest unbid suit, a major, a jump: 9-11, only over a one-level
+/// opening, since higher the band reaches 12 and a major cue-bids
+#[must_use]
+pub fn takeout_major_jump() -> SuitedNode {
+    let notes = "9-11 HCP: the longest unbid suit, a major, a jump. Over a two-level opening, 12+: cue-bid.";
+    takeout_suit("takeout: major jump", notes, after_takeout().and(opening_level(1)), SuitRole::Major, 1, 9..=11)
 }
 
 /// The longest unbid suit, a double jump: 12+, so only ever a minor, since
@@ -142,7 +164,7 @@ pub fn takeout_jump() -> SuitedNode {
 #[must_use]
 pub fn takeout_double_jump() -> SuitedNode {
     let notes = "12+ HCP: the longest unbid suit, a double jump. Only a minor: with a four-card major, cue-bid.";
-    takeout_suit("takeout: double jump", notes, SuitRole::Minor, 2, hcp(12..))
+    takeout_suit("takeout: double jump", notes, after_takeout(), SuitRole::Minor, 2, 12..)
 }
 
 // ---------------------------------------------------------------------------
@@ -157,7 +179,8 @@ pub fn cue_raise() -> SuitedNode<[Suit; 2]> {
         .for_each_suit(SuitRole::Opponent)
         .with_suit(SuitRole::PartnerLast)
         .bid_cheapest(SUIT)
-        .when(|[_, ours]| all(vec![hcp(10..), fit(ours)]))
+        .when(|[_, ours]| fit(ours))
+        .strength_priced(10.., Cost::Above(2))
         .invites(Goal::MajorGame)
         .artificial()
         .contested()
@@ -171,20 +194,23 @@ pub fn competitive_jump_raise() -> SuitedNode {
         .available(shared())
         .for_each_suit(SuitRole::PartnerLast)
         .bid_jump(1, SUIT)
-        .when(|ours| all(vec![hcp(5..=7), at_least(ours, 4), fit(ours)]))
+        .when(|ours| all(vec![at_least(ours, 4), fit(ours)]))
+        .strength_priced(5..=7, Cost::Above(3))
         .preemptive()
         .contested()
 }
 
-/// Partner's suit, cheapest: 6-9 with a fit
+/// Partner's suit, cheapest: 6-9 with a fit, the minimum rising 3 a level
+/// above two (the situation doesn't move it)
 #[must_use]
 pub fn competitive_raise() -> SuitedNode {
     GenericNode::new("competitive raise")
-        .notes("6-9 HCP with a fit in partner's suit: the cheapest raise.")
+        .notes("6-9 HCP with a fit in partner's suit: the cheapest raise; 3 more for each level above two (4♥ needs 12, so never).")
         .available(shared())
         .for_each_suit(SuitRole::PartnerLast)
         .bid_cheapest(SUIT)
-        .when(|ours| all(vec![hcp(6..=9), fit(ours)]))
+        .when(fit)
+        .strength_priced(6..=9, Cost::Above(2))
         .contested()
 }
 
@@ -197,7 +223,7 @@ pub fn competitive_new_suit() -> SuitedNode {
         .for_each_suit(SuitRole::Unbid)
         .bid_cheapest(SUIT)
         .when(|suit| at_least(suit, 5))
-        .strength(8.., crate::system::adjust::Cost::BidLevel)
+        .strength_priced(8.., Cost::Above(1))
         .discriminate_suits(longest_then_higher())
         .contested()
 }
@@ -256,8 +282,9 @@ pub fn negative_double() -> SuitedNode<[Suit; 2]> {
         .double()
         .when(|[theirs, ours]| {
             let unbid = Suit::ASC.into_iter().filter(|suit| *suit != theirs && *suit != ours);
-            all(core::iter::once(hcp(8..=10)).chain(unbid.map(|suit| at_least(suit, 3))).collect())
+            all(unbid.map(|suit| at_least(suit, 3)).collect())
         })
+        .strength_priced(8..=10, Cost::Advance)
         .contested()
 }
 
@@ -297,6 +324,14 @@ fn after_cue_raise() -> Available {
 }
 
 /// 3 of our suit: no game values
+///
+/// TODO(fix): declining should probably be the cheapest bid in our suit
+/// (`bid_cheapest(SUIT)`), not always the 3 level: over a cue raise in a
+/// lower suit (P 1♣ P P 1♥ P 2♣ P) the natural decline is 2♥, and 3♥ is a
+/// level too high.  Related concern: getting to game through competition is
+/// janky for now.  Here the balancing 1♥ (5-11, a passed hand) can never
+/// accept (24 opposite 10+ needs 14), so the decline is automatic even at the
+/// top of the range, and the cue raiser has nothing written after a decline.
 #[must_use]
 pub fn cue_raise_decline() -> SuitedNode {
     GenericNode::new("cue raise: decline")
@@ -330,6 +365,7 @@ pub fn nodes() -> Vec<GenericNode> {
         takeout_cue_bid().into(),
         takeout_cheapest().into(),
         takeout_jump().into(),
+        takeout_major_jump().into(),
         takeout_double_jump().into(),
         cue_raise().into(),
         competitive_jump_raise().into(),
@@ -345,7 +381,7 @@ pub fn nodes() -> Vec<GenericNode> {
     nodes
 }
 
-const TAKEOUT_SUITS: [&str; 3] = ["takeout: cheapest suit", "takeout: jump", "takeout: double jump"];
+const TAKEOUT_SUITS: [&str; 4] = ["takeout: cheapest suit", "takeout: jump", "takeout: major jump", "takeout: double jump"];
 
 fn is_notrump(bound: &Bound) -> bool {
     matches!(bound.call, Call::Bid(bid) if bid.strain == Strain::Notrump)
@@ -373,6 +409,16 @@ pub fn discriminators() -> Vec<Discriminator> {
             match (is_notrump(x), is_notrump(y)) {
                 (false, true) => major(y),
                 (true, false) => not(major(x)),
+                _ => never(),
+            }
+        }),
+        // The jump is two nodes (minors, and majors only over one level); between them, as within one.
+        Discriminator::new("takeout jump: longest, then higher", &["takeout: jump", "takeout: major jump"], |x, y| {
+            match (x.suit(), y.suit()) {
+                (Some(a), Some(b)) => {
+                    let higher = if a > b { always() } else { never() };
+                    any(vec![longer(a, b), all(vec![not(longer(b, a)), higher])])
+                }
                 _ => never(),
             }
         }),

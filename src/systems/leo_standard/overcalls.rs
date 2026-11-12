@@ -14,7 +14,7 @@
 //!
 //! Ties go in that order.  Situations, the first that applies deciding:
 //! the balancing seat (1♠-P-P-?) and a two-level opening (2♥-? and
-//! 2♥-P-P-?) take 3 off every minimum.
+//! 2♥-P-P-?) take 3 off every minimum but the strong double's (always 18+).
 //!
 //! The opening must be natural: the opener showed 2+ cards in its suit, so
 //! not over the multi, a strong 2♣ or notrump (later).  Minor stoppers are
@@ -27,7 +27,7 @@ use crate::constraint::{all, always};
 use crate::system::adjust::{Adjustment, Cost};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
 use crate::system::available::{
-    Available, balancing, bid_count, has_acted, natural_opening, opening_level, role,
+    Available, balancing, bid_count, has_acted, has_bid, last_bid_was, natural_opening, opening_level, role,
 };
 use crate::system::view::{Role, Who};
 use contract_bridge::{Strain, Suit};
@@ -56,6 +56,10 @@ pub fn notrump_overcall() -> SuitedNode {
 }
 
 /// X: 18+, any shape, and will bid again
+///
+/// Always 18+: the situation's discount is for bids near the thresholds, so
+/// only the takeout double's minimum goes down.  Its rebid
+/// ([`strong_double_rebid`]) repeats the same strength.
 #[must_use]
 pub fn strong_double() -> FixedNode {
     GenericNode::new("strong double")
@@ -63,7 +67,50 @@ pub fn strong_double() -> FixedNode {
         .available(overcaller())
         .double()
         .when(always())
-        .strength(18.., Cost::Free)
+        .strength_priced(STRONG, Cost::Free)
+}
+
+/// The strong double's strength, which its rebid repeats
+const STRONG: core::ops::RangeFrom<u8> = 18..;
+
+/// My only call so far was a double, and partner didn't cue-bid (the
+/// placeholders answer that)
+fn after_my_double() -> Available {
+    role(Role::Overcaller)
+        .and(has_acted(Who::Me))
+        .and(!has_bid(Who::Me))
+        .and(!last_bid_was(Who::Partner, "takeout: cue bid"))
+}
+
+/// The strong doubler bids again, cheapest, never in their suit: a 4+ major,
+/// else a 5+ minor, else notrump (every other hand, so no stopper needed)
+#[must_use]
+pub fn strong_double_rebid() -> Vec<GenericNode> {
+    let suit = |name: &str, notes: &str, within: SuitRole, length: u8| -> GenericNode {
+        GenericNode::new(name)
+            .notes(notes)
+            .available(after_my_double())
+            .for_each_suit(SuitRole::NotOpponent)
+            .within(within)
+            .bid_cheapest(SUIT)
+            .when(move |suit| at_least(suit, length))
+            .strength_priced(STRONG, Cost::Free)
+            .discriminate_suits(longest_then_higher())
+            .contested()
+            .into()
+    };
+    vec![
+        suit("strong double: major", "The strong double's rebid: a four-card or longer major, cheapest.", SuitRole::Major, 4),
+        suit("strong double: minor", "The strong double's rebid: a five-card or longer minor, cheapest.", SuitRole::Minor, 5),
+        GenericNode::new("strong double: notrump")
+            .notes("The strong double's rebid without a four-card major or five-card minor: notrump, cheapest.")
+            .available(after_my_double())
+            .bid_cheapest(Strain::Notrump)
+            .when(always())
+            .strength_priced(STRONG, Cost::Free)
+            .contested()
+            .into(),
+    ]
 }
 
 /// 2 of a higher suit, jumping: 6-10 with six or more
@@ -90,7 +137,7 @@ pub fn overcall() -> SuitedNode {
         .for_each_suit(SuitRole::Unbid)
         .bid_cheapest(SUIT)
         .when(|suit| at_least(suit, 5))
-        .strength(8..=16, Cost::BidLevel)
+        .strength(8..=16, Cost::Above(1))
         .discriminate_suits(longest_then_higher())
 }
 
@@ -119,6 +166,9 @@ pub fn nodes() -> Vec<GenericNode> {
         overcall().into(),
         takeout_double().into(),
     ]
+    .into_iter()
+    .chain(strong_double_rebid())
+    .collect()
 }
 
 /// The overcaller's order
@@ -127,6 +177,8 @@ pub fn discriminators() -> Vec<Discriminator> {
     vec![
         Discriminator::in_order(&["1NT overcall", "strong double", "jump overcall", "overcall", "takeout double"])
             .named("overcaller: 1NT, strong double, jump overcall, overcall, takeout double"),
+        Discriminator::in_order(&["strong double: major", "strong double: minor", "strong double: notrump"])
+            .named("strong double: a major, a minor, notrump"),
     ]
 }
 

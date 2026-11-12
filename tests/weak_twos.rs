@@ -94,3 +94,18 @@ fn opener_always_answers_the_ask() {
     assert!(found.iter().all(|(auction, _)| *auction != calls("2D P 2N P")), "{found:?}");
     assert_eq!(choose("2D P 2N P", "AKQ2.AK2.KQ2.J32"), "7NT");
 }
+
+/// Responder never passes an artificial minimum answer: the sign-off and
+/// the games take every hand (a 17 used to fall between them and pass 3♣)
+#[test]
+fn responder_never_passes_the_artificial_answers() {
+    use bridge_bidding::prove::falls_back_to_pass;
+    let universe = Universe::new();
+    let found = falls_back_to_pass(&mine::authored(), &universe, &["multi minimum: 3♥", "multi minimum: 3♠"]);
+    assert_eq!(found, Vec::new());
+
+    let universe = Universe::new();
+    let system = compile(&mine::authored(), &universe).system;
+    let state = HandState::of("Q76.982.AKQT.KQJ".parse().unwrap()).unwrap();
+    assert_eq!(system.choose(&calls("2D P 2N P 3C P"), &state).unwrap().call.to_string(), "3♥"); // 17
+}

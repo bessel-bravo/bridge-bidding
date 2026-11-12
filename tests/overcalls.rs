@@ -38,7 +38,7 @@ fn the_balancing_seat_takes_three_off() {
     assert_eq!(choose("1S P P", "32.KJ932.A32.432"), "2♥"); // 8
     assert_eq!(choose("1S P P", "32.KJ932.Q32.432"), "P"); // 6
     assert_eq!(choose("1S P P", "2.K432.A432.Q432"), "X"); // 9, takeout shape
-    assert_eq!(choose("1S P P", "2.AK32.A432.KQ32"), "X"); // 16: strong or takeout, the same call
+    assert_eq!(choose("1S P P", "2.AK32.A432.KQ32"), "X"); // 16: takeout (the strong double stays 18+)
 }
 
 #[test]

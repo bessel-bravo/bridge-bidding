@@ -29,8 +29,9 @@ use core::ops::{Bound, RangeBounds};
 pub enum Cost {
     /// Nothing: the bid is only made at one level
     Free,
-    /// Each level of the bid above the one level: an overcall
-    BidLevel,
+    /// Each level of the bid above this one: an overcall counts from 1, a
+    /// raise from 2
+    Above(u8),
     /// Each level above two that partner must bid to name the lowest unbid
     /// suit: a takeout double (1♥ and 1♦ cost nothing, 2♠ one level, 3♠ two)
     Advance,
@@ -42,8 +43,8 @@ impl Cost {
     pub fn levels(self, view: &AuctionView<'_>, call: Call) -> u8 {
         match (self, call) {
             (Self::Free, _) => 0,
-            (Self::BidLevel, Call::Bid(bid)) => bid.level.get() - 1,
-            (Self::BidLevel, _) => 0,
+            (Self::Above(base), Call::Bid(bid)) => bid.level.get().saturating_sub(base),
+            (Self::Above(_), _) => 0,
             (Self::Advance, _) => {
                 let lowest = view.unbid_suits().last().copied();
                 match (lowest, view.contract) {
@@ -68,6 +69,13 @@ pub struct Strength {
     pub max: Option<u8>,
     /// What the level costs
     pub cost: Cost,
+    /// The whole range moves with the price, maximum too, and the situation
+    /// doesn't move it: answers whose ranges are relative to the level,
+    /// like a takeout double's
+    pub band: bool,
+    /// The situation moves the minimum too; off for answers priced only by
+    /// their level, like a competitive raise
+    pub situational: bool,
 }
 
 impl Strength {
@@ -84,23 +92,49 @@ impl Strength {
             Bound::Excluded(&high) => Some(high - 1),
             Bound::Unbounded => None,
         };
-        Self { min, max, cost }
+        Self { min, max, cost, band: false, situational: true }
+    }
+
+    /// A range whose minimum moves only with the price, not the situation
+    #[must_use]
+    pub fn priced(range: impl RangeBounds<u8>, cost: Cost) -> Self {
+        Self { situational: false, ..Self::new(range, cost) }
+    }
+
+    /// A range that moves whole with the price, and ignores the situation
+    #[must_use]
+    pub fn band(range: impl RangeBounds<u8>, cost: Cost) -> Self {
+        Self { band: true, situational: false, ..Self::new(range, cost) }
     }
 
     /// The minimum after shifting it this much
     #[must_use]
     pub fn shifted_min(&self, shift: i16) -> u8 {
+        // A band from nothing stays from nothing: 0-8 over 1♥ is 0-11 over 2♠.
+        if self.band && self.min == 0 {
+            return 0;
+        }
         u8::try_from((i16::from(self.min) + shift).max(0)).unwrap_or(u8::MAX)
+    }
+
+    /// The HCP range after this shift, minimum and maximum, or none if empty
+    #[must_use]
+    pub fn range(&self, shift: i16) -> Option<(u8, Option<u8>)> {
+        let min = self.shifted_min(shift);
+        let moved = |max: u8| if self.band { u8::try_from((i16::from(max) + shift).max(0)).unwrap_or(u8::MAX) } else { max };
+        match self.max.map(moved) {
+            Some(max) if min > max => None,
+            max => Some((min, max)),
+        }
     }
 
     /// The hands strong enough after shifting the minimum this much
     #[must_use]
     pub fn hands(&self, shift: i16) -> Pred {
-        let min = self.shifted_min(shift);
-        match self.max {
-            Some(max) if min > max => never(),
-            Some(max) => hcp(min..=max),
-            None => hcp(min..),
+        match self.range(shift) {
+            None => never(),
+            Some((min, Some(max))) => hcp(min..=max),
+            Some((min, None)) => hcp(min..),
         }
     }
 }
@@ -113,7 +147,8 @@ impl fmt::Display for Strength {
         }
         match self.cost {
             Cost::Free => Ok(()),
-            Cost::BidLevel => f.write_str(", more for each level above one"),
+            Cost::Above(1) => f.write_str(", more for each level above one"),
+            Cost::Above(base) => write!(f, ", more for each level above {base}"),
             Cost::Advance => f.write_str(", more when partner must answer above two"),
         }
     }
@@ -180,7 +215,7 @@ impl Adjustments {
     /// How far a node's minimum moves for this call here: situation and price
     #[must_use]
     pub fn shift(&self, view: &AuctionView<'_>, strength: &Strength, call: Call) -> i16 {
-        let situation = self.situation(view).map_or(0, |situation| i16::from(situation.shift));
+        let situation = if !strength.situational { 0 } else { self.situation(view).map_or(0, |situation| i16::from(situation.shift)) };
         situation + i16::from(strength.cost.levels(view, call)) * i16::from(self.hcp_per_level)
     }
 }
@@ -210,8 +245,9 @@ mod tests {
 
     #[test]
     fn an_overcall_costs_its_level_above_one() {
-        assert_eq!(levels("1H", Cost::BidLevel, "1S"), 0);
-        assert_eq!(levels("1H", Cost::BidLevel, "2C"), 1);
+        assert_eq!(levels("1H", Cost::Above(1), "1S"), 0);
+        assert_eq!(levels("1H", Cost::Above(1), "2C"), 1);
+        assert_eq!(levels("2S 3H P", Cost::Above(2), "4H"), 2);
         assert_eq!(levels("1H", Cost::Free, "2C"), 0);
     }
 
@@ -223,7 +259,7 @@ mod tests {
             situations: vec![Adjustment::new("balancing", balancing(), -3)],
             ..Adjustments::default()
         };
-        let overcall = Strength::new(8..=16, Cost::BidLevel);
+        let overcall = Strength::new(8..=16, Cost::Above(1));
         let direct = AuctionView::new(&calls("1H"), &universe, &shown);
         let balancing = AuctionView::new(&calls("1H P P"), &universe, &shown);
         let two_clubs = "2C".parse().expect("a call");
@@ -233,5 +269,12 @@ mod tests {
         assert_eq!(overcall.shifted_min(-9), 0);
         assert_eq!(overcall.hands(9).set(&universe).count(), 0);
         assert_eq!(overcall.to_string(), "8-16 HCP, more for each level above one");
+
+        // A band moves whole, and the situation doesn't touch it.
+        let jump = Strength::band(9..=11, Cost::Advance);
+        let two_spades = AuctionView::new(&calls("2S X P"), &universe, &shown);
+        let shift = adjustments.shift(&two_spades, &jump, "X".parse().expect("a call"));
+        assert_eq!(shift, 3);
+        assert_eq!(jump.hands(shift).set(&universe), crate::abstractions::vocabulary::hcp(12..=14).set(&universe));
     }
 }
