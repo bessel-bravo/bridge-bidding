@@ -1,143 +1,89 @@
-//! Opener after responder's jumps and limit raises: narrow ranges and
-//! well-defined hands, so opener places the contract at once.
+//! Opener's invitations over the pre-emptive major (5-7, 6+).
 //!
-//! - Pre-emptive major (5-7, 6+): 4M with two-card support and 19+ (game is
-//!   then 24+), 3NT with 19+ and less; else pass.
-//! - Minor jump raise (6-10, 5+ support): 3NT with 18+; else pass.
-//! - Invitational jump (11-12, 6+): with 13+, 4 of a major opener holds six
-//!   of, else 3NT; with 12, pass.
-//! - Jump raise of a major (6-10, 4+ support): 4M with 15+.
-//! - Splinter (10-12, 4+ support): 4M, which shape makes good from 22.
+//! 20+ is game (the generic nodes); 18-19 holds 23-26, so it invites:
+//!
+//! - 3M with a fit (two or more): every balanced hand lands here, since the
+//!   pre-empt shows six.
+//! - 3 of a minor with five or more and no fit (so 5-4 or 6+).
+//! - 2NT: any other 18-19, the catch-all.
+//!
+//! Responder accepts through the generic games (24 proven opposite an
+//! invitation: 6-7), and otherwise signs off in 3M over 2NT or 3m.
 
 use super::major_games::after;
-use crate::abstractions::knowledge::fit;
+use crate::abstractions::knowledge::{fit, game_values};
 use crate::abstractions::vocabulary::{at_least, hcp};
-use crate::constraint::{all, always};
-use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode};
+use crate::constraint::{all, not};
+use crate::system::author::{
+    Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher,
+};
 use crate::system::goal::Goal;
 use crate::system::view::Role;
-use contract_bridge::Strain;
+use contract_bridge::{Strain, Suit};
 
-const MAJOR: Goal = Goal::MajorGame;
-const NOTRUMP: Goal = Goal::NotrumpGame;
-
-/// Over the pre-emptive major: 4M with a fit and 19+
-#[must_use]
-pub fn preempt_game() -> SuitedNode {
-    GenericNode::new("pre-empt: game in the fit")
-        .notes("19+ HCP with two or more of partner's major.")
-        .available(after(Role::Opener, &["pre-emptive major"]))
-        .for_each_suit(SuitRole::PartnerLast)
-        .bid(4, SUIT)
-        .when(|suit| all(vec![hcp(19..), fit(suit)]))
-        .to_play(MAJOR)
+fn after_preempt() -> crate::system::available::Available {
+    after(Role::Opener, &["pre-emptive major"])
 }
 
-/// Over the pre-emptive major: 3NT with 19+ and no fit
+/// 3M: 18-19 with a fit, inviting
+#[must_use]
+pub fn preempt_raise() -> SuitedNode {
+    GenericNode::new("pre-empt: 3M")
+        .notes("18-19 HCP with two or more in partner's major: invites.")
+        .available(after_preempt())
+        .for_each_suit(SuitRole::PartnerLast)
+        .bid(3, SUIT)
+        .when(|suit| all(vec![hcp(18..=19), fit(suit)]))
+        .invites(Goal::MajorGame)
+}
+
+/// 3m: 18-19, no fit, five or more in the minor
+#[must_use]
+pub fn preempt_minor() -> SuitedNode<[Suit; 2]> {
+    GenericNode::new("pre-empt: 3m")
+        .notes("18-19 HCP without a fit, and five or more in the minor bid (so 5-4 or 6+): invites.")
+        .available(after_preempt())
+        .for_each_suit(SuitRole::Minor)
+        .with_suit(SuitRole::PartnerLast)
+        .bid(3, SUIT)
+        .when(|[minor, major]| all(vec![hcp(18..=19), not(fit(major)), at_least(minor, 5)]))
+        .discriminate_suits(longest_then_higher())
+        .invites(Goal::NotrumpGame)
+}
+
+/// 2NT: any other 18-19, inviting
 #[must_use]
 pub fn preempt_notrump() -> FixedNode {
-    GenericNode::new("pre-empt: 3NT")
-        .notes("19+ HCP without two of partner's major.")
-        .available(after(Role::Opener, &["pre-emptive major"]))
-        .bid(3, Strain::Notrump)
-        .when(hcp(19..))
-        .to_play(NOTRUMP)
+    GenericNode::new("pre-empt: 2NT")
+        .notes("18-19 HCP without a fit or a minor to show: invites.")
+        .available(after_preempt())
+        .bid(2, Strain::Notrump)
+        .when(hcp(18..=19))
+        .invites(Goal::NotrumpGame)
 }
 
-/// Over the minor jump raise: 3NT with 18+
+/// 3M over 2NT or 3m: without game values, back to the six-card major
 #[must_use]
-pub fn minor_raise_notrump() -> FixedNode {
-    GenericNode::new("minor jump raise: 3NT")
-        .notes("18+ HCP: 24+ opposite 6-10.")
-        .available(after(Role::Opener, &["minor jump raise"]))
-        .bid(3, Strain::Notrump)
-        .when(hcp(18..))
-        .to_play(NOTRUMP)
-}
-
-/// Over the invitational jump: 4 of my major with six, 13+
-#[must_use]
-pub fn invitational_jump_major() -> SuitedNode {
-    GenericNode::new("invitational jump: 4M")
-        .notes("13+ HCP with six cards in my major.")
-        .available(after(Role::Opener, &["invitational jump"]))
+pub fn preempt_sign_off() -> SuitedNode {
+    GenericNode::new("pre-empt: sign off")
+        .notes("Without game values (5 opposite 18-19): 3 of my major.")
+        .available(after(Role::Responder, &["pre-empt: 2NT", "pre-empt: 3m"]))
         .for_each_suit(SuitRole::Own)
-        .within(SuitRole::Major)
-        .bid(4, SUIT)
-        .when(|suit| all(vec![hcp(13..), at_least(suit, 6)]))
-        .accepts(MAJOR)
-}
-
-/// Over the invitational jump into a major: game in partner's major with a fit
-#[must_use]
-pub fn invitational_jump_raise() -> SuitedNode {
-    GenericNode::new("invitational jump: raise")
-        .notes("13+ HCP with a fit in partner's major.")
-        .available(after(Role::Opener, &["invitational jump"]))
-        .for_each_suit(SuitRole::PartnerLast)
-        .within(SuitRole::Major)
-        .bid(4, SUIT)
-        .when(|suit| all(vec![hcp(13..), fit(suit)]))
-        .accepts(MAJOR)
-}
-
-/// Over the invitational jump: 3NT with 13+
-#[must_use]
-pub fn invitational_jump_notrump() -> FixedNode {
-    GenericNode::new("invitational jump: 3NT")
-        .notes("13+ HCP: 24+ opposite 11-12.")
-        .available(after(Role::Opener, &["invitational jump"]))
-        .bid(3, Strain::Notrump)
-        .when(hcp(13..))
-        .accepts(NOTRUMP)
-}
-
-/// Over the jump raise of a major: 4M with 15+
-#[must_use]
-pub fn jump_raise_game() -> SuitedNode {
-    GenericNode::new("jump raise: game")
-        .notes("15+ HCP: game is open opposite 6-10 with a fit.")
-        .available(after(Role::Opener, &["jump raise"]))
-        .for_each_suit(SuitRole::Own)
-        .bid(4, SUIT)
-        .when(|_| hcp(15..))
-        .accepts(MAJOR)
-}
-
-/// Over the splinter: 4M
-#[must_use]
-pub fn splinter_game() -> SuitedNode {
-    GenericNode::new("splinter: game")
-        .notes("Game in the fit: the shortness makes 22+ enough. Slam tries are to come.")
-        .available(after(Role::Opener, &["splinter"]))
-        .for_each_suit(SuitRole::Own)
-        .bid(4, SUIT)
-        .when(|_| always())
-        .to_play(MAJOR)
+        .bid(3, SUIT)
+        .when(|_| not(game_values()))
 }
 
 /// Every node in these lines
 #[must_use]
 pub fn nodes() -> Vec<GenericNode> {
-    vec![
-        preempt_game().into(),
-        preempt_notrump().into(),
-        minor_raise_notrump().into(),
-        invitational_jump_major().into(),
-        invitational_jump_raise().into(),
-        invitational_jump_notrump().into(),
-        jump_raise_game().into(),
-        splinter_game().into(),
-    ]
+    vec![preempt_raise().into(), preempt_minor().into(), preempt_notrump().into(), preempt_sign_off().into()]
 }
 
 /// The choices between these nodes
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::prefer("pre-empt: the fit before 3NT", &["pre-empt: game in the fit"], &["pre-empt: 3NT"]),
-        Discriminator::in_order(&["invitational jump: raise", "invitational jump: 4M", "invitational jump: 3NT"])
-            .named("invitational jump: partner's major, then mine, then 3NT"),
+        Discriminator::in_order(&["pre-empt: 3M", "pre-empt: 3m", "pre-empt: 2NT"])
+            .named("pre-empt: a fit, then a minor, then 2NT"),
     ]
 }
-

@@ -153,11 +153,17 @@ fn bids(
         return Vec::new();
     }
     let view = AuctionView::new(calls, universe, shown).with_history(history);
+    let bar = authored.game_bar(&view);
     authored
         .nodes
         .iter()
         .filter(|node| node.is_available(&view))
-        .flat_map(|node| node.bind(&view, &auction))
+        .filter(|node| !node.is_preemptive() || authored.adjustments.preempt_allowed(&view))
+        .flat_map(|node| node.bind(&view, &auction, &authored.adjustments))
+        .map(|mut bound| {
+            bound.eligible = bound.eligible.with_game_bar(bar);
+            bound
+        })
         .collect()
 }
 
@@ -243,23 +249,43 @@ struct Compiler<'a> {
 }
 
 impl Compiler<'_> {
-    /// Whether any generic node offers a bid here
-    fn has_bids(&self, calls: &[Call], knowledge: &[StateSet; 4]) -> bool {
+    /// The bids some hand reaching here can make, partnership facts resolved
+    ///
+    /// A bid no hand can make here is dropped, so a point where every bid is
+    /// like that (generic games are available almost everywhere) isn't
+    /// compiled at all: it's an implicit pass.  Dropped bids are still
+    /// recorded, so a node that can never be made anywhere is still found.
+    fn live_bids(&mut self, calls: &[Call], knowledge: &[StateSet; 4]) -> Vec<Bound> {
+        let universe = self.universe;
+        let position = calls.len() % 4;
+        let reach = &knowledge[position];
+        let partner = &knowledge[(position + 2) % 4];
         let history = self.compiled.system.history(calls);
-        !bids(self.authored, calls, self.universe, knowledge, history).is_empty()
+        let mut live = Vec::new();
+        for mut bid in bids(self.authored, calls, universe, knowledge, history) {
+            bid.eligible = bid.eligible.resolve(partner, universe);
+            if bid.eligible.set(universe).and(reach).is_empty() {
+                self.live.entry((bid.node.clone(), bid.call.to_string())).or_insert((bid.call, false));
+            } else {
+                live.push(bid);
+            }
+        }
+        live
     }
 
     /// Compile the next point with bids on offer: here, or after a silent opponent
     fn descend(&mut self, calls: &[Call], knowledge: [StateSet; 4]) {
-        if self.has_bids(calls, &knowledge) {
-            self.compile_position(calls, knowledge);
+        let bids = self.live_bids(calls, &knowledge);
+        if !bids.is_empty() {
+            self.compile_position(calls, knowledge, bids);
             return;
         }
 
         let mut next = calls.to_vec();
         next.push(Call::Pass);
-        if self.has_bids(&next, &knowledge) {
-            self.compile_position(&next, knowledge);
+        let bids = self.live_bids(&next, &knowledge);
+        if !bids.is_empty() {
+            self.compile_position(&next, knowledge, bids);
         }
     }
 
@@ -297,17 +323,14 @@ impl Compiler<'_> {
             .collect()
     }
 
-    fn compile_position(&mut self, calls: &[Call], knowledge: [StateSet; 4]) {
+    fn compile_position(&mut self, calls: &[Call], knowledge: [StateSet; 4], mut bids: Vec<Bound>) {
         let universe = self.universe;
         let name = node_name(calls);
         let position = calls.len() % 4;
         let reach = knowledge[position].clone();
         let partner = &knowledge[(position + 2) % 4];
 
-        let history = self.compiled.system.history(calls);
-        let mut bids = bids(self.authored, calls, universe, &knowledge, history);
         for bid in &mut bids {
-            bid.eligible = bid.eligible.resolve(partner, universe);
             let hands = bid.eligible.set(universe).and(&reach);
             bid.fits = fit_actions(&hands, partner, &self.lengths);
         }
@@ -317,9 +340,14 @@ impl Compiler<'_> {
             .map(|bid| bid.eligible.set(universe).and(&reach))
             .collect();
 
+        // Bids of the same call (a strong and a takeout double, say) never
+        // need deciding between: either way, the call is made.
         let mut steps = BTreeMap::new();
         for (index, x) in bids.iter().enumerate() {
             for (offset, y) in bids.iter().enumerate().skip(index + 1) {
+                if x.call == y.call {
+                    continue;
+                }
                 let pair = self.steps(x, y);
                 self.decide(&name, &pair, x, y, eligible[index].and(&eligible[offset]));
                 steps.insert((index, offset), pair);
@@ -327,11 +355,11 @@ impl Compiler<'_> {
         }
 
         let mut rules = Vec::new();
-        let mut sets = Vec::new();
+        let mut sets: Vec<StateSet> = Vec::new();
         for (index, x) in bids.iter().enumerate() {
             let mut parts = vec![x.eligible.clone()];
 
-            for (offset, y) in bids.iter().enumerate().filter(|(offset, _)| *offset != index) {
+            for (offset, y) in bids.iter().enumerate().filter(|(_, y)| y.call != x.call) {
                 let beaten = if index < offset {
                     beats(&swapped(&steps[&(index, offset)]))
                 } else {
@@ -346,6 +374,17 @@ impl Compiler<'_> {
             let key = (x.node.clone(), x.call.to_string());
             self.live.entry(key).or_insert((x.call, false)).1 |= !hands.is_empty();
 
+            // One rule per call: a call several nodes make shows any of them.
+            if let Some(same) = rules.iter().position(|rule: &Rule| rule.call == x.call) {
+                let rule: &mut Rule = &mut rules[same];
+                if let super::When::Pred(earlier) = &rule.when {
+                    rule.when = super::When::Pred(any(vec![earlier.clone(), pred]));
+                }
+                let origin = rule.origin.take().unwrap_or_default();
+                rule.origin = Some(format!("{origin}{}{}", super::ORIGIN_SEPARATOR, x.node));
+                sets[same] = sets[same].or(&hands);
+                continue;
+            }
             sets.push(hands);
             rules.push(Rule::new(x.call, pred).from_generic(x.node.clone()));
         }
@@ -362,8 +401,17 @@ impl Compiler<'_> {
             });
         }
 
-        // The default: never authored, so never a mistake if nothing reaches it.
-        rules.push(Rule::otherwise(Call::Pass).from_generic(DEFAULT_PASS));
+        // The default: never authored, so never a mistake if nothing reaches
+        // it.  A pass made on purpose (a penalty pass) joins it: its hands
+        // are already beaten nowhere else, so the default takes them too.
+        let mut origin = DEFAULT_PASS.to_owned();
+        if let Some(index) = rules.iter().position(|rule| rule.call == Call::Pass) {
+            let chosen = rules.remove(index);
+            sets.remove(index);
+            origin = format!("{}{}{DEFAULT_PASS}", chosen.origin.unwrap_or_default(), super::ORIGIN_SEPARATOR);
+        }
+        let won = sets.iter().fold(self.empty(), |so_far, set| so_far.or(set));
+        rules.push(Rule::otherwise(Call::Pass).from_generic(origin));
         sets.push(reach.minus(&won));
 
         let children: Vec<(Call, StateSet)> = rules.iter().map(|rule| rule.call).zip(sets).collect();
@@ -377,6 +425,7 @@ impl Compiler<'_> {
             if !hands.is_empty() {
                 let mut after = knowledge.clone();
                 after[position] = hands;
+                universe.within_deal(&mut after);
 
                 let mut next = calls.to_vec();
                 next.push(call);

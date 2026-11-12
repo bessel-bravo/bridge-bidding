@@ -69,13 +69,7 @@ pub fn one_notrump() -> FixedNode {
 /// 2NT over a minor: balanced, 11-12
 #[must_use]
 pub fn two_notrump() -> FixedNode {
-    notrump("2NT over a minor", "Balanced, 11-12 HCP.", 2, 11..=12)
-}
-
-/// 3NT over a minor: balanced, 13+
-#[must_use]
-pub fn three_notrump() -> FixedNode {
-    notrump("3NT over a minor", "Balanced, 13+ HCP.", 3, 13..=37).forcing(Forcing::Game)
+    notrump("2NT over a minor", "Balanced, 11-12 HCP.", 2, 11..=12).invites(crate::system::goal::Goal::NotrumpGame)
 }
 
 /// Every minor response node
@@ -86,6 +80,5 @@ pub fn nodes() -> Vec<GenericNode> {
         minor_jump_raise().into(),
         one_notrump().into(),
         two_notrump().into(),
-        three_notrump().into(),
     ]
 }

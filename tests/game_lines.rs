@@ -25,7 +25,8 @@ fn over_the_inverted_minor_majors_show_stoppers() {
     assert_eq!(choose("1C P 2C P", "A2.K32.A2.KQ5432"), "3♥"); // 16: game forcing
     assert_eq!(choose("1C P 2C P", "432.4.K432.AKQ32"), "3♣"); // 12, no stopper
     assert_eq!(choose("1C P 2C P 2S P", "32.A32.Q32.AKJ32"), "3NT"); // 14, hearts stopped
-    assert_eq!(choose("1C P 2C P 2S P", "32.432.KQ2.AKJ32"), "4♣"); // 13, no heart stopper
+    // Stoppers don't decide game yet: 13 opposite 12-13 bids the generic 3NT.
+    assert_eq!(choose("1C P 2C P 2S P", "32.432.KQ2.AKJ32"), "3NT"); // 13, no heart stopper
     assert_eq!(choose("1C P 2C P 2S P", "32.432.K32.AKJ32"), "3♣"); // 11
 }
 
@@ -47,7 +48,7 @@ fn after_one_notrump_responder_invites_by_shape() {
 #[test]
 fn fourth_suit_forcing_is_game_forcing() {
     assert_eq!(choose("1D P 1H P 2C P", "K32.AJ32.K2.Q432"), "2♠");
-    assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.K3.KJ432.A432"), "2NT"); // spades stopped, two hearts
+    assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.K3.Q8432.A432"), "2NT"); // 13, semi-balanced, two hearts
 }
 
 /// The 2-over-1 rebids: a major fit, six cards, 5-5, a 5-4, then 2NT
@@ -59,7 +60,7 @@ fn after_two_over_one_opener_shows_shape() {
     assert_eq!(choose("1S P 2H P", "AK432.Q32.K32.32"), "3♥"); // heart fit
     assert_eq!(choose("1H P 2D P", "AJ32.AK5432.32.2"), "2♠"); // 6-4 majors: the four first
     assert_eq!(choose("1H P 2D P 2S P 2N P", "AJ32.AK5432.32.2"), "3♥"); // then the sixth
-    assert_eq!(choose("1H P 2D P 2H P", "32.Q2.AKJ32.K432"), "4♥"); // two-card fit with six
+    assert_eq!(choose("1H P 2D P 2H P", "32.Q2.AKJ32.K432"), "3♥"); // two-card fit with six: confirmed at 3
 }
 
 #[test]
@@ -81,4 +82,15 @@ fn game_forcing_auctions_reach_game() {
         .map(ToString::to_string)
         .collect();
     assert_eq!(dropped, Vec::<String>::new());
+}
+
+/// Over the pre-emptive major, 18-19 invites: 3M with a fit, 3m with a long
+/// minor, else 2NT; responder accepts with 6-7 (24 opposite an invitation)
+#[test]
+fn over_the_preempt_eighteen_to_nineteen_invites() {
+    assert_eq!(choose("1D P 2S P", "KT3.AJ3.AJ76.KQ7"), "3♠"); // 18, a fit
+    assert_eq!(choose("1D P 2S P", "2.AJ3.AKJ76.KQ72"), "3♦"); // 19, no fit, five diamonds
+    assert_eq!(choose("1D P 2S P", "2.AKJ3.AJ76.KQ72"), "2NT"); // 19, 1=4=4=4
+    assert_eq!(choose("1D P 2S P 3S P", "QJ9874.K52.5.J54"), "4♠"); // 7: accepts
+    assert_eq!(choose("1D P 2S P 3D P", "QJ9874.852.5.J54"), "3♠"); // 4: signs off
 }

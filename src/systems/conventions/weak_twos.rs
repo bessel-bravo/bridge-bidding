@@ -72,6 +72,7 @@ pub fn weak_five_four() -> SuitedNode {
         })
         // 5-5 in the majors: hearts.  TODO: perhaps upgrade this hand; to discuss.
         .discriminate_suits(vec![SuitDiscriminator::lower_ranking()])
+        .preemptive()
 }
 
 fn strong_balanced() -> Pred {

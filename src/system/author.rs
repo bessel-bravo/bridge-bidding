@@ -9,11 +9,12 @@
 //! it may decide between, so every choice between nodes is made on purpose.
 //! [`compile`](super::compile) turns all of this into a literal tree.
 
+use super::adjust::{Adjustments, Cost, Strength};
 use super::available::Available;
-use super::goal::{Goal, Margin, Toward};
-use super::view::AuctionView;
+use super::goal::{GameBar, Goal, Margin, Toward};
+use super::view::{AuctionView, Who};
 use crate::abstractions::fit::SidedFit;
-use crate::abstractions::vocabulary::longer;
+use crate::abstractions::vocabulary::{longer, stopper};
 use crate::constraint::{Pred, all, always, any, never, not};
 use contract_bridge::auction::{Auction, Call};
 use contract_bridge::{Bid, Strain, Suit};
@@ -239,6 +240,10 @@ pub enum Target {
     SuitAbove,
     /// Always this strain
     Fixed(Strain),
+    /// Double, not a bid
+    Double,
+    /// Pass, made on purpose: a penalty pass, say
+    Pass,
 }
 
 /// The suit a generic node is bound to, for use in [`GenericStart::bid`]
@@ -252,17 +257,32 @@ pub const SUIT_ABOVE: Target = Target::SuitAbove;
 
 impl Target {
     /// The strain bid for this bound suit, if there is one
-    fn strain(self, suit: Suit) -> Option<Strain> {
+    fn strain(self, suit: Option<Suit>) -> Option<Strain> {
         let step = |offset: isize| {
+            let suit = suit?;
             let index = Suit::ASC.iter().position(|s| *s == suit)?.checked_add_signed(offset)?;
             Suit::ASC.get(index).map(|s| Strain::from(*s))
         };
         match self {
-            Self::TheSuit => Some(suit.into()),
+            Self::TheSuit => suit.map(Strain::from),
             Self::SuitBelow => step(-1),
             Self::SuitAbove => step(1),
             Self::Fixed(strain) => Some(strain),
+            Self::Double | Self::Pass => None,
         }
+    }
+
+    /// The call this makes here, if it's legal
+    fn call(self, level: Level, suit: Option<Suit>, auction: &Auction) -> Option<Call> {
+        let call = match self {
+            Self::Double => Call::Double,
+            Self::Pass => Call::Pass,
+            _ => {
+                let strain = self.strain(suit)?;
+                Call::Bid(Bid::new(level.resolve(strain, auction)?, strain))
+            }
+        };
+        auction.can_push(call).is_ok().then_some(call)
     }
 }
 
@@ -306,8 +326,8 @@ enum Bids {
         when: SuitPred,
         discriminators: Vec<SuitDiscriminator>,
     },
-    /// A single bid
-    Fixed { level: Level, strain: Strain, when: Pred },
+    /// A single call
+    Fixed { level: Level, target: Target, when: Pred },
 }
 
 /// What a bid forces partner to do, if the opponents stay silent
@@ -341,7 +361,21 @@ pub struct GenericNode {
     pass_or_correct: bool,
     artificial: bool,
     toward: Option<(Toward, Goal)>,
+    extra: Extra,
     bids: Bids,
+}
+
+/// What competitive nodes add: all optional, and off by default
+#[derive(Debug, Clone, Copy, Default)]
+struct Extra {
+    /// Still available once the opponents have bid over our side
+    contested: bool,
+    /// A default strength, shifted by the auction
+    strength: Option<Strength>,
+    /// Made to take the opponents' room, not to describe a good hand
+    preemptive: bool,
+    /// Needs a stopper in every suit the opponents have bid
+    stops_their_suits: bool,
 }
 
 /// A generic node before its bid is chosen
@@ -370,6 +404,7 @@ pub struct SuitedNode<B: Binding = Suit> {
     pass_or_correct: bool,
     artificial: bool,
     toward: Option<(Toward, Goal)>,
+    extra: Extra,
     slots: Vec<Vec<SuitRole>>,
     level: Level,
     target: Target,
@@ -387,8 +422,9 @@ pub struct FixedNode {
     pass_or_correct: bool,
     artificial: bool,
     toward: Option<(Toward, Goal)>,
+    extra: Extra,
     level: Level,
-    strain: Strain,
+    target: Target,
     when: Pred,
 }
 
@@ -408,9 +444,31 @@ impl GenericNode {
     }
 
     /// Whether this node is available at this point in the auction
+    ///
+    /// Unless declared [`contested`](SuitedNode::contested), a node is only
+    /// available while the opponents haven't bid or doubled since our side
+    /// first did.
     #[must_use]
     pub fn is_available(&self, view: &AuctionView<'_>) -> bool {
-        self.available.holds(view)
+        (self.extra.contested || !view.interfered()) && self.available.holds(view)
+    }
+
+    /// Whether this node is still available once the opponents bid over us
+    #[must_use]
+    pub const fn is_contested(&self) -> bool {
+        self.extra.contested
+    }
+
+    /// This node's default strength, if the auction shifts it
+    #[must_use]
+    pub const fn strength(&self) -> Option<Strength> {
+        self.extra.strength
+    }
+
+    /// Whether this node is pre-emptive
+    #[must_use]
+    pub const fn is_preemptive(&self) -> bool {
+        self.extra.preemptive
     }
 
     /// Where this node is available
@@ -468,10 +526,20 @@ impl GenericNode {
     }
 
     /// The concrete bids this node stands for at this point in the auction
-    pub(super) fn bind(&self, view: &AuctionView<'_>, auction: &Auction) -> Vec<Bound> {
-        let bound = |suits: Vec<Suit>, level, strain, eligible| {
-            let call = Call::Bid(Bid::new(level, strain));
-            auction.can_push(call).is_ok().then(|| Bound {
+    ///
+    /// A node with a [`Strength`] gets its HCP range here, shifted by the
+    /// situation and the price of each call.
+    pub(super) fn bind(&self, view: &AuctionView<'_>, auction: &Auction, adjust: &Adjustments) -> Vec<Bound> {
+        let bound = |suits: Vec<Suit>, call: Call, when: Pred| {
+            let mut eligible = match &self.extra.strength {
+                Some(strength) => all(vec![strength.hands(adjust.shift(view, strength, call)), when]),
+                None => when,
+            };
+            if self.extra.stops_their_suits {
+                let stoppers = view.opponent_suits.iter().map(|suit| stopper(*suit));
+                eligible = all(core::iter::once(eligible).chain(stoppers).collect());
+            }
+            Bound {
                 node: self.name.clone(),
                 suits,
                 call,
@@ -480,22 +548,21 @@ impl GenericNode {
                 artificial: self.artificial,
                 eligible,
                 fits: Vec::new(),
-            })
+            }
         };
 
         match &self.bids {
             Bids::Generic { slots, level, target, when, .. } => bindings(slots, view)
                 .into_iter()
                 .filter_map(|suits| {
-                    let strain = target.strain(suits[0])?;
-                    let level = level.resolve(strain, auction)?;
+                    let call = target.call(*level, Some(suits[0]), auction)?;
                     let eligible = when(&suits);
-                    bound(suits, level, strain, eligible)
+                    Some(bound(suits, call, eligible))
                 })
                 .collect(),
-            Bids::Fixed { level, strain, when } => level
-                .resolve(*strain, auction)
-                .and_then(|level| bound(Vec::new(), level, *strain, when.clone()))
+            Bids::Fixed { level, target, when } => target
+                .call(*level, None, auction)
+                .map(|call| bound(Vec::new(), call, when.clone()))
                 .into_iter()
                 .collect(),
         }
@@ -564,7 +631,23 @@ impl NodeStart {
         self.bid_at(Level::Jump(0), strain)
     }
 
+    /// Double
+    #[must_use]
+    pub fn double(self) -> FixedNode {
+        self.make(Level::At(0), Target::Double)
+    }
+
+    /// Pass, on purpose: it shares the position's default pass
+    #[must_use]
+    pub fn pass(self) -> FixedNode {
+        self.make(Level::At(0), Target::Pass)
+    }
+
     fn bid_at(self, level: Level, strain: Strain) -> FixedNode {
+        self.make(level, Target::Fixed(strain))
+    }
+
+    fn make(self, level: Level, target: Target) -> FixedNode {
         FixedNode {
             name: self.name,
             available: self.available,
@@ -573,8 +656,9 @@ impl NodeStart {
             pass_or_correct: false,
             artificial: false,
             toward: None,
+            extra: Extra::default(),
             level,
-            strain,
+            target,
             when: never(),
         }
     }
@@ -623,6 +707,18 @@ impl<B: Binding> GenericStart<B> {
         self.bid_at(Level::Jump(jumps), target.into())
     }
 
+    /// Double, once per binding: a takeout double binding the opponents' suit, say
+    #[must_use]
+    pub fn double(self) -> SuitedNode<B> {
+        self.bid_at(Level::At(0), Target::Double)
+    }
+
+    /// Pass on purpose, once per binding: a penalty pass binding their suit, say
+    #[must_use]
+    pub fn pass(self) -> SuitedNode<B> {
+        self.bid_at(Level::At(0), Target::Pass)
+    }
+
     fn bid_at(self, level: Level, target: Target) -> SuitedNode<B> {
         SuitedNode {
             name: self.name,
@@ -632,6 +728,7 @@ impl<B: Binding> GenericStart<B> {
             pass_or_correct: false,
             artificial: false,
             toward: None,
+            extra: Extra::default(),
             slots: self.slots,
             level,
             target,
@@ -729,6 +826,38 @@ impl<B: Binding> SuitedNode<B> {
         self.toward = Some((Toward::Escapes, goal));
         self
     }
+
+    /// Still available once the opponents have bid or doubled over our side
+    #[must_use]
+    pub const fn contested(mut self) -> Self {
+        self.extra.contested = true;
+        self
+    }
+
+    /// A default HCP range, as over a one-level suit opening in the direct
+    /// seat; the auction's [`Adjustments`] shift its minimum, and `cost` says
+    /// what the call's level adds
+    #[must_use]
+    pub fn strength(mut self, range: impl core::ops::RangeBounds<u8>, cost: Cost) -> Self {
+        self.extra.strength = Some(Strength::new(range, cost));
+        self
+    }
+
+    /// Made to take the opponents' room, not to describe a good hand: only
+    /// available while the opponents may hold game values (see
+    /// [`Adjustments::preempt_needs`])
+    #[must_use]
+    pub const fn preemptive(mut self) -> Self {
+        self.extra.preemptive = true;
+        self
+    }
+
+    /// Needs a stopper in every suit the opponents have bid, wherever it's bid
+    #[must_use]
+    pub const fn stops_their_suits(mut self) -> Self {
+        self.extra.stops_their_suits = true;
+        self
+    }
 }
 
 impl FixedNode {
@@ -811,6 +940,38 @@ impl FixedNode {
         self.toward = Some((Toward::Escapes, goal));
         self
     }
+
+    /// Still available once the opponents have bid or doubled over our side
+    #[must_use]
+    pub const fn contested(mut self) -> Self {
+        self.extra.contested = true;
+        self
+    }
+
+    /// A default HCP range, as over a one-level suit opening in the direct
+    /// seat; the auction's [`Adjustments`] shift its minimum, and `cost` says
+    /// what the call's level adds
+    #[must_use]
+    pub fn strength(mut self, range: impl core::ops::RangeBounds<u8>, cost: Cost) -> Self {
+        self.extra.strength = Some(Strength::new(range, cost));
+        self
+    }
+
+    /// Made to take the opponents' room, not to describe a good hand: only
+    /// available while the opponents may hold game values (see
+    /// [`Adjustments::preempt_needs`])
+    #[must_use]
+    pub const fn preemptive(mut self) -> Self {
+        self.extra.preemptive = true;
+        self
+    }
+
+    /// Needs a stopper in every suit the opponents have bid, wherever it's bid
+    #[must_use]
+    pub const fn stops_their_suits(mut self) -> Self {
+        self.extra.stops_their_suits = true;
+        self
+    }
 }
 
 impl<B: Binding> From<SuitedNode<B>> for GenericNode {
@@ -823,6 +984,7 @@ impl<B: Binding> From<SuitedNode<B>> for GenericNode {
             pass_or_correct: node.pass_or_correct,
             artificial: node.artificial,
             toward: node.toward,
+            extra: node.extra,
             bids: Bids::Generic {
                 slots: node.slots,
                 level: node.level,
@@ -844,9 +1006,10 @@ impl From<FixedNode> for GenericNode {
             pass_or_correct: node.pass_or_correct,
             artificial: node.artificial,
             toward: node.toward,
+            extra: node.extra,
             bids: Bids::Fixed {
                 level: node.level,
-                strain: node.strain,
+                target: node.target,
                 when: node.when,
             },
         }
@@ -984,6 +1147,8 @@ pub enum Scope {
     Among(Vec<String>),
     /// One of the first nodes against one of the second
     Between(Vec<String>, Vec<String>),
+    /// Any other node against one of these
+    AnyOver(Vec<String>),
 }
 
 /// A named way of choosing between bids of different generic nodes
@@ -1062,6 +1227,18 @@ impl Discriminator {
         }
     }
 
+    /// Every node not named beats these: for catch-alls that come last,
+    /// like generic games
+    #[must_use]
+    pub fn last(name: impl Into<String>, losers: &[&str]) -> Self {
+        let last = names(losers);
+        Self {
+            name: name.into(),
+            scope: Scope::AnyOver(names(losers)),
+            beats: Arc::new(move |x, _| if last.contains(&x.node) { never() } else { always() }),
+        }
+    }
+
     /// Rename this discriminator
     #[must_use]
     pub fn named(mut self, name: impl Into<String>) -> Self {
@@ -1078,6 +1255,7 @@ impl Discriminator {
             Scope::Between(winners, losers) => {
                 (has(winners, a) && has(losers, b)) || (has(winners, b) && has(losers, a))
             }
+            Scope::AnyOver(losers) => has(losers, a) != has(losers, b),
         }
     }
 
@@ -1097,6 +1275,8 @@ pub struct Authored {
     pub discriminators: Vec<Discriminator>,
     /// How precisely the system judges its goals
     pub margin: Margin,
+    /// How the auction shifts competitive strength
+    pub adjustments: Adjustments,
 }
 
 impl Authored {
@@ -1107,7 +1287,20 @@ impl Authored {
             nodes,
             discriminators,
             margin: Margin::default(),
+            adjustments: Adjustments::default(),
         }
+    }
+
+    /// What game values need here: accepting partner's invitation needs less
+    /// than bidding game unasked, and the margins can lower either
+    #[must_use]
+    pub fn game_bar(&self, view: &AuctionView<'_>) -> GameBar {
+        let invited = view
+            .last_bid_node(Who::Partner)
+            .and_then(|name| self.nodes.iter().find(|node| node.name == name))
+            .and_then(GenericNode::toward)
+            .is_some_and(|(toward, _)| toward == Toward::Invites);
+        self.margin.game_bar(view, invited)
     }
 
     /// This system with another's nodes and discriminators added: a
@@ -1117,6 +1310,8 @@ impl Authored {
         self.nodes.extend(other.nodes);
         self.discriminators.extend(other.discriminators);
         self.margin.wider_for_passing.extend(other.margin.wider_for_passing);
+        self.margin.wider_for_bidding.extend(other.margin.wider_for_bidding);
+        self.adjustments.situations.extend(other.adjustments.situations);
         self
     }
 

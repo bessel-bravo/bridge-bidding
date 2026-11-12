@@ -1,0 +1,69 @@
+//! First answers once both sides have acted: after a takeout double, the
+//! advancer over an overcall, and the responder over interference.
+
+use bridge_bidding::abstractions::state::{HandState, Universe};
+use bridge_bidding::system::calls;
+use bridge_bidding::system::compile::{Compiled, compile};
+use bridge_bidding::systems::leo_standard as mine;
+use std::sync::LazyLock;
+
+static UNIVERSE: LazyLock<Universe> = LazyLock::new(Universe::new);
+static COMPILED: LazyLock<Compiled> = LazyLock::new(|| compile(&mine::authored(), &UNIVERSE));
+
+fn choose(auction: &str, hand: &str) -> String {
+    let state = HandState::of(hand.parse().unwrap()).unwrap();
+    COMPILED.system.choose(&calls(auction), &state).unwrap().call.to_string()
+}
+
+fn has_rules(auction: &str) -> bool {
+    COMPILED.system.positions.iter().any(|position| position.auction == calls(auction))
+}
+
+#[test]
+fn after_a_takeout_double() {
+    assert_eq!(choose("1H X P", "432.432.5432.432"), "2♦"); // 0: longest, cheapest
+    assert_eq!(choose("1H X P", "Q432.432.K32.J32"), "1♠"); // 6, four spades: the major
+    assert_eq!(choose("1H X P", "K432.32.AKJ32.32"), "3♦"); // 11, five diamonds: a jump
+    assert_eq!(choose("1H X P", "K32.Q32.KJ32.J32"), "1NT"); // 10, hearts stopped, no major
+    assert_eq!(choose("1H X P", "K32.KQ2.QJ32.J32"), "2NT"); // 12
+    assert_eq!(choose("1H X P", "K32.KQ2.KJ32.Q32"), "3NT"); // 14
+    assert_eq!(choose("1H X P", "AK32.32.KJ32.Q32"), "2♥"); // 13, four spades: cue bid
+    assert_eq!(choose("1H X P", "2.KJT987.K32.Q32"), "P"); // 9, six hearts: penalty pass
+}
+
+#[test]
+fn the_advancer_over_an_overcall() {
+    assert_eq!(choose("1H 1S P", "K32.432.Q432.J32"), "2♠"); // 6, three spades: raise
+    assert_eq!(choose("1H 1S P", "Q432.432.K432.32"), "3♠"); // 5, four spades: jump
+    assert_eq!(choose("1H 1S P", "K32.32.AQ432.K32"), "2♥"); // 12, a fit: cue raise
+    assert_eq!(choose("1H 1S P", "32.432.AKJ32.K32"), "2♦"); // 11, five diamonds, no fit
+    assert_eq!(choose("1H 1S P", "32.KJ3.AQ32.Q432"), "1NT"); // 12, hearts stopped
+}
+
+#[test]
+fn the_responder_over_an_overcall() {
+    assert_eq!(choose("1H 1S", "32.K32.Q432.J432"), "2♥"); // 6, three hearts
+    assert_eq!(choose("1H 1S", "32.K32.AQ32.Q432"), "2♠"); // 11, a fit: cue raise
+    assert_eq!(choose("1H 1S", "432.32.KJ32.KQ32"), "X"); // 9, no spade stopper
+    assert_eq!(choose("1H 1S", "Q32.32.KJ32.Q432"), "1NT"); // 8, spades stopped
+}
+
+#[test]
+fn over_a_cue_raise_decline_at_three_accept_at_four() {
+    assert_eq!(choose("1D 1H P 2D P", "32.KJ432.Q32.K32"), "3♥"); // 9
+    assert_eq!(choose("1D 1H P 2D P", "A2.AKJ32.32.K432"), "4♥"); // 15
+}
+
+#[test]
+fn soup_is_left_alone() {
+    // Three players have acted: nothing is written yet.
+    assert!(!has_rules("1H 1S 2H"));
+    assert!(!has_rules("1H X 2H"));
+}
+
+#[test]
+fn preempts_need_the_opponents_to_hold_game_values() {
+    // Three passes leave both opponents with 11 at most: no weak two.
+    assert_eq!(choose("P P P", "KJ932.32.Q432.32"), "P");
+    assert_eq!(choose("", "KJ932.32.Q432.32"), "2♠");
+}

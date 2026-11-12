@@ -1,0 +1,237 @@
+//! Strength that moves with the auction: one default range, shifted by
+//! public facts.
+//!
+//! Competitive nodes are highly generic: the same overcall serves 1♥-?, the
+//! balancing seat and a weak two, at whatever level the suit has to be bid.
+//! So a node states its default strength once (as if over a one-level suit
+//! opening, in the direct seat, at its cheapest price), and two things move
+//! its minimum, never its maximum:
+//!
+//! - **The situation** ([`Adjustment`]): public state, such as the balancing
+//!   seat or a two-level opening.  The first that applies decides.
+//! - **The price** ([`Cost`]): how high this bid, or partner's answer to it,
+//!   has to go.  Each level costs [`Adjustments::hcp_per_level`].
+//!
+//! The shifted range is an ordinary `hcp` predicate, so what each bid proves
+//! is still exact, at every position it's bid.
+
+use super::available::Available;
+use super::view::{AuctionView, Who};
+use crate::abstractions::vocabulary::hcp;
+use crate::constraint::{Pred, never};
+use contract_bridge::Strain;
+use contract_bridge::auction::Call;
+use core::fmt;
+use core::ops::{Bound, RangeBounds};
+
+/// What a bid's level costs in strength
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cost {
+    /// Nothing: the bid is only made at one level
+    Free,
+    /// Each level of the bid above the one level: an overcall
+    BidLevel,
+    /// Each level above two that partner must bid to name the lowest unbid
+    /// suit: a takeout double (1♥ and 1♦ cost nothing, 2♠ one level, 3♠ two)
+    Advance,
+}
+
+impl Cost {
+    /// How many levels this call costs here
+    #[must_use]
+    pub fn levels(self, view: &AuctionView<'_>, call: Call) -> u8 {
+        match (self, call) {
+            (Self::Free, _) => 0,
+            (Self::BidLevel, Call::Bid(bid)) => bid.level.get() - 1,
+            (Self::BidLevel, _) => 0,
+            (Self::Advance, _) => {
+                let lowest = view.unbid_suits().last().copied();
+                match (lowest, view.contract) {
+                    (Some(suit), Some(contract)) => {
+                        let level = contract.level.get();
+                        let cheapest = if Strain::from(suit) > contract.strain { level } else { level + 1 };
+                        cheapest.saturating_sub(2)
+                    }
+                    _ => 0,
+                }
+            }
+        }
+    }
+}
+
+/// A node's default strength, and what its level costs
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Strength {
+    /// The default minimum
+    pub min: u8,
+    /// The maximum, which never moves
+    pub max: Option<u8>,
+    /// What the level costs
+    pub cost: Cost,
+}
+
+impl Strength {
+    /// A default HCP range, such as `8..=16` or `18..`
+    #[must_use]
+    pub fn new(range: impl RangeBounds<u8>, cost: Cost) -> Self {
+        let min = match range.start_bound() {
+            Bound::Included(&low) => low,
+            Bound::Excluded(&low) => low + 1,
+            Bound::Unbounded => 0,
+        };
+        let max = match range.end_bound() {
+            Bound::Included(&high) => Some(high),
+            Bound::Excluded(&high) => Some(high - 1),
+            Bound::Unbounded => None,
+        };
+        Self { min, max, cost }
+    }
+
+    /// The minimum after shifting it this much
+    #[must_use]
+    pub fn shifted_min(&self, shift: i16) -> u8 {
+        u8::try_from((i16::from(self.min) + shift).max(0)).unwrap_or(u8::MAX)
+    }
+
+    /// The hands strong enough after shifting the minimum this much
+    #[must_use]
+    pub fn hands(&self, shift: i16) -> Pred {
+        let min = self.shifted_min(shift);
+        match self.max {
+            Some(max) if min > max => never(),
+            Some(max) => hcp(min..=max),
+            None => hcp(min..),
+        }
+    }
+}
+
+impl fmt::Display for Strength {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.max {
+            Some(max) => write!(f, "{}-{max} HCP", self.min)?,
+            None => write!(f, "{}+ HCP", self.min)?,
+        }
+        match self.cost {
+            Cost::Free => Ok(()),
+            Cost::BidLevel => f.write_str(", more for each level above one"),
+            Cost::Advance => f.write_str(", more when partner must answer above two"),
+        }
+    }
+}
+
+/// A named public situation that shifts every competitive minimum
+#[derive(Debug, Clone)]
+pub struct Adjustment {
+    /// Name, for reports
+    pub name: String,
+    /// Where it applies: public information only
+    pub available: Available,
+    /// How much it moves each minimum
+    pub shift: i8,
+}
+
+impl Adjustment {
+    /// A situation and its shift
+    #[must_use]
+    pub fn new(name: impl Into<String>, available: Available, shift: i8) -> Self {
+        Self {
+            name: name.into(),
+            available,
+            shift,
+        }
+    }
+}
+
+/// A system's strength adjustments
+#[derive(Debug, Clone)]
+pub struct Adjustments {
+    /// Situations, in order: the first that applies decides
+    pub situations: Vec<Adjustment>,
+    /// What each level of price costs
+    pub hcp_per_level: u8,
+    /// Pre-emptive bids are only made while the opponents may hold this
+    /// much between them, from what their calls have shown
+    pub preempt_needs: u8,
+}
+
+impl Default for Adjustments {
+    fn default() -> Self {
+        Self {
+            situations: Vec::new(),
+            hcp_per_level: 3,
+            preempt_needs: 26,
+        }
+    }
+}
+
+impl Adjustments {
+    /// The situation that applies here, if any
+    #[must_use]
+    pub fn situation(&self, view: &AuctionView<'_>) -> Option<&Adjustment> {
+        self.situations.iter().find(|situation| situation.available.holds(view))
+    }
+
+    /// Whether a pre-empt makes sense here: the opponents may hold enough
+    #[must_use]
+    pub fn preempt_allowed(&self, view: &AuctionView<'_>) -> bool {
+        u16::from(view.max_hcp(Who::Lho)) + u16::from(view.max_hcp(Who::Rho)) >= u16::from(self.preempt_needs)
+    }
+
+    /// How far a node's minimum moves for this call here: situation and price
+    #[must_use]
+    pub fn shift(&self, view: &AuctionView<'_>, strength: &Strength, call: Call) -> i16 {
+        let situation = self.situation(view).map_or(0, |situation| i16::from(situation.shift));
+        situation + i16::from(strength.cost.levels(view, call)) * i16::from(self.hcp_per_level)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::abstractions::state::{StateSet, Universe};
+    use crate::system::available::balancing;
+    use crate::system::calls;
+
+    fn levels(auction: &str, cost: Cost, call: &str) -> u8 {
+        let universe = Universe::new();
+        let shown: [StateSet; 4] = core::array::from_fn(|_| universe.all());
+        let view = AuctionView::new(&calls(auction), &universe, &shown);
+        cost.levels(&view, call.parse().expect("a call"))
+    }
+
+    #[test]
+    fn a_takeout_double_costs_partners_answer_above_two() {
+        assert_eq!(levels("1C", Cost::Advance, "X"), 0);
+        assert_eq!(levels("1D", Cost::Advance, "X"), 0);
+        assert_eq!(levels("1S", Cost::Advance, "X"), 0);
+        assert_eq!(levels("2S", Cost::Advance, "X"), 1);
+        assert_eq!(levels("3S", Cost::Advance, "X"), 2);
+    }
+
+    #[test]
+    fn an_overcall_costs_its_level_above_one() {
+        assert_eq!(levels("1H", Cost::BidLevel, "1S"), 0);
+        assert_eq!(levels("1H", Cost::BidLevel, "2C"), 1);
+        assert_eq!(levels("1H", Cost::Free, "2C"), 0);
+    }
+
+    #[test]
+    fn situations_and_price_move_only_the_minimum() {
+        let universe = Universe::new();
+        let shown: [StateSet; 4] = core::array::from_fn(|_| universe.all());
+        let adjustments = Adjustments {
+            situations: vec![Adjustment::new("balancing", balancing(), -3)],
+            ..Adjustments::default()
+        };
+        let overcall = Strength::new(8..=16, Cost::BidLevel);
+        let direct = AuctionView::new(&calls("1H"), &universe, &shown);
+        let balancing = AuctionView::new(&calls("1H P P"), &universe, &shown);
+        let two_clubs = "2C".parse().expect("a call");
+
+        assert_eq!(adjustments.shift(&direct, &overcall, two_clubs), 3);
+        assert_eq!(adjustments.shift(&balancing, &overcall, two_clubs), 0);
+        assert_eq!(overcall.shifted_min(-9), 0);
+        assert_eq!(overcall.hands(9).set(&universe).count(), 0);
+        assert_eq!(overcall.to_string(), "8-16 HCP, more for each level above one");
+    }
+}

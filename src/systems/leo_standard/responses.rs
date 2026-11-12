@@ -110,6 +110,7 @@ pub fn preemptive_major() -> SuitedNode {
         .bid(2, SUIT)
         .when(|suit| all(vec![hcp(5..=7), at_least(suit, 6)]))
         .discriminate_suits(longest_then_higher())
+        .preemptive()
 }
 
 /// A jump to 3 in a lower suit: 11-12 with 6+ cards
@@ -125,6 +126,7 @@ pub fn invitational_jump() -> SuitedNode {
         .bid(3, SUIT)
         .when(|suit| all(vec![hcp(11..=12), at_least(suit, 6)]))
         .discriminate_suits(vec![SuitDiscriminator::longest(), SuitDiscriminator::lower_ranking()])
+        .invites(crate::system::goal::Goal::NotrumpGame)
 }
 
 /// Every response node shared by major and minor openings

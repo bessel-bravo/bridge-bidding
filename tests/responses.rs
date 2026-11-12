@@ -85,7 +85,7 @@ fn pre_empts_jump_in_a_major_ranking_above_the_opening() {
 fn minor_responses_follow_only_a_minor_opening() {
     for auction in ["1C P", "1D P"] {
         let nodes: BTreeSet<String> = offered(auction).into_iter().map(|(node, _)| node).collect();
-        for node in ["inverted minor", "minor jump raise", "1NT over a minor", "2NT over a minor", "3NT over a minor"] {
+        for node in ["inverted minor", "minor jump raise", "1NT over a minor", "2NT over a minor"] {
             assert!(nodes.contains(node), "{auction}: {node}");
         }
     }
@@ -96,17 +96,27 @@ fn minor_responses_follow_only_a_minor_opening() {
 
 #[test]
 fn the_five_four_weak_two_is_asked_with_two_notrump() {
+    // The generic games are offered everywhere; the only specific response is the ask.
     let nodes: BTreeSet<String> = offered("2H P").into_iter().map(|(node, _)| node).collect();
-    assert_eq!(nodes, BTreeSet::from(["five-four ask".to_owned()]));
+    assert_eq!(nodes, BTreeSet::from(["five-four ask".to_owned(), "notrump game".to_owned()]));
 }
 
 fn forcing() -> Vec<ForcingCheck> {
     check_forcing(&mine::authored(), &Universe::new())
 }
 
+/// Whether our side opened: the first bid came from the bidder's side
+fn we_opened(auction: &[Call]) -> bool {
+    let first = auction.iter().position(|call| matches!(call, Call::Bid(_)));
+    first.is_some_and(|index| (auction.len() - index).is_multiple_of(2))
+}
+
+/// In uncontested auctions.  In competition the points needn't add up: after
+/// 1♥-P-P-1NT (balancing, 12-17) a transfer by the passed advancer is still
+/// forcing, though game is out.
 #[test]
 fn every_forcing_bid_is_borne_out_by_points() {
-    for check in forcing() {
+    for check in forcing().into_iter().filter(|check| we_opened(&check.auction)) {
         assert_eq!(check.points, Ok(()), "{} after {:?}", check.call, check.auction);
     }
 }
@@ -135,33 +145,14 @@ fn the_forcing_bids_are_the_ones_marked() {
 }
 
 #[test]
-fn with_notrump_at_the_bottom_three_notrump_over_a_minor_is_never_bid() {
-    // Every balanced 13+ hand has a four-card suit, and some suit bid outranks 3NT.
-    let universe = Universe::new();
-    let compiled = compile(&mine::authored(), &universe);
-    assert!(compiled.findings.iter().any(|finding| {
-        matches!(finding, bridge_bidding::check::Finding::DeadRule { node, .. } if node == "3NT over a minor")
-    }));
-}
-
-#[test]
 fn forcing_bids_without_continuations_are_caught_by_outcome() {
-    // Expected for now: game forces that may stop in 4♣ or 4♦, until minor
-    // games are judged.
+    // Every forcing bid is answered.
     let unanswered: BTreeSet<String> = forcing()
         .into_iter()
         .filter(|check| check.auction.first() != Some(&Call::Pass) && check.outcome.is_err())
         .map(|check| check.node)
         .collect();
-    let expected: BTreeSet<String> = [
-        "2NT over a minor: 4m",
-        "2NT over a minor: stopper",
-        "inverted: 4m",
-        "inverted: stopper, game forcing",
-    ]
-    .map(str::to_owned)
-    .into();
-    assert_eq!(unanswered, expected);
+    assert_eq!(unanswered, BTreeSet::new());
 }
 
 #[test]

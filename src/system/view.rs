@@ -20,8 +20,25 @@ pub enum Role {
     Opener,
     /// Partner opened
     Responder,
-    /// An opponent opened
-    Defender,
+    /// An opponent opened, and this player acts first for our side: either
+    /// they've already bid or doubled first, or neither of us has acted yet
+    Overcaller,
+    /// An opponent opened, and partner acted first for our side
+    Advancer,
+}
+
+impl Role {
+    /// Whether our side opened the bidding
+    #[must_use]
+    pub const fn opened(self) -> bool {
+        matches!(self, Self::Opener | Self::Responder)
+    }
+
+    /// Whether the opponents opened the bidding
+    #[must_use]
+    pub const fn defending(self) -> bool {
+        matches!(self, Self::Overcaller | Self::Advancer)
+    }
 }
 
 /// A seat, relative to the player about to call
@@ -83,6 +100,12 @@ pub struct AuctionView<'a> {
     opening_index: Option<usize>,
     /// Bids (not passes, doubles or redoubles) made by each seat, by [`Who`] order
     bids: [usize; 4],
+    /// Calls other than pass (bids, doubles, redoubles) made by each seat, by [`Who`] order
+    acted: [usize; 4],
+    /// Whether an opponent has called other than pass since our side first did
+    interfered: bool,
+    /// Passes since the latest call other than pass
+    trailing_passes: usize,
     /// Where each seat's latest bid is in the auction, by [`Who`] order
     last_bid: [Option<usize>; 4],
     /// The generic node that made each call, where known
@@ -111,30 +134,49 @@ impl<'a> AuctionView<'a> {
             contract: None,
             opening_index: None,
             bids: [0; 4],
+            acted: [0; 4],
+            interfered: false,
+            trailing_passes: auction.iter().rev().take_while(|call| **call == Call::Pass).count(),
             last_bid: [None; 4],
             history: Vec::new(),
             universe,
             shown,
         };
 
+        // Which side has acted first, from the caller's: our side or theirs
+        let mut ours_acted = false;
         for (index, call) in auction.iter().enumerate() {
-            let Call::Bid(bid) = call else { continue };
+            if *call == Call::Pass {
+                continue;
+            }
             let seat = index % 4;
-            view.bids[(seat + 4 - actor) % 4] += 1;
-            view.last_bid[(seat + 4 - actor) % 4] = Some(index);
+            let who = (seat + 4 - actor) % 4;
+            let is_own = seat == actor;
+            let is_partner = seat == (actor + 2) % 4;
+            view.acted[who] += 1;
+            if is_own || is_partner {
+                if !ours_acted && view.role == Role::Overcaller && is_partner {
+                    view.role = Role::Advancer;
+                }
+                ours_acted = true;
+            } else if ours_acted {
+                view.interfered = true;
+            }
+
+            let Call::Bid(bid) = call else { continue };
+            view.bids[who] += 1;
+            view.last_bid[who] = Some(index);
             view.contract = Some(*bid);
             if view.opening.is_none() {
                 view.opening = Some(*bid);
                 view.opening_index = Some(index);
             }
-            let is_own = seat == actor;
-            let is_partner = seat == (actor + 2) % 4;
 
             if view.role == Role::Unopened {
                 view.role = match (is_own, is_partner) {
                     (true, _) => Role::Opener,
                     (_, true) => Role::Responder,
-                    _ => Role::Defender,
+                    _ => Role::Overcaller,
                 };
             }
             if is_partner {
@@ -178,6 +220,63 @@ impl<'a> AuctionView<'a> {
     #[must_use]
     pub const fn bids_by(&self, who: Who) -> usize {
         self.bids[who.offset()]
+    }
+
+    /// How many calls other than pass a seat has made: bids, doubles and redoubles
+    #[must_use]
+    pub const fn acted_by(&self, who: Who) -> usize {
+        self.acted[who.offset()]
+    }
+
+    /// How many bids have been made in all
+    #[must_use]
+    pub fn bid_count(&self) -> usize {
+        self.bids.iter().sum()
+    }
+
+    /// Whether an opponent has called other than pass since our side first did
+    ///
+    /// Uncontested nodes stop here: the opening side's after an overcall or a
+    /// double, and the overcalling side's (a notrump overcall's "system on")
+    /// once the opening side bids again.
+    #[must_use]
+    pub const fn interfered(&self) -> bool {
+        self.interfered
+    }
+
+    /// Whether players from both sides have acted (bid or doubled)
+    #[must_use]
+    pub const fn competitive(&self) -> bool {
+        let ours = self.acted[0] + self.acted[2];
+        let theirs = self.acted[1] + self.acted[3];
+        ours > 0 && theirs > 0
+    }
+
+    /// Whether three or more players have acted (bid or doubled): the soup,
+    /// where nothing is written yet unless a system is on
+    #[must_use]
+    pub fn complex(&self) -> bool {
+        self.acted.iter().filter(|&&calls| calls > 0).count() >= 3
+    }
+
+    /// The most HCP a seat can hold, given what its calls have proved
+    #[must_use]
+    pub fn max_hcp(&self, who: Who) -> u8 {
+        self.universe.summary(self.shown(who)).map_or(0, |summary| summary.hcp.1)
+    }
+
+    /// The seat that made the opening bid, if anyone has bid
+    #[must_use]
+    pub fn opener(&self) -> Option<Who> {
+        let index = self.opening_index?;
+        let offset = (index + 4 - self.calls % 4) % 4;
+        [Who::Me, Who::Lho, Who::Partner, Who::Rho].into_iter().find(|who| who.offset() == offset)
+    }
+
+    /// Whether a pass now would end the auction: the balancing seat
+    #[must_use]
+    pub fn pass_ends_auction(&self) -> bool {
+        self.opening.is_some() && self.trailing_passes >= 2
     }
 
     /// The hands a seat can hold, given what its calls have proved
@@ -228,7 +327,11 @@ mod tests {
     fn roles_follow_who_opened() {
         assert_eq!(view("").role, Role::Unopened);
         assert_eq!(view("P P").role, Role::Unopened);
-        assert_eq!(view("1H").role, Role::Defender);
+        assert_eq!(view("1H").role, Role::Overcaller);
+        assert_eq!(view("1H P P").role, Role::Overcaller);
+        assert_eq!(view("1H 1S P").role, Role::Advancer);
+        assert_eq!(view("1H X P").role, Role::Advancer);
+        assert_eq!(view("1H 1S P P 2H").role, Role::Overcaller);
         assert_eq!(view("1H P").role, Role::Responder);
         assert_eq!(view("1H P 1S P").role, Role::Opener);
         assert_eq!(view("1H 1S").role, Role::Responder);
@@ -286,6 +389,41 @@ mod tests {
         assert_eq!(view.bids_by(Who::Partner), 1);
         assert_eq!(view.bids_by(Who::Lho), 0);
         assert_eq!(view.bids_by(Who::Rho), 0);
+    }
+
+    #[test]
+    fn interference_is_from_our_side_first_acting() {
+        assert!(!view("1H P").interfered());
+        assert!(view("1H 1S").interfered());
+        assert!(view("1H X").interfered());
+        // The opening isn't interference for the side that hasn't acted yet.
+        assert!(!view("1H").interfered());
+        assert!(!view("1H 1N P").interfered());
+        assert!(view("1H 1N 2H").interfered());
+    }
+
+    #[test]
+    fn the_balancing_seat_and_the_opener_are_public() {
+        assert!(view("1H P P").pass_ends_auction());
+        assert!(!view("1H P").pass_ends_auction());
+        assert!(!view("P P").pass_ends_auction());
+        assert_eq!(view("1H").opener(), Some(Who::Rho));
+        assert_eq!(view("1H P P").opener(), Some(Who::Lho));
+        assert_eq!(view("1H P").opener(), Some(Who::Partner));
+        assert_eq!(view("").opener(), None);
+        assert_eq!(view("1H X P").acted_by(Who::Partner), 1);
+        assert_eq!(view("1H X P").bids_by(Who::Partner), 0);
+        assert_eq!(view("1H 1S P").bid_count(), 2);
+    }
+
+    #[test]
+    fn competitive_is_both_sides_and_complex_is_three_players() {
+        assert!(!view("1H P 1S").competitive());
+        assert!(view("1H 1S").competitive());
+        assert!(view("1H X P").competitive());
+        assert!(!view("1H 1S P").complex());
+        assert!(view("1H 1S 2H").complex());
+        assert!(view("1H X XX").complex());
     }
 
     #[test]

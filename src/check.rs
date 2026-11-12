@@ -330,6 +330,7 @@ impl Walker<'_> {
         for (call, hands) in live {
             let mut after = knowledge.clone();
             after[position] = hands;
+            self.universe.within_deal(&mut after);
 
             let mut next = auction.to_vec();
             next.push(call);

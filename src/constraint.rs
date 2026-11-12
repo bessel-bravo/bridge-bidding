@@ -90,16 +90,53 @@ impl Pred {
     /// partner can hold
     #[must_use]
     pub fn resolve(&self, partner: &StateSet, universe: &Universe) -> Self {
+        if !self.mentions_partner() {
+            return self.clone();
+        }
+        self.resolve_with(universe.summary(partner).as_ref())
+    }
+
+    /// Whether this refers to partner anywhere
+    fn mentions_partner(&self) -> bool {
+        match self {
+            Self::Classes { .. } => false,
+            Self::All(parts) | Self::Any(parts) => parts.iter().any(Self::mentions_partner),
+            Self::Not(part) => part.mentions_partner(),
+            Self::Named { definition, .. } => definition.mentions_partner(),
+            Self::Partnership { .. } => true,
+        }
+    }
+
+    /// Resolve against partner's summary, worked out once
+    fn resolve_with(&self, partner: Option<&crate::abstractions::state::Summary>) -> Self {
         match self {
             Self::Classes { .. } => self.clone(),
-            Self::All(parts) => Self::All(parts.iter().map(|part| part.resolve(partner, universe)).collect()),
-            Self::Any(parts) => Self::Any(parts.iter().map(|part| part.resolve(partner, universe)).collect()),
-            Self::Not(part) => not(part.resolve(partner, universe)),
-            Self::Named { name, definition } => named(name.clone(), definition.resolve(partner, universe)),
-            Self::Partnership { fact, status } => match universe.summary(partner) {
-                Some(summary) => fact.condition(*status, &summary),
+            Self::All(parts) => Self::All(parts.iter().map(|part| part.resolve_with(partner)).collect()),
+            Self::Any(parts) => Self::Any(parts.iter().map(|part| part.resolve_with(partner)).collect()),
+            Self::Not(part) => not(part.resolve_with(partner)),
+            Self::Named { name, definition } => named(name.clone(), definition.resolve_with(partner)),
+            Self::Partnership { fact, status } => match partner {
+                Some(summary) => fact.condition(*status, summary),
                 None => never(),
             },
+        }
+    }
+
+    /// Set the game-values bar: game values become facts about combined HCP
+    #[must_use]
+    pub fn with_game_bar(&self, bar: crate::system::goal::GameBar) -> Self {
+        use crate::abstractions::knowledge::PairFact;
+        match self {
+            Self::Classes { .. } => self.clone(),
+            Self::All(parts) => Self::All(parts.iter().map(|part| part.with_game_bar(bar)).collect()),
+            Self::Any(parts) => Self::Any(parts.iter().map(|part| part.with_game_bar(bar)).collect()),
+            Self::Not(part) => not(part.with_game_bar(bar)),
+            Self::Named { name, definition } => named(name.clone(), definition.with_game_bar(bar)),
+            Self::Partnership { fact: PairFact::GameValues, status: Status::Proven } => game_values_at(bar),
+            Self::Partnership { fact: PairFact::GameValues, status } => {
+                panic!("game values can only be asked for as proven, not {status}")
+            }
+            Self::Partnership { .. } => self.clone(),
         }
     }
 
@@ -260,6 +297,17 @@ pub const fn always() -> Pred {
 #[must_use]
 pub const fn never() -> Pred {
     Pred::Any(Vec::new())
+}
+
+/// Game values under this bar, as facts about combined HCP
+#[must_use]
+pub fn game_values_at(bar: crate::system::goal::GameBar) -> Pred {
+    let proven = |hcp| partnership(PairFact::CombinedHcp(hcp), Status::Proven);
+    let mut ways = vec![proven(bar.proven)];
+    if let Some((low, possible)) = bar.with_room {
+        ways.push(all(vec![proven(low), not(partnership(PairFact::CombinedHcp(possible), Status::Denied))]));
+    }
+    named("game values", any(ways))
 }
 
 /// A partnership fact with this status

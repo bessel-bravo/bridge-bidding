@@ -244,6 +244,67 @@ impl Universe {
         self.iter(set).next().copied()
     }
 
+    /// Take off each seat's hands that the other three seats' make impossible:
+    /// the four hands hold 40 HCP and 13 cards of each suit between them
+    ///
+    /// A seat holds at most 40 less the others' fewest HCP, and at least 40
+    /// less their most; likewise 13 cards a suit.  Pruning one seat can
+    /// tighten another, so this repeats until nothing changes.  So after 1NT
+    /// (15-17), every other seat has at most 25 HCP.
+    pub fn within_deal(&self, knowledge: &mut [StateSet; 4]) {
+        loop {
+            let bounds: Vec<Option<Bounds>> = knowledge.iter().map(|hands| self.bounds(hands)).collect();
+            let mut changed = false;
+            for seat in 0..4 {
+                let others: Vec<&Bounds> =
+                    (0..4).filter(|other| *other != seat).filter_map(|other| bounds[other].as_ref()).collect();
+                if others.len() < 3 {
+                    continue;
+                }
+                let room = |total: u8, range: &dyn Fn(&Bounds) -> (u8, u8)| {
+                    let low: u8 = others.iter().map(|other| range(other).0).sum();
+                    let high: u8 = others.iter().map(|other| range(other).1).sum();
+                    (total.saturating_sub(high), total.saturating_sub(low))
+                };
+                let hcp = room(40, &|other| other.hcp);
+                let lengths: [(u8, u8); 4] = core::array::from_fn(|suit| room(13, &|other| other.lengths[suit]));
+                let within = |(low, high): (u8, u8), (min, max): (u8, u8)| min <= low && high <= max;
+                if let Some(own) = &bounds[seat]
+                    && within(own.hcp, hcp)
+                    && (0..4).all(|suit| within(own.lengths[suit], lengths[suit]))
+                {
+                    continue;
+                }
+                let fits = |state: &HandState| {
+                    (hcp.0..=hcp.1).contains(&state.hcp)
+                        && Suit::ASC.iter().all(|&suit| (lengths[suit as usize].0..=lengths[suit as usize].1).contains(&state.len(suit)))
+                };
+                let kept = knowledge[seat].and(&self.set_where(fits));
+                if kept != knowledge[seat] {
+                    knowledge[seat] = kept;
+                    changed = true;
+                }
+            }
+            if !changed {
+                return;
+            }
+        }
+    }
+
+    /// The HCP and length ranges of a set, in one pass
+    fn bounds(&self, hands: &StateSet) -> Option<Bounds> {
+        let mut found: Option<Bounds> = None;
+        for state in self.iter(hands) {
+            let bounds = found.get_or_insert(Bounds { hcp: (state.hcp, state.hcp), lengths: Suit::ASC.map(|suit| (state.len(suit), state.len(suit))) });
+            bounds.hcp = (bounds.hcp.0.min(state.hcp), bounds.hcp.1.max(state.hcp));
+            for suit in Suit::ASC {
+                let (low, high) = bounds.lengths[suit as usize];
+                bounds.lengths[suit as usize] = (low.min(state.len(suit)), high.max(state.len(suit)));
+            }
+        }
+        found
+    }
+
     /// Everything a set of states pins down, or `None` if it's empty
     #[must_use]
     pub fn summary(&self, set: &StateSet) -> Option<Summary> {
@@ -263,6 +324,12 @@ fn bounds(values: impl Iterator<Item = u8>) -> Option<(u8, u8)> {
         None => Some((value, value)),
         Some((low, high)) => Some((value.min(low), value.max(high))),
     })
+}
+
+/// HCP and length ranges of a set of states, in [`Suit::ASC`] order
+struct Bounds {
+    hcp: (u8, u8),
+    lengths: [(u8, u8); 4],
 }
 
 /// A set of states of one [`Universe`]
@@ -401,6 +468,18 @@ mod tests {
         assert!(!stops("QJ.KQJ.5432.5432"));
         assert!(!stops("J32.KQJ.5432.543"));
         assert!(!stops(".KQJ32.5432.5432"));
+    }
+
+    #[test]
+    fn the_deal_bounds_each_seat_by_the_others() {
+        let universe = Universe::new();
+        let notrump = universe.set_where(|state| (15..=17).contains(&state.hcp));
+        let mut knowledge = [notrump, universe.all(), universe.all(), universe.all()];
+        universe.within_deal(&mut knowledge);
+        for hands in &knowledge[1..] {
+            assert_eq!(universe.summary(hands).unwrap().hcp, (0, 25));
+        }
+        assert_eq!(universe.summary(&knowledge[0]).unwrap().hcp, (15, 17));
     }
 
     #[test]

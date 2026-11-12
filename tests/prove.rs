@@ -69,21 +69,21 @@ fn only_the_tie_breakers_are_needed() {
 #[test]
 #[ignore = "slow: recompiles the whole system once per discriminator; run with --ignored"]
 fn ties_already_there_do_not_make_a_discriminator_look_needed() {
-    // The whole system still has the two raises tied; "longest suit" must
-    // still read as a choice.
+    // Ties elsewhere in the system mustn't make "longest suit" look needed:
+    // it decides (takes priority), it isn't redundant.
     let universe = Universe::new();
     let found = necessity(&bridge_bidding::systems::leo_standard::authored(), &universe);
     let longest = found.iter().find(|n| n.name == "major opening: longest suit").unwrap();
 
-    assert!(!longest.is_needed(), "{longest:?}");
+    assert!(!longest.is_needed() && !longest.is_redundant(), "{longest:?}");
 }
 
+/// Every discriminator applies in all four seats.  Counts may differ by
+/// seat: the deal bounds later seats (three passes leave fourth seat 7+).
 #[test]
-fn counts_are_the_same_in_every_seat() {
+fn every_discriminator_applies_in_every_seat() {
     let universe = Universe::new();
     for necessity in necessity(&authored(), &universe) {
-        assert_eq!(necessity.positions, 4);
-        assert_eq!(necessity.changes % 4, 0, "{}", necessity.name);
-        assert_eq!(necessity.ties % 4, 0, "{}", necessity.name);
+        assert_eq!(necessity.positions, 4, "{}", necessity.name);
     }
 }

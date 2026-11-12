@@ -5,8 +5,10 @@
 //! each seat's calls have proved.  The facts it asks about are the same
 //! predicates `when` uses; here they're asked of what a seat has shown.
 
+use super::origin_includes;
 use super::view::{AuctionView, Role, Who};
 use crate::abstractions::knowledge::Status;
+use crate::abstractions::vocabulary::at_least;
 use crate::constraint::Pred;
 use contract_bridge::Bid;
 use core::fmt;
@@ -27,6 +29,20 @@ pub enum Available {
     OpeningBid(Bid),
     /// A seat has made a bid
     HasBid(Who),
+    /// A seat has called other than pass: bid, doubled or redoubled
+    HasActed(Who),
+    /// Exactly this many bids have been made, by anyone
+    BidCount(usize),
+    /// A pass now would end the auction
+    Balancing,
+    /// Players from both sides have acted (bid or doubled)
+    Competitive,
+    /// Three or more players have acted
+    Complex,
+    /// The opening bid was at this level
+    OpeningLevel(u8),
+    /// The opening bid was in a suit, and the opener showed at least this many cards in it
+    NaturalOpening(u8),
     /// A seat's latest bid came from this generic node
     LastBidWas(Who, String),
     /// A seat's calls give this status to a fact about its hand
@@ -80,6 +96,50 @@ pub const fn has_bid(who: Who) -> Available {
     Available::HasBid(who)
 }
 
+/// A seat has called other than pass: bid, doubled or redoubled
+#[must_use]
+pub const fn has_acted(who: Who) -> Available {
+    Available::HasActed(who)
+}
+
+/// Exactly this many bids have been made, by anyone: `bid_count(1)` is
+/// only the opening
+#[must_use]
+pub const fn bid_count(bids: usize) -> Available {
+    Available::BidCount(bids)
+}
+
+/// A pass now would end the auction: the balancing seat
+#[must_use]
+pub const fn balancing() -> Available {
+    Available::Balancing
+}
+
+/// Players from both sides have acted (bid or doubled)
+#[must_use]
+pub const fn competitive() -> Available {
+    Available::Competitive
+}
+
+/// Three or more players have acted (bid or doubled): the soup
+#[must_use]
+pub const fn complex() -> Available {
+    Available::Complex
+}
+
+/// The opening bid was at this level
+#[must_use]
+pub const fn opening_level(level: u8) -> Available {
+    Available::OpeningLevel(level)
+}
+
+/// The opening bid was in a suit, and the opener showed at least this many
+/// cards in it: `natural_opening(2)` leaves out the multi and a strong 2♣
+#[must_use]
+pub const fn natural_opening(length: u8) -> Available {
+    Available::NaturalOpening(length)
+}
+
 /// A seat's latest bid came from this generic node, such as
 /// `last_bid_was(Who::Partner, "multi 2♦")`
 #[must_use]
@@ -111,10 +171,25 @@ impl Available {
             Self::Never => false,
             Self::Role(role) => view.role == *role,
             Self::CallCount(calls) => view.calls == *calls,
-            Self::OpeningWas(node) => view.opening_node() == Some(node.as_str()),
+            Self::OpeningWas(node) => view.opening_node().is_some_and(|origin| origin_includes(origin, node)),
             Self::OpeningBid(bid) => view.opening == Some(*bid),
             Self::HasBid(who) => view.bids_by(*who) > 0,
-            Self::LastBidWas(who, node) => view.last_bid_node(*who) == Some(node.as_str()),
+            Self::HasActed(who) => view.acted_by(*who) > 0,
+            Self::BidCount(bids) => view.bid_count() == *bids,
+            Self::Balancing => view.pass_ends_auction(),
+            Self::Competitive => view.competitive(),
+            Self::Complex => view.complex(),
+            Self::OpeningLevel(level) => view.opening.is_some_and(|bid| bid.level.get() == *level),
+            Self::NaturalOpening(length) => {
+                let suit = view.opening.and_then(|bid| bid.strain.suit());
+                match (suit, view.opener()) {
+                    (Some(suit), Some(opener)) => view.proves(opener, &at_least(suit, *length)),
+                    _ => false,
+                }
+            }
+            Self::LastBidWas(who, node) => {
+                view.last_bid_node(*who).is_some_and(|origin| origin_includes(origin, node))
+            }
             Self::Shows { who, fact, status } => view.status(*who, fact) == *status,
             Self::All(parts) => parts.iter().all(|part| part.holds(view)),
             Self::Any(parts) => parts.iter().any(|part| part.holds(view)),
@@ -161,7 +236,8 @@ impl fmt::Display for Role {
             Self::Unopened => "nobody has bid",
             Self::Opener => "opener",
             Self::Responder => "responder",
-            Self::Defender => "defender",
+            Self::Overcaller => "overcaller",
+            Self::Advancer => "advancer",
         })
     }
 }
@@ -200,6 +276,15 @@ impl fmt::Display for Available {
             Self::OpeningBid(bid) => write!(f, "the opening was {bid}"),
             Self::HasBid(Who::Me) => f.write_str("I have bid"),
             Self::HasBid(who) => write!(f, "{who} has bid"),
+            Self::HasActed(Who::Me) => f.write_str("I have acted"),
+            Self::HasActed(who) => write!(f, "{who} has acted"),
+            Self::BidCount(1) => f.write_str("only the opening has been bid"),
+            Self::BidCount(bids) => write!(f, "after {bids} bids"),
+            Self::Balancing => f.write_str("in the balancing seat"),
+            Self::Competitive => f.write_str("both sides have acted"),
+            Self::Complex => f.write_str("three players have acted"),
+            Self::OpeningLevel(level) => write!(f, "the opening was at the {level} level"),
+            Self::NaturalOpening(length) => write!(f, "the opening showed {length}+ in its suit"),
             Self::LastBidWas(Who::Me, node) => write!(f, "my last bid was a {node}"),
             Self::LastBidWas(who, node) => write!(f, "{who}'s last bid was a {node}"),
             Self::Shows { who, fact, status: Status::Proven } => write!(f, "{who} showed {fact}"),

@@ -3,7 +3,7 @@
 use bridge_bidding::abstractions::fit::{SIDED_FITS, sided_status};
 use bridge_bidding::abstractions::knowledge::Status;
 use bridge_bidding::abstractions::private::HandFacts;
-use bridge_bidding::abstractions::state::{HandState, StateSet, Universe};
+use bridge_bidding::abstractions::state::{HandState, StateSet, Summary, Universe};
 use bridge_bidding::abstractions::vocabulary;
 use bridge_bidding::board::Board;
 use bridge_bidding::check::{Analysis, Finding, Proof, check, node_name};
@@ -44,7 +44,7 @@ Usage: bridge-bidding [--system NAME] <COMMAND>
                                   Bid random deals, North dealing
   bridge-bidding bid <HAND> [CALL...]
                                   Choose a call for a hand after these calls
-  bridge-bidding practice [SEED]  Bid as South, partner North by the system; E-W pass.
+  bridge-bidding practice [SEED] [--silent]  Bid as South; N, E and W bid the system (--silent: E-W pass).
                                   Type calls like 1H, 2NT or P; q quits";
 
 /// The system the commands use, from `--system NAME`
@@ -84,8 +84,10 @@ fn main() -> ExitCode {
         ["bid", hand, ref calls @ ..] => print_bid(hand, calls),
         ["deals", count] => print_deals(count, None),
         ["deals", count, seed] => print_deals(count, Some(seed)),
-        ["practice"] => practice(None),
-        ["practice", seed] => practice(Some(seed)),
+        ["practice"] => practice(None, false),
+        ["practice", "--silent"] => practice(None, true),
+        ["practice", seed] => practice(Some(seed), false),
+        ["practice", seed, "--silent"] | ["practice", "--silent", seed] => practice(Some(seed), true),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -192,7 +194,12 @@ fn print_findings() -> Result<ExitCode, Box<dyn Error>> {
     for finding in &first {
         println!("{finding}");
     }
-    println!("{} findings (first seat only)", first.len());
+    println!(
+        "{} findings (first seat only); {} positions, {} calls",
+        first.len(),
+        loaded.system.positions.len(),
+        loaded.analysis.proofs.len()
+    );
     Ok(if first.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
@@ -222,11 +229,13 @@ fn print_check() -> Result<ExitCode, Box<dyn Error>> {
     for necessity in necessity(&loaded.authored, &loaded.universe) {
         if necessity.is_needed() {
             println!("  needed      {}: dropping it leaves {} tied states", necessity.name, necessity.ties);
-        } else {
+        } else if necessity.changes > 0 {
             println!(
-                "  not needed  {}: a choice; dropping it changes the call for {} states",
+                "  decides     {}: takes priority; dropping it changes the call for {} states",
                 necessity.name, necessity.changes
             );
+        } else {
+            println!("  redundant   {}: dropping it changes nothing", necessity.name);
         }
     }
 
@@ -328,18 +337,19 @@ fn print_proofs(calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
     println!("{}", node_name(&calls));
     for proof in loaded.analysis.proofs.iter().filter(|proof| proof.auction == calls) {
         let branch = node.branches.iter().find(|branch| branch.call == proof.call);
-        print_proof(&loaded.universe, proof, branch);
+        print_proof(&loaded, proof, branch);
     }
     Ok(ExitCode::SUCCESS)
 }
 
-fn print_proof(universe: &Universe, proof: &Proof, branch: Option<&Branch>) {
+fn print_proof(loaded: &Loaded, proof: &Proof, branch: Option<&Branch>) {
+    let universe = &loaded.universe;
     let when = branch
         .and_then(|branch| branch.condition.as_ref())
         .map_or_else(|| "otherwise".to_owned(), ToString::to_string);
     println!("  {:<4} when {when}", proof.call.to_string());
 
-    if let Some(summary) = universe.summary(&proof.hands) {
+    if let Some(summary) = public_summary(loaded, &proof.auction, &proof.hands) {
         println!("       proves {summary}");
     }
 
@@ -515,8 +525,14 @@ fn proves(loaded: &Loaded, calls: &[Call], call: Call) -> String {
         .proofs
         .iter()
         .find(|proof| proof.auction == calls && proof.call == call)
-        .and_then(|proof| loaded.universe.summary(&proof.hands))
-        .map_or_else(|| "nothing is authored here, so it shows nothing new".to_owned(), |summary| summary.to_string())
+        .and_then(|proof| public_summary(loaded, calls, &proof.hands))
+        .map_or_else(|| "isn't authored here, so it shows nothing new".to_owned(), |summary| format!("proves {summary}"))
+}
+
+/// What these hands, calling after `calls`, are known to hold: the engine
+/// already bounds each seat by the deal (40 HCP, 13 cards a suit)
+fn public_summary(loaded: &Loaded, _calls: &[Call], hands: &StateSet) -> Option<Summary> {
+    loaded.universe.summary(hands)
 }
 
 fn describe_node(loaded: &Loaded, node: Option<&str>) -> String {
@@ -529,7 +545,7 @@ fn describe_node(loaded: &Loaded, node: Option<&str>) -> String {
 }
 
 /// Bid as South against the system: North follows it, East and West pass
-fn practice(seed: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
+fn practice(seed: Option<&str>, silent: bool) -> Result<ExitCode, Box<dyn Error>> {
     let seed: u64 = match seed {
         Some(seed) => seed.parse()?,
         None => rand::random(),
@@ -540,7 +556,8 @@ fn practice(seed: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
     let mut input = std::io::stdin().lock().lines();
     let (mut asked, mut matched) = (0, 0);
 
-    println!("Practice as South (seed {seed}). Partner North bids the system; East and West pass.");
+    let opponents = if silent { "East and West pass" } else { "East and West bid it too" };
+    println!("Practice as South (seed {seed}). Partner North bids the system; {opponents}.");
     println!("Type calls like 1H, 2NT or P. q quits.");
     for number in 1.. {
         let dealer = Seat::ALL[(number - 1) % 4];
@@ -548,17 +565,17 @@ fn practice(seed: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
         let hand = board.deal[Seat::South];
         let state = HandState::of(hand)?;
         println!("\nDeal {number}, {dealer} deals");
-        println!("South  {hand}  {}", HandFacts::new(hand)?);
+        println!("South  {hand}  {}", brief(hand)?);
 
         while let Some(seat) = board.to_act() {
             let calls = board.auction.to_vec();
             let call = match seat {
-                Seat::East | Seat::West => Call::Pass,
-                Seat::North => advise(&loaded, &flat, &calls, &HandState::of(board.deal[seat])?).call,
+                Seat::East | Seat::West if silent => Call::Pass,
+                Seat::North | Seat::East | Seat::West => advise(&loaded, &flat, &calls, &HandState::of(board.deal[seat])?).call,
                 Seat::South => {
                     let advice = advise(&loaded, &flat, &calls, &state);
                     let typed = loop {
-                        print!("{}\nSouth? ", auction_line(&board));
+                        print!("{}South? ", auction_table(&board, true));
                         std::io::stdout().flush()?;
                         let Some(line) = input.next().transpose()? else {
                             println!();
@@ -581,8 +598,8 @@ fn practice(seed: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
                         println!("  ✗ you bid {typed}; the system bids {}", advice.call);
                         println!("    because {}", advice.reason);
                         println!("    {}", describe_node(&loaded, advice.node.as_deref()));
-                        println!("    {} proves {}", advice.call, proves(&loaded, &calls, advice.call));
-                        println!("    {typed} proves {}", proves(&loaded, &calls, typed));
+                        println!("    {} {}", advice.call, proves(&loaded, &calls, advice.call));
+                        println!("    {typed} {}", proves(&loaded, &calls, typed));
                         println!("    (the auction goes on with {})", advice.call);
                     }
                     advice.call
@@ -592,16 +609,18 @@ fn practice(seed: Option<&str>) -> Result<ExitCode, Box<dyn Error>> {
         }
 
         println!();
-        print_seats(&board.deal)?;
+        for seat in Seat::ALL {
+            println!("{seat}  {:<19} {}", board.deal[seat].to_string(), brief(board.deal[seat])?);
+        }
         println!();
-        print_auction(&board);
+        print!("{}", auction_table(&board, false));
         println!("{}", outcome(&board));
         println!("What each call proved:");
         let calls = board.auction.to_vec();
         let mut seat = dealer;
         for (index, call) in calls.iter().enumerate() {
             if matches!(seat, Seat::North | Seat::South) {
-                println!("  {seat} {call}: {}", proves(&loaded, &calls[..index], *call));
+                println!("  {seat} {call} {}", proves(&loaded, &calls[..index], *call));
             }
             seat = seat.lho();
         }
@@ -620,15 +639,31 @@ fn summary(asked: usize, matched: usize) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The auction so far on one line, seat by seat
-fn auction_line(board: &Board) -> String {
-    let mut seat = board.dealer;
-    let mut parts = Vec::new();
-    for call in board.auction.iter() {
-        parts.push(format!("{}:{call}", seat.letter()));
-        seat = seat.lho();
+/// A hand's HCP and shape, without the losing-trick counts
+fn brief(hand: Hand) -> Result<String, Box<dyn Error>> {
+    let facts = HandFacts::new(hand)?;
+    let full = facts.to_string();
+    // "12 HCP  LTC 7  NLTC 7.5  4=3=3=3 (...)": keep HCP and the shape.
+    let shape = full.split("  ").skip(3).collect::<Vec<_>>().join("  ");
+    Ok(format!("{:>2} HCP  {shape}", facts.hcp))
+}
+
+/// The auction as a table, a column per seat and the first call under the
+/// dealer, with "?" where the next call goes when `waiting`
+fn auction_table(board: &Board, waiting: bool) -> String {
+    let header: String = Seat::ALL.map(|seat| format!("{:<6}", seat.letter())).concat();
+    let mut cells: Vec<String> = (0..board.dealer as usize).map(|_| String::new()).collect();
+    cells.extend(board.auction.iter().map(ToString::to_string));
+    if waiting {
+        cells.push("?".to_owned());
     }
-    if parts.is_empty() { "  (no calls yet)".to_owned() } else { format!("  {}", parts.join(" ")) }
+    let mut table = format!("{}\n", header.trim_end());
+    for row in cells.chunks(4) {
+        let row: String = row.iter().map(|cell| format!("{cell:<6}")).collect();
+        table.push_str(row.trim_end());
+        table.push('\n');
+    }
+    table
 }
 
 fn print_bid(hand: &str, calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {

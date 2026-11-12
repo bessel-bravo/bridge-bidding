@@ -10,28 +10,14 @@
 //! 15+ is always game values; opposite a minimum it takes 17.
 
 use super::major_games::after;
-use crate::abstractions::knowledge::fit;
 use crate::abstractions::vocabulary::{at_least, hcp};
-use crate::constraint::{Pred, all, always};
+use crate::constraint::all;
 use crate::system::author::{
     Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
-    longest_then_higher,
 };
 use crate::system::available::{Available, has_bid, opening_was, role};
-use crate::system::goal::Goal;
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
-
-const MAJOR: Goal = Goal::MajorGame;
-const NOTRUMP: Goal = Goal::NotrumpGame;
-
-/// Game values opposite a 6-8 minimum
-fn game_opposite_minimum() -> Pred {
-    hcp(17..)
-}
-
-const MULTI_MINIMUMS: [&str; 2] = ["multi ask: minimum hearts", "multi ask: minimum spades"];
-const MULTI_MAXIMUMS: [&str; 2] = ["multi ask: maximum hearts", "multi ask: maximum spades"];
 
 /// Over a multi minimum: 3 of opener's major, without game values
 fn multi_sign_off(name: &str, answer: &str, strain: Strain) -> FixedNode {
@@ -40,28 +26,6 @@ fn multi_sign_off(name: &str, answer: &str, strain: Strain) -> FixedNode {
         .available(after(Role::Responder, &[answer]))
         .bid(3, strain)
         .when(hcp(..=16))
-}
-
-/// Game in the fit after any answer, with game values
-fn game_in_the_fit(name: &str, answers: &[&str], values: fn() -> Pred, order: Vec<SuitDiscriminator>) -> SuitedNode {
-    GenericNode::new(name)
-        .notes("A fit in opener's major, with game values.")
-        .available(after(Role::Responder, answers))
-        .for_each_suit(SuitRole::Major)
-        .bid(4, SUIT)
-        .when(move |suit| all(vec![values(), fit(suit)]))
-        .discriminate_suits(order)
-        .to_play(MAJOR)
-}
-
-/// 3NT after any answer, with game values and no fit
-fn notrump_game(name: &str, answers: &[&str], values: Pred) -> FixedNode {
-    GenericNode::new(name)
-        .notes("Game values without a fit.")
-        .available(after(Role::Responder, answers))
-        .bid(3, Strain::Notrump)
-        .when(values)
-        .to_play(NOTRUMP)
 }
 
 // ---------------------------------------------------------------------------
@@ -119,44 +83,26 @@ pub fn five_four_sign_off() -> SuitedNode {
 
 // ---------------------------------------------------------------------------
 
-fn longest() -> Vec<SuitDiscriminator> {
-    vec![SuitDiscriminator::longest()]
-}
-
 /// Every node in these lines
 #[must_use]
 pub fn nodes() -> Vec<GenericNode> {
     vec![
         multi_sign_off("multi minimum: 3♥", "multi ask: minimum hearts", Strain::Hearts).into(),
         multi_sign_off("multi minimum: 3♠", "multi ask: minimum spades", Strain::Spades).into(),
-        game_in_the_fit("multi minimum: game in the fit", &MULTI_MINIMUMS, game_opposite_minimum, longest()).into(),
-        game_in_the_fit("multi maximum: game in the fit", &MULTI_MAXIMUMS, always, longest()).into(),
-        notrump_game("multi minimum: 3NT", &MULTI_MINIMUMS, game_opposite_minimum()).into(),
-        notrump_game("multi maximum: 3NT", &MULTI_MAXIMUMS, always()).into(),
         five_four_ask().into(),
         five_four_minimum().into(),
         five_four_maximum().into(),
         five_four_sign_off().into(),
-        game_in_the_fit("five-four minimum: game in the fit", &["five-four ask: minimum"], game_opposite_minimum, longest_then_higher())
-            .into(),
-        game_in_the_fit("five-four maximum: game in the fit", &["five-four ask: maximum"], always, longest()).into(),
-        notrump_game("five-four minimum: 3NT", &["five-four ask: minimum"], game_opposite_minimum()).into(),
-        notrump_game("five-four maximum: 3NT", &["five-four ask: maximum"], always()).into(),
     ]
 }
 
-/// The choices between these nodes
+/// The choices between these nodes: with 6-6 in the majors, the multi's
+/// answers show the lower (hearts) first
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
-    vec![Discriminator::prefer(
-        "weak twos: the fit before 3NT",
-        &[
-            "multi minimum: game in the fit",
-            "multi maximum: game in the fit",
-            "five-four minimum: game in the fit",
-            "five-four maximum: game in the fit",
-        ],
-        &["multi minimum: 3NT", "multi maximum: 3NT", "five-four minimum: 3NT", "five-four maximum: 3NT"],
-    )]
+    vec![
+        Discriminator::prefer("6-6: hearts first, minimum", &["multi ask: minimum hearts"], &["multi ask: minimum spades"]),
+        Discriminator::prefer("6-6: hearts first, maximum", &["multi ask: maximum hearts"], &["multi ask: maximum spades"]),
+    ]
 }
 

@@ -237,7 +237,8 @@ fn detects_an_unsound_fit_claim() {
 #[test]
 fn detects_illegal_calls_and_stray_nodes() {
     let mut system = system();
-    responses(&mut system).rules.insert(0, Rule::new(calls("1C")[0], hcp(37..)));
+    // A hand that can exist opposite the opening: the deal bounds responder.
+    responses(&mut system).rules.insert(0, Rule::new(calls("1C")[0], hcp(20..)));
     system.positions.push(Position {
         auction: calls("7N"),
         rules: vec![Rule::otherwise(calls("P")[0])],

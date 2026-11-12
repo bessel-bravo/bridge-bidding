@@ -570,10 +570,16 @@ fn judge(
             .collect();
         report(Verdict::NotBid, unbid);
 
-        // Hands bidding game where it's ruled out must stop in a part score.
+        // Hands bidding game where it's ruled out must stop in a part score:
+        // ruled out under this position's bar (24, 22 after a splinter, ...).
+        let lowest = knowledge.map_or(hcp, |knowledge| {
+            let view = AuctionView::new(&decision.known_at, universe, knowledge).with_history(system.history(&decision.known_at));
+            authored.game_bar(&view).lowest()
+        });
         if let Call::Bid(bid) = decision.call
             && !artificial
         {
+            let hcp = lowest;
             let ruled_out: Vec<_> = match goal {
                 Goal::MajorGame => match bid.strain.suit().filter(|suit| MAJORS.contains(suit)) {
                     Some(suit) if bid.level.get() >= goal.level() => hands

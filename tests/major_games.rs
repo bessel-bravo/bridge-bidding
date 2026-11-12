@@ -106,9 +106,15 @@ fn after_one_notrump_forcing_the_minimum_rebids_are_judged() {
     }
 }
 
-/// Found by the check: 3M shows 5-4 or 6+, so responder with a doubleton
-/// can't count on the sixth card and passes, missing 6-2 games
+/// 3M shows 5-4 or 6+, so responder with a doubleton can't count on the
+/// sixth card: accepting, it bids 3NT, which the check flags when opener has six
 #[test]
 fn the_three_level_invite_hides_the_sixth_card() {
-    assert!(under("1S P 1NT P 3S").iter().any(|check| check.verdict == Verdict::Missed && check.auction == calls("1S P 1NT P 3S P")));
+    use bridge_bidding::abstractions::state::HandState;
+    use bridge_bidding::system::compile::compile;
+    let system = compile(&mine::authored(), &UNIVERSE).system;
+    let doubleton = HandState::of("32.K32.QJ32.K432".parse().unwrap()).unwrap(); // 9
+    assert_eq!(system.choose(&calls("1S P 1NT P 3S P"), &doubleton).unwrap().call.to_string(), "3NT");
+    let checks = bridge_bidding::prove::goals::check_games(&mine::authored(), &UNIVERSE);
+    assert!(checks.iter().any(|check| check.verdict == Verdict::NotrumpWithMajorFit && check.auction == calls("1S P 1NT P 3S P 3N P")));
 }

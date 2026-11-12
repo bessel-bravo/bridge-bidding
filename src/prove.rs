@@ -138,6 +138,12 @@ impl Necessity {
     pub const fn is_needed(&self) -> bool {
         self.ties > 0
     }
+
+    /// Whether dropping it changes nothing at all: no ties, no call
+    #[must_use]
+    pub const fn is_redundant(&self) -> bool {
+        self.ties == 0 && self.changes == 0
+    }
 }
 
 /// How many reachable states choose differently in two compiled systems
@@ -504,7 +510,7 @@ pub fn falls_back_to_pass(authored: &Authored, universe: &Universe, nodes: &[&st
         .positions
         .iter()
         .filter(|position| position.rules.iter().any(|rule| nodes.contains(&origin(rule).as_str())))
-        .filter(|position| position.rules.iter().any(|rule| rule.call == Call::Pass && origin(rule) == DEFAULT_PASS))
+        .filter(|position| position.rules.iter().any(|rule| rule.call == Call::Pass && crate::system::origin_includes(&origin(rule), DEFAULT_PASS)))
         .filter_map(|position| {
             let passes = analysis
                 .proofs

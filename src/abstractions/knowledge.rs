@@ -78,6 +78,24 @@ pub fn fit(suit: Suit) -> Pred {
     )
 }
 
+/// The partnership has proved game values: enough combined HCP for game
+///
+/// The bar comes from the goal and the system's margins at the position
+/// (see `Margin::game_bar`), set when the system compiles, so the HCP a hand
+/// needs falls out of what partner has shown: 10 opposite 15-17, 13 opposite
+/// 11-12, and so on.  Until then it's the mandatory bar: 25 proven, or 24
+/// with 27 possible.
+#[must_use]
+pub fn game_values() -> Pred {
+    named("game values", crate::constraint::partnership(PairFact::GameValues, Status::Proven))
+}
+
+/// No major fit is proven yet
+#[must_use]
+pub fn no_major_fit() -> Pred {
+    named("no major fit", all(vec![not(fit(Suit::Spades)), not(fit(Suit::Hearts))]))
+}
+
 /// A fact about a partnership, which neither hand settles alone
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PairFact {
@@ -87,6 +105,9 @@ pub enum PairFact {
     Fit(Suit, SidedFit),
     /// The partnership holds at least this many cards in the suit
     CombinedLength(Suit, u8),
+    /// The partnership holds game values: combined HCP at the position's bar
+    /// (the mandatory one until the system sets it)
+    GameValues,
 }
 
 impl fmt::Display for PairFact {
@@ -95,6 +116,7 @@ impl fmt::Display for PairFact {
             Self::CombinedHcp(hcp) => write!(f, "combined {hcp}+ HCP"),
             Self::Fit(suit, kind) => write!(f, "{suit} {kind} fit"),
             Self::CombinedLength(suit, length) => write!(f, "combined {suit} {length}+"),
+            Self::GameValues => f.write_str("game values"),
         }
     }
 }
@@ -108,6 +130,17 @@ impl PairFact {
     #[must_use]
     pub fn condition(self, wanted: Status, partner: &Summary) -> Pred {
         let (proven, denied) = match self {
+            Self::GameValues => {
+                // The mandatory bar, until the system sets one: 25 proven, or 24 with 27 possible.
+                assert_eq!(wanted, Status::Proven, "game values can only be asked for as proven");
+                let bar = crate::system::goal::GameBar::MANDATORY;
+                let proven = |hcp| Self::CombinedHcp(hcp).condition(Status::Proven, partner);
+                let mut ways = vec![proven(bar.proven)];
+                if let Some((low, possible)) = bar.with_room {
+                    ways.push(all(vec![proven(low), not(Self::CombinedHcp(possible).condition(Status::Denied, partner))]));
+                }
+                return named("game values", crate::constraint::any(ways));
+            }
             Self::CombinedHcp(needed) => {
                 let (low, high) = partner.hcp;
                 let proven = match needed.checked_sub(low) {

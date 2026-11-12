@@ -68,12 +68,13 @@ fn check_reports_ties_discriminators_and_forcing() {
     assert_eq!(output.status.code(), Some(1));
 
     let text = stdout(&output);
-    assert!(text.starts_with("1NT P: 2♣ and 2♥ need a discriminator"), "{text}");
+    assert!(text.starts_with("1♦ P: 3♣ and 2♦ need a discriminator for "), "{text}");
     assert!(!text.contains("\nopening: "), "{text}");
-    assert!(text.contains("1♦ P: 3♣ and 2♦ need a discriminator for "), "{text}");
-    assert!(text.contains("3NT over a minor: 3NT can never be made"), "{text}");
-    assert!(text.contains("1♥ P 2NT [Jacoby 2NT, game forcing]\n      points ok; outcome FAILS"), "{text}");
-    assert!(text.contains("not needed  major opening: longest suit"), "{text}");
+    assert!(text.contains("2♦ P 2NT P: 3♥ and 3♠ need a discriminator for "), "{text}");
+    // Every forcing bid is answered now, Jacoby included.
+    assert!(text.contains("1♥ P 2NT [Jacoby 2NT, game forcing]\n      points ok; outcome ok"), "{text}");
+    // Longest suit takes priority: without it, other rules pick differently (6♥-5♠).
+    assert!(text.contains("decides     major opening: longest suit"), "{text}");
     assert!(text.contains("needed      major opening: higher-ranking suit"), "{text}");
 }
 
@@ -153,8 +154,9 @@ fn games_lists_games_reached_and_missed() {
     let output = run(&["games"]);
     assert!(output.status.success());
     let text = stdout(&output);
-    assert!(text.contains("1♥ P 2♥ P 3♥ P 4♥ P (P): reaches game"), "{text}");
-    assert!(text.contains("1♠ P 1NT P 3♠ P P: missed game"), "{text}");
+    // The last pass may be authored or implicit, "P" or "(P)".
+    assert!(text.lines().any(|line| line.contains("1♥ P 2♥ P 3♥ P 4♥ P") && line.contains("reaches game")), "{text}");
+    assert!(text.contains("1♠ P 3♠ P P: missed game"), "{text}");
 }
 
 /// Practice: a miss names the system's call, its node and what each proves;

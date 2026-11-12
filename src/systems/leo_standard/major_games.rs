@@ -16,11 +16,11 @@
 //! force.  Lines that don't yet are left for it to find.
 
 use super::strength::{
-    opener_game, opener_invite, opener_minimum, responder_game_force, responder_invite,
+    opener_game, opener_invite, opener_minimum, responder_invite,
 };
-use crate::abstractions::knowledge::fit;
+use crate::abstractions::knowledge::{fit, game_values};
 use crate::abstractions::private::ShapeClass;
-use crate::abstractions::vocabulary::{at_least, exactly, hcp, shape};
+use crate::abstractions::vocabulary::{at_least, exactly, shape};
 use crate::constraint::{Pred, all, always, any, never, not};
 use crate::system::author::{
     Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
@@ -83,12 +83,6 @@ pub fn opener_invites() -> SuitedNode {
         .invites(GAME)
 }
 
-/// 4 of the major, with a fit: 18-21
-#[must_use]
-pub fn opener_game_in_the_fit() -> SuitedNode {
-    opener_in_the_fit("opener bids game in a fit", "18-21 HCP with a fit: game.", 4, opener_game).to_play(GAME)
-}
-
 // ---------------------------------------------------------------------------
 // Responder, once opener has limited their hand
 
@@ -126,42 +120,6 @@ pub fn responder_invites() -> SuitedNode {
         responder_invite,
     )
     .invites(GAME)
-}
-
-/// 4 of a major with a fit, after opener limited their hand: 13+
-#[must_use]
-pub fn responder_game_in_the_fit() -> SuitedNode {
-    responder_in_the_fit("responder bids game in a fit", "13+ HCP with a fit in a major: game.", 4, responder_game_force)
-        .to_play(GAME)
-}
-
-/// 4 of partner's major after responder's invitation: 13+
-#[must_use]
-pub fn opener_accepts() -> SuitedNode {
-    GenericNode::new("opener accepts the invite")
-        .notes("13+ HCP: accepts responder's invitation.")
-        .available(after(Role::Opener, &["responder invites in a fit"]))
-        .for_each_suit(SuitRole::PartnerLast)
-        .within(SuitRole::Major)
-        .bid(4, SUIT)
-        .when(|_| hcp(13..))
-        .accepts(GAME)
-}
-
-/// 4 of a major with a fit after opener's invitation: 8+
-#[must_use]
-pub fn responder_accepts() -> SuitedNode {
-    GenericNode::new("responder accepts the invite")
-        .notes("8+ HCP with a fit: accepts opener's invitation.")
-        .available(after(
-            Role::Responder,
-            &["opener invites in a fit", "1M-1NT: invite", "1m-1y: second suit jump", "1m-1y: jump in the minor"],
-        ))
-        .for_each_suit(SuitRole::Major)
-        .bid(4, SUIT)
-        .when(|suit| all(vec![hcp(8..), fit(suit)]))
-        .discriminate_suits(vec![SuitDiscriminator::longest()])
-        .accepts(GAME)
 }
 
 // ---------------------------------------------------------------------------
@@ -248,29 +206,6 @@ pub fn five_five() -> SuitedNode {
         .forcing(Forcing::Game)
 }
 
-/// Over the 5-5 game force: game in a major with a fit, the longer first
-#[must_use]
-pub fn five_five_game() -> SuitedNode {
-    GenericNode::new("five-five: game in a fit")
-        .notes("A fit in either major: game in it.")
-        .available(after(Role::Responder, &["1M-1NT: five-five game force"]))
-        .for_each_suit(SuitRole::Major)
-        .bid(4, SUIT)
-        .when(fit)
-        .discriminate_suits(longest_then_higher())
-        .to_play(GAME)
-}
-
-/// Over the 5-5 game force, without a major fit: 3NT
-#[must_use]
-pub fn five_five_notrump() -> FixedNode {
-    GenericNode::new("five-five: 3NT")
-        .notes("No fit in either major.")
-        .available(after(Role::Responder, &["1M-1NT: five-five game force"]))
-        .bid(3, Strain::Notrump)
-        .when(always())
-}
-
 /// 2NT over opener's 2-level rebid: 11-12 without a major fit, inviting
 #[must_use]
 pub fn notrump_invite() -> FixedNode {
@@ -279,16 +214,7 @@ pub fn notrump_invite() -> FixedNode {
         .available(after(Role::Responder, &AFTER_FORCING_NOTRUMP))
         .bid(2, Strain::Notrump)
         .when(all(vec![responder_invite(), not(fit(Suit::Spades)), not(fit(Suit::Hearts))]))
-}
-
-/// 3NT over the notrump invitation: 13+
-#[must_use]
-pub fn accepts_notrump_invite() -> FixedNode {
-    GenericNode::new("1M-1NT: accept the notrump invite")
-        .notes("13-14 HCP: accepts.")
-        .available(after(Role::Opener, &["1M-1NT: notrump invite"]))
-        .bid(3, Strain::Notrump)
-        .when(hcp(13..))
+        .invites(Goal::NotrumpGame)
 }
 
 /// 2NT: 18-21, any shape, game forcing
@@ -428,6 +354,7 @@ pub fn minor_second_suit_jump() -> SuitedNode<[Suit; 2]> {
         .bid_jump(1, SUIT)
         .when(|[suit, mine]| all(vec![opener_invite(), at_least(suit, 4), not(at_least(mine, 6))]))
         .discriminate_suits(vec![SuitDiscriminator::higher_ranking()])
+        .invites(GAME)
 }
 
 /// 2 of the minor: 12-14 unbalanced, 6+ or a 5-4 that can't show its second suit
@@ -450,55 +377,31 @@ pub fn minor_jump_rebid() -> SuitedNode {
         .for_each_suit(SuitRole::Own)
         .bid_jump(1, SUIT)
         .when(|_| opener_invite())
+        .invites(Goal::NotrumpGame)
 }
 
 // Responder over the game-forcing 2NT: the standard game, nothing finer yet
 
-/// Over 1m-1y-2NT: game in a major with a fit
-#[must_use]
-pub fn minor_two_notrump_game() -> SuitedNode {
-    GenericNode::new("1m-1y-2NT: game in a fit")
-        .notes("A fit in a major: game in it.")
-        .available(after(Role::Responder, &["1m-1y: 2NT"]))
-        .for_each_suit(SuitRole::Major)
-        .bid(4, SUIT)
-        .when(fit)
-        .discriminate_suits(vec![SuitDiscriminator::longest()])
-        .to_play(GAME)
-}
-
-/// Over 1m-1y-2NT, without a known fit: 3NT
-#[must_use]
-pub fn minor_two_notrump_notrump() -> FixedNode {
-    GenericNode::new("1m-1y-2NT: 3NT")
-        .notes("No known fit.")
-        .available(after(Role::Responder, &["1m-1y: 2NT"]))
-        .bid(3, Strain::Notrump)
-        .when(always())
-}
-
 // After 1m-1M-1NT
 
-fn after_minor_notrump() -> Available {
-    after(Role::Responder, &["1m-1y: 1NT"])
-}
-
-/// The new minor, game forcing: 13+, with 4 of the other major or 5 of mine
+/// The new minor, game forcing: game values, with 4 of the other major or 5 of mine
 ///
-/// Game is settled, so the auction has room to choose the strain: opener
-/// shows a major at the 2 level, and responder picks 4M or 3NT.
+/// After 1m-1M-1NT (13+), or at the 3 level after 1m-1M-2NT (any hand: 18-21
+/// opposite makes game).  Game is settled, so the auction has room to choose
+/// the strain: opener shows a major at the cheapest level, and responder
+/// picks 4M or 3NT.
 #[must_use]
 pub fn new_minor_forcing() -> SuitedNode<[Suit; 2]> {
     GenericNode::new("new minor forcing")
-        .notes("13+ HCP with 4 cards in the other major, or 5 in mine: game forcing, asks for a fit.")
-        .available(after_minor_notrump())
+        .notes("Game values with 4 cards in the other major, or 5 in mine: game forcing, asks for a fit.")
+        .available(after(Role::Responder, &["1m-1y: 1NT", "1m-1y: 2NT"]))
         .for_each_suit(SuitRole::Minor)
         .within(SuitRole::Unbid)
         .with_suit(SuitRole::Own)
         .within(SuitRole::Major)
         .bid_cheapest(SUIT)
         .when(|[_, mine]| {
-            all(vec![responder_game_force(), any(vec![exactly(mine, 5), at_least(the_other_major(mine), 4)])])
+            all(vec![game_values(), any(vec![exactly(mine, 5), at_least(the_other_major(mine), 4)])])
         })
         // After 1♥-1♠-1NT both minors are new: the cheaper.
         .discriminate_suits(vec![SuitDiscriminator::cheapest()])
@@ -540,42 +443,6 @@ pub fn nmf_no_major() -> FixedNode {
 
 const NMF_ANSWERS: [&str; 2] = ["NMF: three-card support", "NMF: other major"];
 
-/// 4 of a major with a fit, after any answer: even 2NT can prove one
-#[must_use]
-pub fn nmf_game_in_the_fit() -> SuitedNode {
-    GenericNode::new("NMF: game in the fit")
-        .notes("A fit in a major, from what opener showed: game.")
-        .available(after(Role::Responder, &["NMF: three-card support", "NMF: other major", "NMF: no major"]))
-        .for_each_suit(SuitRole::Major)
-        .bid(4, SUIT)
-        .when(fit)
-        .to_play(GAME)
-}
-
-/// 3NT: the major opener showed doesn't fit, or opener showed none
-#[must_use]
-pub fn nmf_notrump_game() -> FixedNode {
-    GenericNode::new("NMF: notrump game")
-        .notes("No fit in what opener showed: 3NT. Opener may still correct to the other major.")
-        .available(after(Role::Responder, &["NMF: three-card support", "NMF: other major", "NMF: no major"]))
-        .bid(3, Strain::Notrump)
-        .when(always())
-}
-
-/// Over 3NT, 4♠: opener showed hearts, the lower major, and also holds spades
-///
-/// Opener only ever shows the lower major with both, so the correction is
-/// always to spades; 3NT says hearts don't fit, so spades must.
-#[must_use]
-pub fn nmf_correct_to_spades() -> FixedNode {
-    GenericNode::new("NMF: spades after all")
-        .notes("Opener showed hearts and holds spades; 3NT says spades fit.")
-        .available(after(Role::Opener, &["NMF: notrump game"]))
-        .bid(4, Strain::Spades)
-        .when(fit(Suit::Spades))
-        .to_play(GAME)
-}
-
 // ---------------------------------------------------------------------------
 
 /// Every node in these lines
@@ -584,20 +451,13 @@ pub fn nodes() -> Vec<GenericNode> {
     let mut nodes: Vec<GenericNode> = vec![
         raise_to_two().into(),
         opener_invites().into(),
-        opener_game_in_the_fit().into(),
         responder_invites().into(),
-        responder_game_in_the_fit().into(),
-        opener_accepts().into(),
-        responder_accepts().into(),
         balanced_minimum().into(),
         second_suit().into(),
         rebid_the_major().into(),
         invite().into(),
         five_five().into(),
-        five_five_game().into(),
-        five_five_notrump().into(),
         notrump_invite().into(),
-        accepts_notrump_invite().into(),
         strong_notrump_rebid().into(),
         strong_notrump_support().into(),
         strong_notrump_relay().into(),
@@ -609,13 +469,8 @@ pub fn nodes() -> Vec<GenericNode> {
         minor_second_suit_jump().into(),
         minor_rebid().into(),
         minor_jump_rebid().into(),
-        minor_two_notrump_game().into(),
-        minor_two_notrump_notrump().into(),
         new_minor_forcing().into(),
         nmf_no_major().into(),
-        nmf_game_in_the_fit().into(),
-        nmf_notrump_game().into(),
-        nmf_correct_to_spades().into(),
     ];
     nodes.extend(nmf_answers().into_iter().map(GenericNode::from));
     nodes
@@ -627,8 +482,6 @@ pub fn discriminators() -> Vec<Discriminator> {
     vec![
         Discriminator::prefer("a second suit before rebidding the major", &["1M-1NT: second suit"], &["1M-1NT: rebid the major"]),
         Discriminator::prefer("five-five before 2NT", &["1M-1NT: five-five game force"], &["1M-1NT: 2NT"]),
-        Discriminator::prefer("a fit before notrump over five-five", &["five-five: game in a fit"], &["five-five: 3NT"]),
-        Discriminator::prefer("a fit before notrump over 2NT", &["1m-1y-2NT: game in a fit"], &["1m-1y-2NT: 3NT"]),
         Discriminator::prefer("support before the relay", &["2NT: three-card support"], &["2NT: relay"]),
         Discriminator::prefer("six cards before a second suit", &["relay: six-card major"], &["relay: second suit"]),
         Discriminator::in_order(&[
@@ -643,17 +496,10 @@ pub fn discriminators() -> Vec<Discriminator> {
             "1m-1y: jump in the minor",
         ])
         .named("1m-1y: a fit, then notrump, then a second suit, then the minor"),
-        // Not in Leo's notes: six cards make the fit certain, so they raise it.
-        Discriminator::prefer(
-            "a known fit before new minor forcing",
-            &["responder invites in a fit", "responder bids game in a fit"],
-            &["new minor forcing"],
-        ),
         Discriminator::new("the lower major that works", &NMF_ANSWERS, |x, y| match (x.call, y.call) {
             (Call::Bid(x), Call::Bid(y)) if x < y => always(),
             _ => never(),
         }),
         Discriminator::prefer("a major before notrump", &NMF_ANSWERS, &["NMF: no major"]),
-        Discriminator::prefer("the fit before notrump", &["NMF: game in the fit"], &["NMF: notrump game"]),
     ]
 }

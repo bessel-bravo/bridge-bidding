@@ -92,6 +92,39 @@ impl fmt::Display for Toward {
     }
 }
 
+/// When a hand holds game values, from combined HCP between the hands
+///
+/// Proven `proven` is always enough; so is proven `with_room.0` while
+/// `with_room.1` is still possible.  Mandatory game is 25 proven, or 24 with
+/// 27 possible; accepting an invitation needs 24 proven.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameBar {
+    /// Combined HCP that, proven, is game
+    pub proven: u8,
+    /// A lower proven total that's game while this much is still possible
+    pub with_room: Option<(u8, u8)>,
+}
+
+impl GameBar {
+    /// Mandatory game: 25 proven, or 24 proven with 27 possible
+    pub const MANDATORY: Self = Self { proven: 25, with_room: Some((24, 27)) };
+
+    /// Accepting an invitation: 24 proven
+    pub const ACCEPT: Self = Self { proven: 24, with_room: None };
+
+    /// The fewest combined HCP that can be game under this bar
+    #[must_use]
+    pub fn lowest(self) -> u8 {
+        self.with_room.map_or(self.proven, |(low, _)| low.min(self.proven))
+    }
+}
+
+impl Default for GameBar {
+    fn default() -> Self {
+        Self::MANDATORY
+    }
+}
+
 /// How many HCP a goal's judgement may be off by: the wiggle room
 #[derive(Debug, Clone)]
 pub struct Margin {
@@ -100,6 +133,9 @@ pub struct Margin {
     /// Margins for passing, where some test of the auction holds: passing
     /// there needs the threshold plus the margin ruled out, not the threshold
     pub wider_for_passing: Vec<(Available, u8)>,
+    /// Lower proven bars for bidding game, where some test of the auction
+    /// holds: game values there need only this many combined HCP proven
+    pub wider_for_bidding: Vec<(Available, u8)>,
 }
 
 impl Default for Margin {
@@ -107,6 +143,7 @@ impl Default for Margin {
         Self {
             hcp: 1,
             wider_for_passing: Vec::new(),
+            wider_for_bidding: Vec::new(),
         }
     }
 }
@@ -117,6 +154,25 @@ impl Margin {
     pub fn wider_for_passing(mut self, at: Available, hcp: u8) -> Self {
         self.wider_for_passing.push((at, hcp));
         self
+    }
+
+    /// Bid game with this many combined HCP proven wherever this holds
+    #[must_use]
+    pub fn wider_for_bidding(mut self, at: Available, proven: u8) -> Self {
+        self.wider_for_bidding.push((at, proven));
+        self
+    }
+
+    /// What game values need at this point in the auction: the mandatory bar,
+    /// or the accepting one when partner's last bid invited, lowered where
+    /// the system says so
+    #[must_use]
+    pub fn game_bar(&self, view: &AuctionView<'_>, invited: bool) -> GameBar {
+        let base = if invited { GameBar::ACCEPT } else { GameBar::MANDATORY };
+        self.wider_for_bidding
+            .iter()
+            .filter(|(at, _)| at.holds(view))
+            .fold(base, |bar, (_, proven)| GameBar { proven: bar.proven.min(*proven), with_room: bar.with_room })
     }
 
     /// The margin for passing at this point in the auction

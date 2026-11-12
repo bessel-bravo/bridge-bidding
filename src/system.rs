@@ -7,6 +7,7 @@
 //! in [`author`], then turned into it by [`compile`].  [`flatten`] prints it
 //! back as a plain if/else.
 
+pub mod adjust;
 pub mod author;
 pub mod available;
 pub mod compile;
@@ -124,6 +125,16 @@ pub fn calls(text: &str) -> Vec<Call> {
     text.split_whitespace()
         .map(|call| call.parse().expect("system calls are well formed"))
         .collect()
+}
+
+/// Between the names of the generic nodes a call came from, when several
+/// nodes make the same call
+pub const ORIGIN_SEPARATOR: &str = " / ";
+
+/// Whether a rule's origin includes this generic node
+#[must_use]
+pub fn origin_includes(origin: &str, node: &str) -> bool {
+    origin.split(ORIGIN_SEPARATOR).any(|part| part == node)
 }
 
 /// A bidding system as a literal tree

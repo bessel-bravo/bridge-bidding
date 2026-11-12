@@ -3,6 +3,8 @@
 //! Each module holds generic nodes and the discriminators between them, as
 //! plain functions, so another system can reuse any of them.
 
+pub mod competition;
+pub mod games;
 pub mod jumps;
 pub mod major_games;
 pub mod major_responses;
@@ -10,13 +12,14 @@ pub mod minor_responses;
 pub mod notrump_games;
 pub mod notrump_responses;
 pub mod opening;
+pub mod overcalls;
 pub mod responses;
 pub mod strength;
-pub mod strong;
 pub mod two_over_one;
 pub mod weak_two_responses;
 
 use super::conventions::{notrump, weak_twos};
+use crate::system::adjust::Adjustments;
 use crate::system::author::Authored;
 use crate::system::goal::Margin;
 
@@ -38,7 +41,8 @@ pub fn authored() -> Authored {
     nodes.extend(notrump_responses::nodes());
     nodes.extend(weak_two_responses::nodes());
     nodes.extend(jumps::nodes());
-    nodes.extend(strong::nodes());
+    nodes.extend(overcalls::nodes());
+    nodes.extend(competition::nodes());
 
     let mut discriminators = opening::discriminators();
     discriminators.extend(responses::discriminators());
@@ -48,14 +52,25 @@ pub fn authored() -> Authored {
     discriminators.extend(notrump_responses::discriminators());
     discriminators.extend(weak_two_responses::discriminators());
     discriminators.extend(jumps::discriminators());
-    discriminators.extend(strong::discriminators());
+    discriminators.extend(overcalls::discriminators());
+    discriminators.extend(competition::discriminators());
 
-    Authored {
+    let mut authored = Authored {
         nodes,
         discriminators,
         // Responder may pass one of a suit with 0-5: an opener of up to 21 can't hold 27.
-        margin: Margin::default().wider_for_passing(responses::first_response_to_one_of_a_suit(), 2),
+        margin: games::margin(Margin::default().wider_for_passing(responses::first_response_to_one_of_a_suit(), 2)),
+        adjustments: Adjustments {
+            situations: overcalls::adjustments(),
+            ..Adjustments::default()
+        },
     }
-        .with(weak_twos::multi())
-        .with(notrump::after(&notrump_responses::stayman()))
+    .with(weak_twos::multi())
+    .with(notrump::after(&notrump_responses::stayman()));
+
+    // The generic games end every line, below every other bid.
+    authored.nodes.extend(games::nodes());
+    authored.discriminators.extend(games::discriminators());
+    authored
 }
+

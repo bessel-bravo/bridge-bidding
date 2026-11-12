@@ -1,0 +1,119 @@
+//! The generic game nodes: where every line toward game ends.
+//!
+//! Each reads only shown facts, so one node serves every auction:
+//!
+//! - Major game: 4M with a proven fit and game values.
+//! - Notrump game: 3NT with game values; a major game with a proven fit
+//!   comes first.
+//!
+//! Game values come from combined HCP, read against what partner has shown
+//! (see [`Margin::game_bar`](crate::system::goal::Margin::game_bar)):
+//!
+//! - Mandatory: 25 proven, or 24 proven with 27 still possible.  So 10
+//!   opposite a 15-17 1NT, and nothing opposite a decline.
+//! - Accepting an invitation (partner's last bid `invites`): 24 proven.  So
+//!   13 opposite an 11-12 invitation, 16 opposite an 8-9 one.
+//! - Lower where the system says so ([`margin`]).
+//!
+//! None of these numbers is written in a node.
+//!
+//! Every other node outranks these ([`discriminators`]): a forcing, exploring,
+//! inviting or signing-off bid comes first, so 3NT is what's left once
+//! nothing explores a major any more.  The splinter and strong 2♣ only lower
+//! the bar ([`margin`]), so they end here too.
+
+use crate::abstractions::knowledge::{fit, game_values};
+use crate::constraint::all;
+use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
+use crate::system::available::{Available, has_bid, last_bid_was, opening_was, role};
+use crate::system::goal::{Goal, Margin};
+use crate::system::view::{Role, Who};
+use contract_bridge::Strain;
+
+/// The generic game nodes' names
+pub const GAMES: [&str; 2] = ["major game", "notrump game"];
+
+/// Either partner, once partner has bid: the opening side, or the
+/// overcalling side (a 1NT overcall's system on, say)
+fn our_auction() -> Available {
+    has_bid(Who::Partner)
+}
+
+/// 4M: a proven fit and game values
+///
+/// Not as a first response: there the raises, transfers and Jacoby show the
+/// fit first, and 4 of a major can mean something else (a splinter).
+#[must_use]
+pub fn major_game() -> SuitedNode {
+    GenericNode::new("major game")
+        .notes("A proven major fit and game values: game in it. With fits in both, the longer, then spades.")
+        .available(our_auction().and(has_bid(Who::Me)))
+        .for_each_suit(SuitRole::Major)
+        .bid(4, SUIT)
+        .when(|suit| all(vec![fit(suit), game_values()]))
+        .discriminate_suits(longest_then_higher())
+        .to_play(Goal::MajorGame)
+}
+
+/// 3NT: game values, once nothing else explores and no major game applies
+#[must_use]
+pub fn notrump_game() -> FixedNode {
+    GenericNode::new("notrump game")
+        .notes("Game values, once nothing else explores and there's no major game to bid: 3NT.")
+        .available(our_auction())
+        .bid(3, Strain::Notrump)
+        .when(game_values())
+        .to_play(Goal::NotrumpGame)
+}
+
+/// The generic game nodes
+#[must_use]
+pub fn nodes() -> Vec<GenericNode> {
+    vec![major_game().into(), notrump_game().into()]
+}
+
+/// Every other node outranks the generic games
+#[must_use]
+pub fn discriminators() -> Vec<Discriminator> {
+    vec![
+        Discriminator::last("any other bid before a generic game", &GAMES),
+        Discriminator::prefer("a major game before 3NT", &["major game"], &["notrump game"]),
+    ]
+}
+
+/// Opener's 15-17 invitations
+const OPENER_INVITES: [&str; 4] =
+    ["opener invites in a fit", "1M-1NT: invite", "1m-1y: second suit jump", "1m-1y: jump in the minor"];
+
+/// Where game values need less than the usual bars, as combined HCP proven
+///
+/// - Accepting opener's 15-17 invitation with 8: 23, which shape will make
+///   good (agreed 2026-11-11).
+/// - After a splinter: 22, since the shortness is worth the rest.
+/// - After strong 2♣: 22, so responder with anything bids 3NT.  TODO: work
+///   on this later; 2♣ is where slam lives.
+/// - After a 2NT opening, and after the weak twos' 2NT asks are answered: 24,
+///   since there's no room left to invite (Leo: 4+ opposite 2NT is game).
+///
+/// Keyed on the bids' nodes, since their facts (15-17 and a fit, say) don't
+/// say "invited" or "short".
+#[must_use]
+pub fn margin(margin: Margin) -> Margin {
+    let invited = OPENER_INVITES.iter().map(|node| last_bid_was(Who::Partner, node)).reduce(Available::or).expect("invitations");
+    margin
+        .wider_for_bidding(role(Role::Responder).and(invited), 23)
+        .wider_for_bidding(last_bid_was(Who::Partner, "splinter"), 22)
+        .wider_for_bidding(last_bid_was(Who::Partner, "strong 2♣"), 22)
+        .wider_for_bidding(opening_was("2NT opening"), 24)
+        .wider_for_bidding(ASK_ANSWERS.iter().map(|node| last_bid_was(Who::Partner, node)).reduce(Available::or).expect("answers"), 24)
+}
+
+/// Answers to the weak twos' 2NT asks
+const ASK_ANSWERS: [&str; 6] = [
+    "multi ask: minimum hearts",
+    "multi ask: minimum spades",
+    "multi ask: maximum hearts",
+    "multi ask: maximum spades",
+    "five-four ask: minimum",
+    "five-four ask: maximum",
+];
