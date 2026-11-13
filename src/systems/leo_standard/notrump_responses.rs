@@ -46,6 +46,8 @@ pub fn stayman() -> Vec<(&'static str, &'static str, Pred)> {
     vec![
         ("1NT opening", "Stayman", all(vec![hcp(8..), any(vec![four_card_major(), invite()])])),
         ("2NT opening", "2NT Stayman", all(vec![hcp(4..), four_card_major()])),
+        // The multi's strong arm, 22-23 balanced (2♦-P-2♥-P-2NT): system on.
+        ("multi strong rebid", "multi 2NT Stayman", all(vec![hcp(2..), four_card_major()])),
         // System on over a 1NT overcall: the same Stayman, with Leo's
         // continuations still to come (they follow the 1NT opening only).
         ("1NT overcall", "Stayman over 1NT overcall", all(vec![hcp(8..), any(vec![four_card_major(), invite()])])),
@@ -302,7 +304,7 @@ pub fn nodes() -> Vec<GenericNode> {
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
         // 5+ in a major transfers, even with a 4-card major too.
-        Discriminator::prefer("a five-card major transfers", &["transfer"], &["Stayman", "2NT Stayman", "Stayman over 1NT overcall", "1NT: 3NT", "2NT: 3NT"]),
+        Discriminator::prefer("a five-card major transfers", &["transfer"], &["Stayman", "2NT Stayman", "multi 2NT Stayman", "Stayman over 1NT overcall", "1NT: 3NT", "2NT: 3NT"]),
         Discriminator::prefer("super accept before completing", &["transfer super accept"], &["transfer completion"]),
         Discriminator::prefer("1NT-2♣-2♦: with both majors, spades", &["1NT-2♣-2♦: 2♥"], &["1NT-2♣-2♦: 2♠"]),
         Discriminator::prefer("1NT-2♣-2♦: a major before 2NT", &DIAMONDS_MAJOR_INVITES, &["1NT-2♣: 2NT"]),

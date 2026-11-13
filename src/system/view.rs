@@ -124,6 +124,10 @@ pub struct AuctionView<'a> {
     auction: Vec<Call>,
     /// The opening is a weak two by agreement: the multi's 2♥ or 2♠
     weak_two_by_agreement: bool,
+    /// Our side has made a game-forcing bid, and nobody has bid game since
+    game_forced: bool,
+    /// The latest bid was declared artificial (a transfer, say)
+    last_bid_artificial: bool,
 }
 
 impl<'a> AuctionView<'a> {
@@ -155,6 +159,8 @@ impl<'a> AuctionView<'a> {
             shown,
             auction: auction.to_vec(),
             weak_two_by_agreement: false,
+            game_forced: false,
+            last_bid_artificial: false,
         };
 
         // Which side has acted first, from the caller's: our side or theirs
@@ -251,6 +257,36 @@ impl<'a> AuctionView<'a> {
         (bid.level.get() == 2 && matches!(bid.strain, Strain::Hearts | Strain::Spades)).then_some(index)
     }
 
+    /// Record whether our side is in a game-forcing auction (the compiler
+    /// knows which nodes force game)
+    #[must_use]
+    pub const fn with_game_forced(mut self, forced: bool) -> Self {
+        self.game_forced = forced;
+        self
+    }
+
+    /// Whether our side has made a game-forcing bid, and nobody has bid
+    /// game since
+    #[must_use]
+    pub const fn game_forced(&self) -> bool {
+        self.game_forced
+    }
+
+    /// Record whether the latest bid was declared artificial (the compiler
+    /// knows which nodes are)
+    #[must_use]
+    pub const fn with_last_bid_artificial(mut self, artificial: bool) -> Self {
+        self.last_bid_artificial = artificial;
+        self
+    }
+
+    /// Whether the latest bid was declared artificial: not a contract
+    /// anyone means to play
+    #[must_use]
+    pub const fn last_bid_artificial(&self) -> bool {
+        self.last_bid_artificial
+    }
+
     /// Whether the opening is the multi's weak two, read by the defenders
     #[must_use]
     pub const fn weak_two_by_agreement(&self) -> bool {
@@ -267,6 +303,22 @@ impl<'a> AuctionView<'a> {
     #[must_use]
     pub fn last_bid_node(&self, who: Who) -> Option<&str> {
         self.history.get(self.last_bid[who.offset()]?)?.as_deref()
+    }
+
+    /// The generic node that made a seat's latest call other than pass
+    /// (a double, say), if known
+    #[must_use]
+    pub fn last_call_node(&self, who: Who) -> Option<&str> {
+        let seat = (self.calls + who.offset()) % 4;
+        let index = (0..self.auction.len()).rev().find(|index| index % 4 == seat && self.auction[*index] != Call::Pass)?;
+        self.history.get(index)?.as_deref()
+    }
+
+    /// Whether partner has just doubled, and the opponent after passed: I'm
+    /// answering the double
+    #[must_use]
+    pub fn partner_just_doubled(&self) -> bool {
+        matches!(self.auction.as_slice(), [.., Call::Double, Call::Pass])
     }
 
     /// How many bids a seat has made
@@ -315,7 +367,7 @@ impl<'a> AuctionView<'a> {
     /// The most HCP a seat can hold, given what its calls have proved
     #[must_use]
     pub fn max_hcp(&self, who: Who) -> u8 {
-        self.universe.summary(self.shown(who)).map_or(0, |summary| summary.hcp.1)
+        self.universe.ranges(self.shown(who)).map_or(0, |(hcp, _)| hcp.1)
     }
 
     /// The seat that made the opening bid, if anyone has bid
@@ -349,6 +401,30 @@ impl<'a> AuctionView<'a> {
     #[must_use]
     pub fn proves(&self, who: Who, fact: &Pred) -> bool {
         self.status(who, fact) == Status::Proven
+    }
+
+    /// The calls from the opening bid on, as read (the multi's weak two
+    /// read as the opening), or none before anyone bids
+    #[must_use]
+    pub fn from_opening(&self) -> &[Call] {
+        self.opening_index.map_or(&[], |index| &self.auction[index..])
+    }
+
+    /// Whether the latest bid was the opponents'
+    #[must_use]
+    pub fn their_contract(&self) -> bool {
+        let latest = [Who::Me, Who::Lho, Who::Partner, Who::Rho]
+            .into_iter()
+            .filter_map(|who| self.last_bid[who.offset()].map(|index| (index, who)))
+            .max_by_key(|(index, _)| *index);
+        matches!(latest, Some((_, Who::Lho | Who::Rho)))
+    }
+
+    /// What a seat's calls pin down: its HCP range and its length range in
+    /// each suit ([`Suit::ASC`] order), or none if no hand fits them
+    #[must_use]
+    pub fn ranges(&self, who: Who) -> Option<crate::abstractions::state::Ranges> {
+        self.universe.ranges(self.shown(who))
     }
 
     /// Suits nobody has bid, highest first

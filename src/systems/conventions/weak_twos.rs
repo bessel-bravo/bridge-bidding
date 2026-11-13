@@ -170,18 +170,6 @@ pub fn answers() -> Vec<FixedNode> {
     ]
 }
 
-/// Over the 2NT ask, 7NT: the strong balanced hand
-///
-/// 22-23 opposite 15+ is 37+ combined: the grand slam, whatever the shape.
-#[must_use]
-pub fn strong_answer() -> FixedNode {
-    GenericNode::new("multi ask: strong balanced")
-        .notes("22-23 HCP balanced: 37+ combined, so 7NT.")
-        .available(opener_after("multi ask"))
-        .bid(7, Strain::Notrump)
-        .when(strong_balanced())
-}
-
 /// Every multi node after the opening
 fn multi_responses() -> Vec<GenericNode> {
     let mut nodes: Vec<GenericNode> = vec![
@@ -189,7 +177,6 @@ fn multi_responses() -> Vec<GenericNode> {
         ask().into(),
         correct_to_spades().into(),
         strong_rebid().into(),
-        strong_answer().into(),
     ];
     nodes.extend(answers().into_iter().map(GenericNode::from));
     nodes

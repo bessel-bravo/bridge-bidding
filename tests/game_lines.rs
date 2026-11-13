@@ -106,3 +106,11 @@ fn over_the_two_notrump_relay_a_second_suit_has_four() {
     // Responder with four hearts raises the second suit.
     assert_eq!(choose("1S P 1N P 2N P 3C P 3H P", "2.KJ32.K432.Q432"), "4♥");
 }
+
+/// Notrump slams by HCP alone: 6NT at 34 proven, 7NT at 37
+#[test]
+fn notrump_slams_by_points() {
+    assert_eq!(choose("1N P", "AK2.Q32.AQJ2.K32"), "6NT"); // 19 opposite 15-17: 34+
+    assert_eq!(choose("1N P", "AK2.KQ2.AKJ2.K32"), "7NT"); // 23: 38+
+    assert_eq!(choose("1N P", "K32.Q32.AQ32.K32"), "3NT"); // 16: no slam yet (TODO quantitative)
+}

@@ -1,0 +1,247 @@
+//! Part scores: deliberate passes, and competing by expectation.
+//!
+//! Two kinds of node live here (agreed 2026-11-13):
+//!
+//! - **Passes made on purpose**, each a named placeholder with a TODO, so a
+//!   pass says why it's a pass: waiting over the multi, no defence yet to
+//!   their notrump or conventions, the messy auction, and not escaping a
+//!   poor notrump part score yet.
+//! - **Competing by expectation** ([`part_score`]): once the opponents are in,
+//!   proof gives way to what the auction suggests partner holds.  Compete in
+//!   our fit to the level our trumps and the strength we expect reach.
+//!   (Balancing after they've found a fit presumes ours by a situational
+//!   discount on the overcalls instead: see `overcalls::PLAIN_LINES`.)
+//!
+//! These part-score nodes never bid 3NT or higher (games are proved, by
+//! other nodes), and come after every other bid at a position.
+//!
+//! [`part_score`]: crate::system::part_score
+
+use super::overcalls;
+use crate::constraint::{always, never};
+use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
+use crate::system::available::{
+    Available, competitive, complex, contract_at_most, game_forced, has_acted, has_bid, last_bid_artificial,
+    last_bid_was, opening_level, opening_was, role, their_contract,
+};
+use crate::system::part_score::competes;
+use crate::system::view::{MULTI, Role, Who};
+use contract_bridge::auction::Call;
+use contract_bridge::Strain;
+
+/// Defending, and our side hasn't acted
+fn silent_defender() -> Available {
+    role(Role::Overcaller).and(!has_acted(Who::Me)).and(!has_acted(Who::Partner))
+}
+
+/// Their notrump openings
+fn over_their_notrump() -> Available {
+    opening_was("1NT opening").or(opening_was("2NT opening"))
+}
+
+/// Directly over the multi, before their major shows
+fn over_the_multi() -> Available {
+    opening_was(MULTI).and(crate::system::available::bid_count(1))
+}
+
+/// Over the multi 2♦: wait for their major (2♦-P-2♥-? reads as a weak two)
+///
+/// TODO: a direct defence (Dixon) over 2♦.
+#[must_use]
+pub fn wait_over_the_multi() -> FixedNode {
+    GenericNode::new("multi 2♦: wait")
+        .notes("Pass over the multi and wait: once their major shows, it's a weak two. TODO: a direct defence.")
+        .available(silent_defender().and(over_the_multi()))
+        .pass()
+        .when(always())
+}
+
+/// Over their 1NT or 2NT, and its Stayman and transfers: pass
+///
+/// TODO: a defence to notrump.
+#[must_use]
+pub fn no_defence_to_notrump() -> FixedNode {
+    GenericNode::new("no defence to notrump yet")
+        .notes("Over their notrump, and its Stayman and transfers: pass. TODO: a defence to notrump.")
+        .available(silent_defender().and(over_their_notrump()))
+        .pass()
+        .when(always())
+}
+
+/// Over any other artificial opening (strong 2♣, the multi's asks), and
+/// their 2NT ask over a weak two: pass
+///
+/// TODO: defences to these.
+#[must_use]
+pub fn no_defence_yet() -> FixedNode {
+    GenericNode::new("no defence yet")
+        .notes("Over their artificial openings and asks (strong 2♣, the multi's 2NT): pass. TODO: defences.")
+        .available(
+            silent_defender()
+                .and((!overcalls::silent_over_a_natural_opening()).or(overcalls::over_their_ask()))
+                .and(!over_their_notrump())
+                .and(!over_the_multi()),
+        )
+        .pass()
+        .when(always())
+}
+
+/// Three or more players have bid or doubled: pass, unless something
+/// else applies (a forced answer, a proven game, competing in our fit)
+///
+/// TODO: uniform nodes for the messy auction, competing on what the
+/// partnership has shown.
+#[must_use]
+pub fn messy_pass() -> FixedNode {
+    GenericNode::new("messy: pass")
+        .notes("Three or more players have acted, and nothing else applies: pass. TODO: messy nodes.")
+        .available(complex())
+        .pass()
+        .when(always())
+        .contested()
+        .label()
+}
+
+/// The competing nodes: each bids straight to our level, once per side
+const COMPETE: [&str; 2] = ["compete in our fit", "compete in our fit: jump"];
+
+/// Where competing in our fit is written: the messy auction, and the weak
+/// two opener after interference (2♥-2♠-P-P), with their contract at the
+/// two level and natural (not over a transfer), never in a game-forcing
+/// auction, and once per side: competing bids our limit at once
+fn competing() -> Available {
+    let weak_two_opener = role(Role::Opener).and(opening_level(2)).and(competitive()).and(!has_acted(Who::Partner));
+    let competed = COMPETE
+        .iter()
+        .flat_map(|node| [last_bid_was(Who::Me, node), last_bid_was(Who::Partner, node)])
+        .reduce(Available::or)
+        .expect("competing nodes");
+    complex()
+        .or(weak_two_opener)
+        .and(their_contract())
+        .and(!last_bid_artificial())
+        .and(contract_at_most(2))
+        .and(!competed)
+        .and(!game_forced())
+}
+
+/// The highest level a part-score node bids at: below 3NT
+const PART_SCORE_LEVEL: u8 = 3;
+
+/// Whether a call is a part score: below 3NT
+fn part_score(call: Call) -> bool {
+    matches!(call, Call::Bid(bid) if bid.level.get() <= PART_SCORE_LEVEL && !(bid.level.get() == 3 && bid.strain == Strain::Notrump))
+}
+
+/// Our suit again, cheapest or with a jump, when the trumps and strength
+/// we expect reach that level (see [`competes`]); the jump comes first
+fn compete(name: &str, jumps: u8) -> SuitedNode {
+    GenericNode::new(name)
+        .notes(
+            "Their contract at the two level, and a suit our side has bid: bid it again to the level our trumps \
+             (mine and what partner has shown) and the HCP we expect between us reach (8 trumps and 16-18 the two level, a level more for each trump \
+             or band above), at once and once per side. Never 3NT or higher.",
+        )
+        .available(competing())
+        .for_each_suit(SuitRole::Ours)
+        .within(SuitRole::CheapestAtMost(PART_SCORE_LEVEL - jumps))
+        .bid_jump(jumps, SUIT)
+        .when_seen(|view, suit, call| if part_score(call) { competes(view, suit, call) } else { never() })
+        .discriminate_suits(longest_then_higher())
+        .contested()
+}
+
+/// Our suit again, cheapest
+#[must_use]
+pub fn compete_in_our_fit() -> SuitedNode {
+    compete(COMPETE[0], 0)
+}
+
+/// Our suit again, a level higher: our limit is a level above the cheapest
+#[must_use]
+pub fn compete_with_a_jump() -> SuitedNode {
+    compete(COMPETE[1], 1)
+}
+
+/// In a game-forcing auction they've bid into: 3NT, unless something else
+/// applies (a proven major game first)
+///
+/// TODO: the opening side's continuations after interference in a
+/// game-forcing auction (penalty doubles, cue bids, our suits).
+#[must_use]
+pub fn forced_game_in_competition() -> FixedNode {
+    GenericNode::new("game forced in competition: 3NT")
+        .notes("A game-forcing auction they've bid into, with nothing else written: 3NT. TODO: continuations.")
+        .available(game_forced().and(competitive()))
+        .bid(3, Strain::Notrump)
+        .when(always())
+        .contested()
+}
+
+/// After 1m-1y-1NT, responder passes rather than escaping: TODO
+///
+/// TODO: escape a bad notrump part score to 2 of my suit (six, or a five-four)
+/// or 2 of opener's minor.
+#[must_use]
+pub fn dont_escape_one_notrump_rebid() -> FixedNode {
+    GenericNode::new("1m-1y-1NT: don't escape")
+        .notes("Nothing else to say over opener's 1NT rebid: pass. TODO: escape to a suit with a poor notrump hand.")
+        .available(role(Role::Responder).and(last_bid_was(Who::Partner, "1m-1y: 1NT")).and(!competitive()))
+        .pass()
+        .when(always())
+}
+
+/// Over partner's 1NT opening, responder passes rather than escaping: TODO
+///
+/// TODO: escapes beyond the transfers (a long minor, say).
+#[must_use]
+pub fn dont_escape_one_notrump() -> FixedNode {
+    GenericNode::new("1NT: don't escape")
+        .notes("Nothing else to say over partner's 1NT: pass. TODO: escapes beyond the transfers.")
+        .available(role(Role::Responder).and(opening_was("1NT opening")).and(!has_bid(Who::Me)).and(!competitive()))
+        .pass()
+        .when(always())
+}
+
+/// Every part-score node
+#[must_use]
+pub fn nodes() -> Vec<crate::system::author::GenericNode> {
+    vec![
+        wait_over_the_multi().into(),
+        no_defence_to_notrump().into(),
+        no_defence_yet().into(),
+        messy_pass().into(),
+        compete_in_our_fit().into(),
+        compete_with_a_jump().into(),
+        dont_escape_one_notrump_rebid().into(),
+        dont_escape_one_notrump().into(),
+        forced_game_in_competition().into(),
+    ]
+}
+
+/// Nodes that come after every other bid at a position: judgement and
+/// deliberate passes
+pub const LAST: [&str; 7] = [
+    "game forced in competition: 3NT",
+    "compete in our fit: jump",
+    "compete in our fit",
+    "messy: pass",
+    "1m-1y-1NT: don't escape",
+    "1NT: don't escape",
+    "no defence yet",
+];
+
+/// Every other bid comes first; competing comes before the messy pass
+#[must_use]
+pub fn discriminators() -> Vec<Discriminator> {
+    vec![
+        Discriminator::last("any other bid before part-score judgement", &LAST),
+        Discriminator::in_order(&[
+            "game forced in competition: 3NT",
+            "compete in our fit: jump",
+            "compete in our fit",
+            "messy: pass",
+        ])
+        .named("forced to game, else compete to our limit, before the messy pass"),
+    ]
+}

@@ -36,7 +36,8 @@ pub enum Cost {
     /// suit: a takeout double (1♥ and 1♦ cost nothing, 2♠ one level, 3♠ two)
     Advance,
     /// Each level of the contract so far above this one: a double priced by
-    /// the level of what it doubles (opener's reopening double)
+    /// the level of what it doubles (1♠-X and 1♣-(1♠)-X: nothing; 2♥-X: one
+    /// level; 3♠-X: two)
     Contract(u8),
 }
 
@@ -254,6 +255,8 @@ mod tests {
         assert_eq!(levels("1H", Cost::Above(1), "2C"), 1);
         assert_eq!(levels("2S 3H P", Cost::Above(2), "4H"), 2);
         assert_eq!(levels("1H", Cost::Free, "2C"), 0);
+        assert_eq!(levels("1S", Cost::Contract(1), "X"), 0);
+        assert_eq!(levels("2H", Cost::Contract(1), "X"), 1);
         assert_eq!(levels("1C 1H P P", Cost::Contract(1), "X"), 0);
         assert_eq!(levels("1S 2H P P", Cost::Contract(1), "X"), 1);
     }

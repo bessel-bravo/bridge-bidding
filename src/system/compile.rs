@@ -44,9 +44,10 @@ pub fn compile(authored: &Authored, universe: &Universe) -> Compiled {
         used: BTreeSet::new(),
         lengths: length_sets(universe),
         live: BTreeMap::new(),
+        index: std::collections::HashMap::new(),
     };
 
-    compiler.descend(&[], core::array::from_fn(|_| universe.all()));
+    compiler.descend(&[], core::array::from_fn(|_| universe.all()), false);
 
     let mut findings = core::mem::take(&mut compiler.compiled.findings);
     for name in authored.discriminator_names() {
@@ -152,7 +153,12 @@ fn bids(
     if auction.try_extend(calls.iter().copied()).is_err() || auction.has_ended() {
         return Vec::new();
     }
-    let view = AuctionView::new(calls, universe, shown).with_history(history);
+    let forced = game_forced(authored, calls, &history);
+    let artificial = last_bid_artificial(authored, calls, &history);
+    let view = AuctionView::new(calls, universe, shown)
+        .with_history(history)
+        .with_game_forced(forced)
+        .with_last_bid_artificial(artificial);
     let bar = authored.game_bar(&view);
     authored
         .nodes
@@ -165,6 +171,36 @@ fn bids(
             bound
         })
         .collect()
+}
+
+/// Whether the latest bid came from a node declared artificial
+fn last_bid_artificial(authored: &Authored, calls: &[Call], history: &[Option<String>]) -> bool {
+    let Some(index) = calls.iter().rposition(|call| matches!(call, Call::Bid(_))) else { return false };
+    history.get(index).and_then(Option::as_deref).is_some_and(|origin| {
+        authored.nodes.iter().any(|node| node.is_artificial() && super::origin_includes(origin, &node.name))
+    })
+}
+
+/// Whether the side to call has made a game-forcing bid, and nobody has bid
+/// game (3NT, 4M, 5m or higher) since
+fn game_forced(authored: &Authored, calls: &[Call], history: &[Option<String>]) -> bool {
+    let side = calls.len() % 2;
+    let forces_game = |origin: &str| {
+        authored.nodes.iter().any(|node| {
+            node.forcing() == Some(super::author::Forcing::Game) && super::origin_includes(origin, &node.name)
+        })
+    };
+    let start = history
+        .iter()
+        .enumerate()
+        .position(|(index, origin)| index % 2 == side && origin.as_deref().is_some_and(forces_game));
+    start.is_some_and(|start| {
+        !calls[start..].iter().any(|call| {
+            matches!(call, Call::Bid(bid) if bid.level.get() >= 5
+                || (bid.level.get() == 4 && matches!(bid.strain, contract_bridge::Strain::Hearts | contract_bridge::Strain::Spades))
+                || (bid.level.get() == 3 && bid.strain == contract_bridge::Strain::Notrump))
+        })
+    })
 }
 
 /// The hands holding at least each length that decides a sided fit, per suit
@@ -246,9 +282,22 @@ struct Compiler<'a> {
     lengths: Vec<(Suit, u8, StateSet)>,
     /// Whether each bid of each generic node fired anywhere
     live: BTreeMap<(String, String), (Call, bool)>,
+    /// Where each compiled position is, by its auction
+    index: std::collections::HashMap<Vec<Call>, usize>,
 }
 
 impl Compiler<'_> {
+    /// The generic node that made each call so far, where known
+    fn history(&self, calls: &[Call]) -> Vec<Option<String>> {
+        let positions = &self.compiled.system.positions;
+        (0..calls.len())
+            .map(|at| {
+                let position = &positions[*self.index.get(&calls[..at])?];
+                position.rules.iter().find(|rule| rule.call == calls[at])?.origin.clone()
+            })
+            .collect()
+    }
+
     /// The bids some hand reaching here can make, partnership facts resolved
     ///
     /// A bid no hand can make here is dropped, so a point where every bid is
@@ -260,7 +309,7 @@ impl Compiler<'_> {
         let position = calls.len() % 4;
         let reach = &knowledge[position];
         let partner = &knowledge[(position + 2) % 4];
-        let history = self.compiled.system.history(calls);
+        let history = self.history(calls);
         let mut live = Vec::new();
         for mut bid in bids(self.authored, calls, universe, knowledge, history) {
             bid.eligible = bid.eligible.resolve(partner, universe);
@@ -270,14 +319,29 @@ impl Compiler<'_> {
                 live.push(bid);
             }
         }
+        // Labels never make a position on their own.
+        if live.iter().all(|bid| bid.label) {
+            for bid in &live {
+                self.live.entry((bid.node.clone(), bid.call.to_string())).or_insert((bid.call, false)).1 = true;
+            }
+            live.clear();
+        }
         live
     }
 
     /// Compile the next point with bids on offer: here, or after a silent opponent
-    fn descend(&mut self, calls: &[Call], knowledge: [StateSet; 4]) {
+    ///
+    /// A point where the only bids are deliberate passes (no defence yet,
+    /// say) is quiet, like one with no bids at all: it's recorded, so the
+    /// pass says why, but two quiet points in a row end the line, as two
+    /// silent seats always have.  `quiet` says the point before was quiet.
+    fn descend(&mut self, calls: &[Call], knowledge: [StateSet; 4], quiet: bool) {
         let bids = self.live_bids(calls, &knowledge);
         if !bids.is_empty() {
-            self.compile_position(calls, knowledge, bids);
+            self.compile_position(calls, knowledge, bids, quiet);
+            return;
+        }
+        if quiet {
             return;
         }
 
@@ -285,7 +349,7 @@ impl Compiler<'_> {
         next.push(Call::Pass);
         let bids = self.live_bids(&next, &knowledge);
         if !bids.is_empty() {
-            self.compile_position(&next, knowledge, bids);
+            self.compile_position(&next, knowledge, bids, true);
         }
     }
 
@@ -323,7 +387,8 @@ impl Compiler<'_> {
             .collect()
     }
 
-    fn compile_position(&mut self, calls: &[Call], knowledge: [StateSet; 4], mut bids: Vec<Bound>) {
+    fn compile_position(&mut self, calls: &[Call], knowledge: [StateSet; 4], mut bids: Vec<Bound>, quiet_before: bool) {
+        let quiet = bids.iter().all(|bid| bid.call == Call::Pass);
         let universe = self.universe;
         let name = node_name(calls);
         let position = calls.len() % 4;
@@ -416,11 +481,15 @@ impl Compiler<'_> {
 
         let children: Vec<(Call, StateSet)> = rules.iter().map(|rule| rule.call).zip(sets).collect();
 
+        self.index.insert(calls.to_vec(), self.compiled.system.positions.len());
         self.compiled.system.positions.push(Position {
             auction: calls.to_vec(),
             rules,
         });
 
+        if quiet && quiet_before {
+            return;
+        }
         for (call, hands) in children {
             if !hands.is_empty() {
                 let mut after = knowledge.clone();
@@ -429,7 +498,7 @@ impl Compiler<'_> {
 
                 let mut next = calls.to_vec();
                 next.push(call);
-                self.descend(&next, after);
+                self.descend(&next, after, quiet);
             }
         }
     }

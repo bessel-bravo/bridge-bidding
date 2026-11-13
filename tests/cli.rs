@@ -167,12 +167,13 @@ fn practice_marks_misses_and_shows_proofs() {
     use std::process::Stdio;
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_bridge-bidding"))
-        .args(["practice", "7"])
+        .args(["practice", "7", "--silent"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    // Seed 7, deal 1: South holds a weak two in spades and opens the multi.
+    // Seed 7, deal 1, East-West silent: South holds a weak two in spades and
+    // opens the multi.
     child.stdin.take().unwrap().write_all(b"1h\n2s\n\nq\n").unwrap();
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success());

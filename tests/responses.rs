@@ -96,9 +96,10 @@ fn minor_responses_follow_only_a_minor_opening() {
 
 #[test]
 fn the_five_four_weak_two_is_asked_with_two_notrump() {
-    // The generic games are offered everywhere; the only specific response is the ask.
+    // The generic games and notrump slams are offered everywhere; the only
+    // specific response is the ask.
     let nodes: BTreeSet<String> = offered("2H P").into_iter().map(|(node, _)| node).collect();
-    assert_eq!(nodes, BTreeSet::from(["five-four ask".to_owned(), "notrump game".to_owned()]));
+    assert_eq!(nodes, set(&["five-four ask", "notrump game", "notrump small slam", "notrump grand slam"]));
 }
 
 fn forcing() -> Vec<ForcingCheck> {
@@ -331,8 +332,7 @@ fn an_invitational_six_six_bids_the_lower_minor() {
     assert_eq!(choose("1S P", "2..AQJ432.KJ5432"), "3♣");
 }
 
-/// Every response to a suit opening is decided but one: 1♦-3♣ against an
-/// inverted 2♦ (11-12, 4+ diamonds, 6+ clubs), which still needs a discriminator.
+/// Every response to a suit opening is decided
 #[test]
 fn every_response_to_a_suit_opening_is_decided() {
     let universe = Universe::new();
@@ -340,13 +340,8 @@ fn every_response_to_a_suit_opening_is_decided() {
     let found = check(&compiled.system, &vocabulary::all(), &universe).findings;
     let undecided = |finding: &&bridge_bidding::check::Finding| {
         use bridge_bidding::check::Finding::{NeedsDiscriminator, Overlap};
-        let open = |node: &str, first: &Call, second: &Call| {
-            node.contains("NT") || node.ends_with("1♦ P") && [first.to_string(), second.to_string()] == ["3♣", "2♦"]
-        };
         match finding {
-            NeedsDiscriminator { node, first, second, .. } | Overlap { node, first, second, .. } => {
-                !open(node, first, second)
-            }
+            NeedsDiscriminator { node, .. } | Overlap { node, .. } => !node.contains("NT"),
             _ => false,
         }
     };
@@ -408,4 +403,11 @@ fn responder_always_responds_with_six_or_more_over_one_diamond() {
     for assertion in pass_proves_five_or_fewer("1D") {
         assert_proves(&mine::authored(), &assertion);
     }
+}
+
+/// 11-12 with six clubs and four diamonds over 1♦: the invitational jump,
+/// not the inverted raise (agreed 2026-11-13)
+#[test]
+fn six_clubs_and_four_diamonds_jump_over_one_diamond() {
+    assert_eq!(choose("1D P", "A32..K432.KJ5432"), "3♣");
 }

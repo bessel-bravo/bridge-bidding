@@ -200,7 +200,9 @@ The framework lives in `src/system/`; bidding systems live in `src/systems/`, ea
 | Opener, over 2♥ | P / 2♠ / 2NT | Hearts / spades / 22-23 balanced |
 | Opener, over 2NT | 3♣ / 3♦ / 3♥ / 3♠ | ♥ 6-8 / ♠ 6-8 / ♥ 9-11 / ♠ 9-11 (6-6 majors: open) |
 
-TODO: 3NT to play (perhaps unified with other paths' to-play game rules), and opener's answer to 2NT with 22-23 balanced.
+The strong arm is system on (agreed 2026-11-13): after 2♦-P-2♥-P-2NT, the same notrump package as after 1NT and 2NT (Stayman from 2 HCP with a 4-card major, transfers) and the generic notrump nodes, with game at 24 combined as after a 2NT opening. Over the 2NT ask, 22-23 bids 7NT through the generic notrump grand slam (37+ proven), not a node of its own.
+
+TODO: 3NT to play (perhaps unified with other paths' to-play game rules).
 
 ### Notrump (`conventions/notrump.rs`), after 1NT and 2NT openings
 
@@ -299,7 +301,7 @@ Tests prove what this should mean: over a minor, every response but a major bid 
 
 Responder always responds with 6+ over every one-level suit opening (proved in every seat).
 
-With the notrump lines at the bottom of Leo's order, 3NT over a minor can never be bid (every balanced 13+ hand has a 4-card suit), and 2NT over a minor is nearly unreachable. 1NT over a minor is Leo's catch-all: 6-10, any shape, taking whatever has no other response (6-10 with long clubs over 1♦, say). It might be refined later. Every response is decided but one: 1♦-3♣ against an inverted 2♦ (11-12, 4+♦, 6+♣) needs a discriminator.
+With the notrump lines at the bottom of Leo's order, 3NT over a minor can never be bid (every balanced 13+ hand has a 4-card suit), and 2NT over a minor is nearly unreachable. 1NT over a minor is Leo's catch-all: 6-10, any shape, taking whatever has no other response (6-10 with long clubs over 1♦, say). It might be refined later. Every response is decided: 11-12 with six clubs and four diamonds over 1♦ jumps to 3♣ rather than raising to an inverted 2♦ (agreed 2026-11-13).
 
 ### Goals: working backwards from where the auction stops
 
@@ -393,14 +395,14 @@ The space gets complicated fast, so some exactness is traded away: in competitio
 
 **Strength that moves** (`src/system/adjust.rs`). A competitive node states its default strength (`.strength(8..=16, cost)`) as if over a one-level suit opening in the direct seat. The auction moves only the minimum, never the maximum:
 
-- **Situation:** named public facts, the first that applies deciding (`Authored::adjustments`). Leo: the balancing seat (a pass would end the auction) and a two-level opening each take 3 off.
-- **Price** (`Cost`), at 3 HCP a level (`hcp_per_level`): `BidLevel` for each level of the bid above one (overcalls); `Advance` for each level above two that partner needs to bid the lowest unbid suit (takeout doubles: 1m and 1M cost nothing, 2M one level, 3M two); `Free` otherwise.
+- **Situation:** named public facts, the first that applies deciding (`Authored::adjustments`). Leo's, for the overcaller (agreed 2026-11-13), matched as auction lines (`system::line`: `1M P 2M P P`, with `x`/`y` any suit, `m` a minor, `M` a major, the same letter the same suit): 1x P 1y +2; 1x P 1y P 1N 0; 1x P 1y P 1N P P -1; 1M P 1N +2; 1M P 2M +1; 1M P 2M P P -5 (-3 balancing, -2 for the fit we presume); 1m P 3M or over a pre-emptive jump response -1; then the balancing seat (a pass would end the auction) -3 and a two-level opening -3; and any other line they've bid +2 (their auction shows more than an opening). Most of their auctions are stronger than a bare 1♥, so these are the cheapest places to come in.
+- **Price** (`Cost`), at 3 HCP a level (`hcp_per_level`): `Above(n)` for each level of the bid above n (overcalls from one); `Contract(1)` for each level of the bid doubled above one (every double asking partner to bid, agreed 2026-11-13, kept simple: takeout 12-17 so 2♠-X 15 and 3♠-X 18, before situations; negative 5+ (no maximum) so 8+ over a two-level overcall; reopening 9 so 12 over a two-level overcall); `Advance` for each level above two that partner needs to bid the lowest unbid suit (the takeout answers' bands); `Free` otherwise.
 
 The shifted range is a plain `hcp` predicate in the compiled rule, so what each bid proves stays exact at every position.
 
 **Pre-emptive bids** (`.preemptive()`: the jump overcall, the competitive jump raise, the pre-emptive major response, the weak five-four 2♥/2♠; not the multi, which holds 22-23 too) are only made while the opponents may hold 26+ between them, read from what their calls have shown (`Adjustments::preempt_needs`). So no weak two in fourth seat after three passes.
 
-**Overcaller** (`leo_standard/overcalls.rs`), only over a natural opening (the opener showed 2+ in its suit, so not a strong 2♣ or notrump; the multi below), when only the opening has been bid. Ties go in this order:
+**Overcaller** (`leo_standard/overcalls.rs`), over a natural opening (the opener showed 2+ in its suit, so not a strong 2♣ or notrump; the multi below), always available while only the opponents have bid and their contract is below 3NT (agreed 2026-11-13; generic overcalls never reach game level, and their suit bids stay below 3NT). The 1NT and jump overcalls are only over the opening bid itself (direct or balancing). Over their other openings (notrump, strong 2♣, the multi before its major shows) and their 2NT ask over a weak two (2♥-P-2NT; later the notrump defence), the deliberate passes below apply. Ties go in this order:
 
 | Node | Default | Call |
 |---|---|---|
@@ -408,7 +410,7 @@ The shifted range is a plain `hcp` predicate in the compiled rule, so what each 
 | Strong double | 18+, any shape; will bid again | X |
 | Jump overcall | 6-10, 6+; pre-emptive | 2 of a suit ranking above theirs |
 | Overcall | 8-16, 5+ | cheapest level; +3 a level above one |
-| Takeout double | 12-17, 3+ in every unbid suit | X; +3 a level above two for partner |
+| Takeout double | 12-17, 3+ in every unbid suit | X; +3 for each level of their bid above one |
 
 "System on" is the notrump convention package (Stayman over the overcall, transfers, the replies) and the generic games, which now serve either side once partner has bid. Leo's 1NT-specific invitations stay with the 1NT opening, since a balancing 1NT is 12-17. Minor stoppers are 4+ cards until the base records minor honours.
 
@@ -416,32 +418,118 @@ The shifted range is a plain `hcp` predicate in the compiled rule, so what each 
 
 **First answers** (`leo_standard/competition.rs`), before the auction is complex. A node can bid Pass on purpose (the penalty pass), which shares the position's default pass, and can need a stopper in every suit the opponents have bid (`.stops_their_suits()`).
 
-- After a takeout double, (1x)-X-(P)-?: penalty pass (9-11, 6+ of theirs; 5+ vulnerable once vulnerability is public); cue bid (game values opposite the double, so 12+ over a direct one; a four-card unbid major; game forcing); the longest unbid suit, cheapest 0-8, a jump 9-11, a double jump 12+ (a minor: with a major, cue-bid); notrump. The suit bands move whole with the price (`Strength::band`, `.strength_band`): +3 for each level above two partner answers at, so over a weak two 0-11 cheapest, 12-14 a jump; the situation doesn't move them, and a band from 0 stays from 0. A major jump is only made over a one-level opening (higher, 12+ with the major cue-bids). With a four-card unbid major a suit comes before notrump, else notrump first.
-- Shared by the advancer (partner overcalled a suit) and the responder (they overcalled or doubled partner's natural one of a suit), in order: cue raise (10+, a fit, invites), competitive jump raise (5-7, 4+, pre-emptive), competitive raise (6-9, a fit), new suit (8+, 5+, +3 a level above one), notrump, negative double (responder only: 8-10, 3+ in both unbid suits).
+- **Answering partner's double** (agreed 2026-11-12; 4-card major before notrump, penalty pass at 19, 2026-11-13): the takeout double (advancer), the negative double (opener) and opener's reopening double (responder), the opponent after passing, share one set of answers (`competition::Answers`), in one order: cue bid (game values opposite the double, a four-card unbid major; game forcing) > penalty pass (5+ of theirs, 19+ between us) > partner's suit (reopening only: 3+) > my suit (negative only: 6+) > notrump (the competitive notrumps, their suit stopped) > the longest unbid suit; but with a four-card unbid major a suit comes before notrump. Each kind sets its suit bands and what moves them: takeout and reopening 0-8 cheapest, 9-11 a jump, 12+ a double jump (minor; with a major, cue-bid), +3 to the band for each level above two partner answers at (`Strength::band`); negative (opener, 12+) 12-14, 15-17, 18+, unmoved. A major jump only over a one-level contract. The passed responder has no major jump or double jump. HCP choices are mine, not yet agreed: opener's bands.
+- Shared by the advancer (partner overcalled a suit) and the responder (they overcalled or doubled partner's natural one of a suit), in order: cue raise (10-15, a fit, invites), competitive jump raise (5-7, 4+, pre-emptive), competitive raise (6-9, a fit), new suit (8+, 5+, +3 a level above one), notrump, negative double (responder only: 5+ with no maximum, agreed 2026-11-13, +3 for each level of their bid above one, 3+ in both unbid suits).
 - **Notrump** with their suits stopped, from partner's shown minimum: 1NT at a combined 18, 2NT at 23, 3NT at 25 (over a 12+ takeout double: 6-10, 11-12, 13+; over a one-level overcall, 8+: 10-14, 15-16, 17+). The responder's are free bids: 2 more for 1NT, 1 more for 2NT (over a 12+ opening: 8-11, 12, 13+).
 - Over a cue raise: 3 of our suit declines, 4 accepts (game values, opposite an invitation).
 - Placeholders, until the takeout cue bid's continuations are written: the doubler bids 4 of an unbid major with a proven fit, else 3NT. The cue bid needs game values opposite the double, so 12+ over a direct double; in the balancing seat, opposite a passed advancer, the pair may hold only 24.
 
-**Over the multi 2♦** (agreed 2026-11-12). Nothing directly over the 2♦ yet (Dixon's sound actions are paused). Once their major shows, the defenders read the auction as a natural weak two (`AuctionView::with_history`): the opponents' latest 2♥ or 2♠ before our side acts is the opening, and their calls before it are passes. So 2♦-P-2♥-? is 2♥-P-P-? (the fourth seat acts at once: Ryall, "you may never get another bid"), 2♦-P-2♥-P-P-? is 2♥-P-P-?, and 2♦-P-2♥-P-2♠-? is 2♠-?. Hacky (2♥ is pass or correct, not hearts), but fine in most cases. After the 2NT ask or a strong rebid nothing is read yet. Sources: Chris Ryall's "Defending the multi", Bernard Magee's glossary, ACBL option 2 on bridgebum, Wikipedia.
+**Over the multi 2♦** (agreed 2026-11-12). Directly over the 2♦, pass and wait (`multi 2♦: wait`; TODO a direct defence: Dixon's sound actions are paused). Once their major shows, the defenders read the auction as a natural weak two (`AuctionView::with_history`): the opponents' latest 2♥ or 2♠ before our side acts is the opening, and their calls before it are passes. So 2♦-P-2♥-? is 2♥-P-P-? (the fourth seat acts at once: Ryall, "you may never get another bid"), 2♦-P-2♥-P-P-? is 2♥-P-P-?, and 2♦-P-2♥-P-2♠-? is 2♠-?. Hacky (2♥ is pass or correct, not hearts), but fine in most cases. After the 2NT ask or a strong rebid nothing is read yet. Sources: Chris Ryall's "Defending the multi", Bernard Magee's glossary, ACBL option 2 on bridgebum, Wikipedia.
 
 **Strong doubler's rebid** (`overcalls::strong_double_rebid`): with game values and a 5+ major, game in it; otherwise cheapest, never in their suit: a 4+ major, else a 5+ minor, else notrump (every other hand, so no stopper). The strong double is always 18+: situations only lower the minimum of bids near their thresholds (the takeout double's, the overcall's), and the rebid repeats the 18+.
 
-**Price: every bid whose level varies pays 3 a level** (`Cost`): the overcall and competitive new suit above 1; the competitive raise and cue raise above 2; the competitive jump raise above 3; the takeout and negative doubles for each level above two partner must answer at; the takeout answers as a whole band. Fixed-level bids don't pay: 1NT overcall, jump overcall (always 2), strong double (18+ anywhere). A raise to 4♥ over 2♠-3♥ needs 12 and stops at 9, so never; a price that crosses the maximum just takes the bid off offer there. Answers are priced only (`.strength_priced`): the overcaller's situations don't move them. A bid whose price leaves no range isn't on offer there, like an illegal call.
+**Price: every bid whose level varies pays 3 a level** (`Cost`): the overcall and competitive new suit above 1; the competitive raise and cue raise above 2; the competitive jump raise above 3; the takeout, negative and reopening doubles for each level of the bid doubled above one; the takeout answers as a whole band. Fixed-level bids don't pay: 1NT overcall, jump overcall (always 2), strong double (18+ anywhere). A raise to 4♥ over 2♠-3♥ needs 12 and stops at 9, so never; a price that crosses the maximum just takes the bid off offer there. Answers are priced only (`.strength_priced`): the overcaller's situations don't move them. A bid whose price leaves no range isn't on offer there, like an illegal call.
 
-**Opener reopens** (agreed 2026-11-12), 1x-(1y or 2y)-P-P-?, priced at 3 a level and not moved by the situation. Short in their suit (0-1): X, 9+ over a one-level overcall, 12+ over two (`Cost::Contract`: the level of what's doubled). With 2+ of theirs, cheapest, in order: six of my suit, a new four-card suit, notrump with their suit stopped; 12+ at the one level, 15+ at two. Otherwise (long in theirs, say) pass. Responder then answers as to any competitive auction (the shared first answers: a cue raise of opener's new suit, say). Over the reopening double responder has only those shared answers (raising opener's suit), so with anything else they pass it, for penalties by accident.
+**Opener reopens** (agreed 2026-11-12), 1x-(1y or 2y)-P-P-?, priced at 3 a level and not moved by the situation. Short in their suit (0-1): X, 9+ over a one-level overcall, 12+ over two (`Cost::Contract`: the level of what's doubled). With 2+ of theirs, cheapest, in order: six of my suit, a new four-card suit, notrump with their suit stopped; 12+ at the one level, 15+ at two. Otherwise (long in theirs, say) pass. Responder then answers as to any competitive auction (the shared first answers: a cue raise of opener's new suit, say), and the reopening double as a takeout double (below).
 
 **In competition, a proven game comes first** (agreed 2026-11-12: the opponents take room, so get there). A proven major fit with game values bids 4M ahead of every contested node (`games::discriminators`), and the major game is available once I've acted (a double counts) or the auction is competitive, never in their suit. The strong doubler with game values bids 3NT rather than describe, or 4M with five. So the cue raise is 10-15: with more it bids game.
 
 **Known jank, getting to game in competition** (not yet fixed):
 
-- Over opener's reopening double responder only raises opener's suit; with anything else they pass it.
 - The situations don't stack: the balancing seat over a weak two takes 3 off, as the direct seat does. So 2♦-P-2♥-? (read as 2♥-P-P-?) needs 12 for takeout of hearts (partner may answer at 3♣), and a 10-count 4=0=5=4 passes.
 
 - Over a cue raise the decline is always 3 of our suit; it should probably be the cheapest (P 1♣ P P 1♥ P 2♣ P: 2♥). A balancing 1♥ by a passed hand can never accept (14 needed opposite 10+), and the cue raiser has nothing written after a decline.
 - Opener has nothing after responder's competitive new suit: 1♣-(2♠)-3♥ (14, five hearts) is passed by a 14-count with three hearts, missing 28 combined and a fit. Three players have acted, so it's soup.
 - Responder has nothing over a weak-two opening's interference (only one-level openings are answered).
 
-Next: the part-score fight in the soup, the opening side's other answers (redouble, opener's rebids), and total tricks (3 HCP ~ one more trump ~ one trick).
+### Part scores, roles and deliberate passes (agreed 2026-11-13)
+
+**Writing auctions.** An auction longer than four calls is written in rows of four from the first call, so each column is one player (practice mode's table does this, a column per seat):
+
+```text
+1m  P   1M  P
+1NT P   P   ?
+```
+
+**Roles in competition**, which decide where nodes are written:
+
+| Role | Who | Nodes |
+|---|---|---|
+| Opener, responder, overcaller | the first actions | openings, responses, overcalls |
+| Advancer, competitive responder | partner of the overcaller; responder after interference | the shared first answers: the same nodes, differing only in earlier forcing lines |
+| Re-opener, competitive opener | opener when neither advancer nor responder has bid | opener reopens; the weak two opener after interference |
+| Messy bidder | anyone, once three or more players have bid or doubled | uniform nodes reading partnership facts: for now compete in our fit, else `messy: pass` (TODO), outside forcing lines (forced answers still come first) |
+
+**Deliberate passes** (`leo_standard/part_scores.rs`), each a placeholder that says why it passes: `multi 2♦: wait` (directly over the multi; TODO a direct defence), `no defence to notrump yet` (over their 1NT or 2NT and its Stayman and transfers; TODO), `no defence yet` (over their other openings that aren't natural: strong 2♣, the multi's 2NT; TODO), `messy: pass` (TODO messy nodes), `1m-1y-1NT: don't escape` and `1NT: don't escape` (TODO escapes, below). Each comes after every other bid at its position. The compiler treats a position whose only bids are passes as quiet, like one with none: recorded, but two quiet positions in a row end the line, as two silent seats always have. `messy: pass` is only a label (`.label()`): it names the pass where other bids are on offer, and never makes a position by itself, since the messy region is large.
+
+**Answering partner's double in the messy auction** (2026-11-13): a takeout double of their two suits (P-P-1♦-P-1♠-P-2♠-X-P) is answered like any takeout double, while their contract is at the two level, without the cue bid (the advancer passed before). The penalty pass binds to the suit of the contract doubled, not any suit of theirs.
+
+**Formal to-play contracts**, top down. A to-play bid is one partner may pass; forcing bids never are, and below game nothing after a game-forcing 2/1 is.
+
+| Contract | Proves | Status |
+|---|---|---|
+| Suited grand slam | | TODO: an upgrade of the suited slam |
+| 7NT / 6NT | 37+ / 34+ HCP proven (`games.rs`: notrump grand and small slam) | done, HCP only; TODO quantitative invitations. The multi's strong arm reaches 7NT through it. |
+| Suited small slam | enough tricks, key cards and controls | TODO: needs proofs that count tricks and controls |
+| Major game | an 8+ fit and 25 (24 in some places) | done: the highest to-play node for now |
+| Shapely major game | after the splinter (22) | TODO: generalise |
+| 3NT after 2♣ | | TODO: the 2♣ lines |
+| Minor game (5m) | | TODO: probably a branch of the 4m escape, failed 3NT games |
+| 4m escape | a few minor-heavy lines end there | TODO: generalise |
+| 3NT | 25+ | done; doesn't disprove a major fit (reported). It does rule out the shape bids that find one being available; TODO tighten |
+| Part scores | everything else | generic part-score nodes: by proof when uncontested (TODO), by expectation in competition (below) |
+
+**What bids say.** Most bids carry information on three axes: shape, fit and HCP. Bids can also be to play, forcing (never to play), or artificial (completing an obligation, like a transfer completion). Many do several jobs: 1♥-2♥ is to play, confirms the fit and bounds HCP; 1♥ explores a major fit, rules out weak hands, and is to play. Some invitations are to play (1♥-P-2♥-P-3♥: partner's pass plays 3♥) and some aren't (1♦-(2♦) cue raise: declining bids 3♦). A decline is a pass that plays partner's contract or a correction to another to play. Today 1♥-P-2♥-P-3♥-P-P is the default pass, not a named decline. TODO: name these passes, and check that every pass of partner's contract follows a bid that can be played (natural, not forcing). Passes of their contract are either deliberate defence (the part-score fight) or deliberate placeholders ("don't defend here yet").
+
+**Part scores by expectation** (`src/system/part_score.rs`, separable and unit tested). Games are bid on proof; competitive part scores can't wait for it.
+
+- Expected tricks in a suit contract, by trumps between the hands and combined HCP, rounded (`expected_tricks`):
+
+  | Trumps | 0-11 | 12-15 | 16-18 | 19-21 | 22-24 | 25-28 | 29+ |
+  |---|---|---|---|---|---|---|---|
+  | ≤6 | 1.3 | 2.5 | 3.6 | 4.7 | 5.9 | 7.2 | 8.9 |
+  | 7 | 2.8 | 4.5 | 5.8 | 7.1 | 8.4 | 9.6 | 11.1 |
+  | 8 | 4.4 | 5.9 | 7.1 | 8.3 | 9.3 | 10.5 | 11.7 |
+  | 9 | 5.6 | 7.1 | 8.1 | 9.1 | 10.1 | 11.0 | 12.0 |
+  | 10 | rare | 7.8 | 8.7 | 9.6 | 10.4 | 11.2 | rare |
+  | 11+ | rare | rare | 9.3 | 9.8 | rare | rare | rare |
+
+- Tricks we take defending their 8-card fit (`defensive_tricks`), for the penalty pass and correcting away from doubles (TODO: use it; vulnerability should move it, perhaps 5+ trumps vulnerable, 6+ not):
+
+  | Our trumps | 16-18 | 19-21 | 22-24 |
+  |---|---|---|---|
+  | ≤3 | 7.3 | 8.5 | 9.5 |
+  | 4 | 6.8 | 8.0 | 9.1 |
+  | 5+ | 6.2 | 7.3 | 8.2 |
+
+- **How high to compete** (`compete_level`): at equal vulnerability, rather our 8-card fit at the two level with 16-18 between us than their contract. Each moves it a level: vulnerable -1 (TODO: vulnerability isn't in the system yet, so equal), each trump above 8 +1 (up to 10), each band above 16-18 +1 (19-21, 22-24, 25+). Never below 16-18 (TODO: sacrifices). That's one level above the tricks the table says we make (they'd make theirs), except 10 trumps with 22-24 (two).
+- **Probable partnership values** (`partner_hcp`, `partner_length`; competing reads the HCP, and counts only the trumps partner has shown): each of the other three seats starts at the middle of the range its calls have shown (its top counted as at most twice an even share, so a seat that's shown nothing starts near a quarter of the deck); all three then move by the same amount, within their ranges, until they hold exactly what I can't see (40 HCP, or 13 cards of the suit, less mine). Rounded. Partner's estimate plus mine gives the band and the fit. Simple, and only as good as the shown ranges: a partner who passes where nothing is written (over a weak two's interference, say) has a wide range, and so a generous estimate.
+- **Presuming a fit** is a situational discount, not an estimate (agreed 2026-11-13): when they've found a fit and stopped low (1♥-P-2♥-P-P-?), we're short in their suit and long elsewhere, so a fit of our own is likely though unfound, and their stopping low says partner has values. So the overcaller's minimums there take -2 on top of the balancing seat's -3: a takeout double from 10 (12, +3 for their two-level bid, -5), 2♠ from 6, a three-level suit from 9.
+
+**Competing nodes** (`leo_standard/part_scores.rs`), never 3NT or higher (games are proved elsewhere), after every other bid:
+
+- **Compete in our fit** (and a jump to it): the contract theirs at the two level and natural (not over a transfer or Stayman), a suit our side has bid, never in a game-forcing auction; bid it to the level our trumps (mine plus what partner has *shown*: a fit we know of) and the HCP we expect reach, at once (our limit) and once per side. In the messy auction, and the weak two opener after interference (2♥-2♠-P-P: with partner showing no hearts, nothing). So after 1♥-1♠-2♥-2♠ opener with 12-17 and five hearts opposite a raise competes 3♥ (19-21 between us); after 1♥-X-P-2♣ opener needs 15 with six hearts, or seven.
+- **Game forced in competition: 3NT** (placeholder): our side made a game-forcing bid and they've bid into it; with nothing else written (a proven major game comes first), 3NT. TODO: the opening side's continuations after interference in a game-forcing auction.
+- **Balancing over their fit** (1M-P-2M-P-P, for now): the plain overcalls with the presumed-fit discount above. With the balancing seat's -3 alone, a hand that passed directly could never overcall here (the discount only pays for the extra level).
+
+**Non-competitive part scores** (TODO): keep them simple. After 1m-1M-1NT, escape a bad notrump hand to 2M (six, or perhaps a 5-4) or 2m: `don't escape` for now. Same over 1NT beyond the transfers. After 1a-1b-1c or 2c (opener's new suit): 2b with six (or a 5-4) and 2a (preference) are the natural to-play escapes, and 3b invites with 11-12. Two escapes exist after `1m-1y: second suit` (responder's six-card major, or opener's first suit with two).
+
+**Public facts the compiler adds to the view**, since only it knows the nodes' properties: whether our side is in a game-forcing auction (`game_forced()`), and whether the latest bid was declared artificial (`last_bid_artificial()`).
+
+**Cost.** Competing reaches far more of the tree: 5,100 positions became 12,800 (the overcaller wherever they bid alone, competing once per side), and practice starts in about 10 seconds, not 4. The compiler now finds each call's node through an index rather than a scan, which was quadratic.
+
+**Side projects**, each separable:
+
+1. A defence to 1NT (and 2NT), and over their Stayman and transfers.
+2. A direct defence to the multi 2♦.
+3. Uniform messy nodes beyond competing in our fit: doubles of their part score, new suits.
+4. Redouble and the opening side's rebids after a takeout double; opener after a balancing overcall.
+5. Responder over a weak two's interference.
+6. The penalty pass and correcting away from doubles, from the defence table and vulnerability.
+7. Vulnerability in the system, moving `compete_level` and sacrifices.
+8. Non-competitive part-score escapes (above), and named declines: passes that play partner's contract.
+9. Slams: suited small and grand slams (tricks, key cards, controls), quantitative notrump invitations.
+10. The 2♣ lines, 5m games, generalising the 4m escape and the shapely major game.
 
 `cargo run --release -- check` is much faster than a debug build. The two tests that recompile the whole system once per discriminator are `#[ignore]`d: run them at the end with `cargo test --release -- --ignored`.
 

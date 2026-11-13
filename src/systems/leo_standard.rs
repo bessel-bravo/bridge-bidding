@@ -13,6 +13,7 @@ pub mod notrump_games;
 pub mod notrump_responses;
 pub mod opening;
 pub mod overcalls;
+pub mod part_scores;
 pub mod responses;
 pub mod strength;
 pub mod two_over_one;
@@ -43,6 +44,7 @@ pub fn authored() -> Authored {
     nodes.extend(jumps::nodes());
     nodes.extend(overcalls::nodes());
     nodes.extend(competition::nodes());
+    nodes.extend(part_scores::nodes());
 
     let mut discriminators = opening::discriminators();
     discriminators.extend(responses::discriminators());
@@ -54,6 +56,7 @@ pub fn authored() -> Authored {
     discriminators.extend(jumps::discriminators());
     discriminators.extend(overcalls::discriminators());
     discriminators.extend(competition::discriminators());
+    discriminators.extend(part_scores::discriminators());
 
     let mut authored = Authored {
         nodes,

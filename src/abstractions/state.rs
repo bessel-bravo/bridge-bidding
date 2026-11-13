@@ -135,6 +135,9 @@ fn suit_hcp_by_length(stoppers: bool) -> [[Vec<u8>; 2]; 14] {
     })
 }
 
+/// An HCP range, and a length range per suit in [`Suit::ASC`] order
+pub type Ranges = ((u8, u8), [(u8, u8); 4]);
+
 /// Every [`HandState`] an actual hand can have, in sorted order
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Universe {
@@ -364,6 +367,14 @@ impl Universe {
             hcp: span(hands, &self.hcp_at_most),
             lengths: core::array::from_fn(|suit| span(hands, &self.length_at_most[suit])),
         })
+    }
+
+    /// The HCP range and the length range in each suit ([`Suit::ASC`]
+    /// order) of a set, or `None` if it's empty: quicker than a
+    /// [`summary`](Self::summary), with no shapes
+    #[must_use]
+    pub fn ranges(&self, hands: &StateSet) -> Option<Ranges> {
+        self.bounds(hands).map(|bounds| (bounds.hcp, bounds.lengths))
     }
 
     /// Everything a set of states pins down, or `None` if it's empty

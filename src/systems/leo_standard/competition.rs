@@ -3,17 +3,22 @@
 //! overcall or a double.  Where a system is on (a 1NT overcall), it takes
 //! over instead.
 //!
-//! **After a takeout double**, (1x)-X-(P)-?:
+//! **Answering partner's double**: the takeout double (the advancer), the
+//! negative double (opener) and opener's reopening double (responder) share
+//! one set of answers ([`Answers`]), in this order:
 //!
-//! | Node | Hands | Call |
+//! | Answer | Hands | Call |
 //! |---|---|---|
-//! | Penalty pass | 9-11, 6+ in their suit (5+ vulnerable, once vulnerability is public) | P |
-//! | Cue bid | game values opposite the double (12+ over a direct one), a four-card unbid major; game forcing | their suit, cheapest |
-//! | Suit | longest unbid suit: 0-8 cheapest, 9-11 a jump, 12+ a double jump (a minor: with a major, cue-bid); +3 to the band for each level above two partner answers at | |
-//! | Notrump | their suit stopped: the shared notrump nodes below (6-10, 11-12, 13+) | |
+//! | Cue bid | game values opposite the double, a four-card unbid major; game forcing | their suit, cheapest |
+//! | Penalty pass | 5+ of their suit, 20+ between us | P |
+//! | Partner's suit | reopening double only: 3+ | cheapest |
+//! | My suit | negative double only: 6+ | cheapest |
+//! | Notrump | their suit stopped: the competitive notrumps (combined 18, 23, 25) | |
+//! | Longest unbid suit | cheapest, a jump (minor; major over a one-level contract), a double jump (minor) | |
 //!
-//! With a four-card unbid major a suit comes before notrump, else notrump
-//! before a suit.
+//! The suit bands: takeout and reopening 0-8, 9-11, 12+, plus 3 for each
+//! level above two partner answers at; negative (opener, 12+) 12-14, 15-17,
+//! 18+, unmoved.  The passed responder has no major jump or double jump.
 //!
 //! **Shared** by the advancer (partner overcalled a suit) and the responder
 //! (they overcalled or doubled partner's one of a suit), in this order:
@@ -25,7 +30,7 @@
 //! | Competitive raise | 6-9, a fit; +3 to the minimum a level above two | partner's suit, cheapest |
 //! | Competitive new suit | 8+, 5+ cards; +3 a level above one | cheapest |
 //! | Notrump | their suits stopped, by combined HCP proven | 1NT, 2NT, 3NT |
-//! | Negative double | responder only: 8-10, 3+ in both unbid suits; +3 a level above two opener must answer at | X |
+//! | Negative double | responder only: 5+, 3+ in both unbid suits; +3 a level above one opener must answer at | X |
 //!
 //! Notrump reads partner's shown minimum: 1NT needs a combined 18, 2NT 23,
 //! 3NT 25 (over a takeout double, 12+: 6-10, 11-12, 13+).  The responder's
@@ -36,15 +41,15 @@
 use core::ops::RangeBounds;
 use crate::system::adjust::Cost;
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
-use crate::abstractions::vocabulary::{at_least, hcp, longer};
+use crate::abstractions::vocabulary::{at_least, longer};
 use crate::constraint::{Pred, all, always, any, never, not, partnership};
 use crate::system::author::{
     Bound, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
     longest_then_higher,
 };
 use crate::system::available::{
-    Available, balancing, bid_count, competitive, contract_at_most, complex, has_acted, has_bid, last_bid_was, natural_opening, opening_level,
-    role,
+    Available, balancing, bid_count, competitive, complex, contract_at_most, has_acted, has_bid, last_bid_was,
+    last_call_was, natural_opening, opening_level, partner_just_doubled, role,
 };
 use crate::system::goal::Goal;
 use crate::system::view::{Role, Who};
@@ -68,12 +73,7 @@ fn responding() -> Available {
 
 /// Partner bid a suit: the advancer after an overcall, or the responder
 fn shared() -> Available {
-    first_answer().and(has_bid(Who::Partner)).and(advancing().or(responding()))
-}
-
-/// The advancer after partner's double
-fn after_takeout() -> Available {
-    first_answer().and(role(Role::Advancer)).and(!has_bid(Who::Partner))
+    first_answer().and(has_bid(Who::Partner)).and(advancing().or(responding())).and(!partner_just_doubled())
 }
 
 fn combined(hcp: u8) -> Pred {
@@ -86,87 +86,268 @@ fn unbid_major(theirs: Suit) -> Pred {
 }
 
 // ---------------------------------------------------------------------------
-// After a takeout double
+// Answering partner's double
+//
+// Three doubles ask partner to bid: the takeout double (the advancer
+// answers), the negative double (opener answers) and opener's reopening
+// double (responder answers).  One set of answers serves all three
+// ([`Answers`]), in one order:
+//
+// cue bid > penalty pass (5+ of theirs) > partner's suit (reopening: 3+) >
+// my own suit (negative: 6+) > notrump > the longest unbid suit
+//
+// Each kind sets when it applies, the HCP bands of the suit bids and what
+// moves them, and the strength the penalty pass needs between the pair.
 
-/// P: converting the double, with long trumps of their suit
-#[must_use]
-pub fn penalty_pass() -> SuitedNode {
-    GenericNode::new("takeout: penalty pass")
-        .notes("9-11 HCP with six or more of their suit: pass, for penalties. (Five when vulnerable, later.)")
-        .available(after_takeout())
-        .for_each_suit(SuitRole::Opponent)
-        .pass()
-        .when(|theirs| all(vec![hcp(9..=11), at_least(theirs, 6)]))
-        .contested()
+/// One kind of double partner answers
+struct Answers {
+    /// The kind's name, and the prefix of its nodes' names
+    kind: &'static str,
+    /// When this double is being answered
+    available: fn() -> Available,
+    /// The cheapest suit's band maximum, then the jump's maximum: the double
+    /// jump is anything above
+    bands: (u8, u8),
+    /// What moves the bands: the level partner answers at, or nothing
+    cost: Cost,
+    /// The extra suit bid this double allows, if any
+    extra: Option<Extra>,
+    /// The answerer already passed, so never holds the major jump's or the
+    /// double jump's hand (they'd have bid it)
+    passed: bool,
 }
 
-/// Their suit: game values with a four-card major, game forcing
-#[must_use]
-pub fn takeout_cue_bid() -> SuitedNode {
-    GenericNode::new("takeout: cue bid")
-        .notes(
-            "Game values opposite the double (12+ over a direct one) with a four-card unbid major: \
-             their suit, game forcing.",
+/// An extra suit answer, between the penalty pass and notrump
+#[derive(Clone, Copy)]
+enum Extra {
+    /// Raise partner's suit with 3+ (over opener's reopening double)
+    PartnerSuit,
+    /// My own suit again with 6+ (over a negative double)
+    OwnSuit,
+}
+
+/// The takeout double: 0-8 cheapest, 9-11 a jump, 12+ a double jump, the
+/// bands moving with the level partner answers at
+const TAKEOUT: Answers = Answers { kind: "takeout", available: after_takeout, bands: (8, 11), cost: Cost::Advance, extra: None, passed: false };
+
+/// The negative double, which opener answers with 12+: 12-14 cheapest,
+/// 15-17 a jump, 18+ a double jump
+const NEGATIVE: Answers =
+    Answers { kind: "negative", available: after_negative, bands: (14, 17), cost: Cost::Free, extra: Some(Extra::OwnSuit), passed: false };
+
+/// Opener's reopening double, which responder (a passed hand) answers as a
+/// takeout double, without the major jump or the double jump
+const REOPENED: Answers =
+    Answers { kind: "reopened", available: after_reopening, bands: (8, 11), cost: Cost::Advance, extra: Some(Extra::PartnerSuit), passed: true };
+
+/// Every kind of double partner answers
+const ANSWERS: [Answers; 3] = [TAKEOUT, NEGATIVE, REOPENED];
+
+/// The advancer after partner's double
+///
+/// Also once three players have acted, if partner has just doubled their
+/// two-level contract and RHO passed: a takeout double of their two suits
+/// (1♦-P-1♠-P-2♠-X-P) is answered the same way.
+fn after_takeout() -> Available {
+    let messy = (!has_acted(Who::Me)).and(partner_just_doubled()).and(contract_at_most(2));
+    let answering = first_answer().or(messy);
+    answering.and(role(Role::Advancer)).and(!has_bid(Who::Partner))
+}
+
+/// Opener after responder's negative double, the overcaller passing
+fn after_negative() -> Available {
+    role(Role::Opener).and(partner_just_doubled()).and(last_call_was(Who::Partner, "negative double"))
+}
+
+/// Responder after opener's reopening double, the overcaller passing
+fn after_reopening() -> Available {
+    role(Role::Responder)
+        .and(partner_just_doubled())
+        .and(last_call_was(Who::Partner, "reopening double"))
+        .and(!has_acted(Who::Me))
+}
+
+/// Answering any of these doubles
+fn answering_double() -> Available {
+    ANSWERS.iter().map(|answers| (answers.available)()).reduce(Available::or).expect("kinds")
+}
+
+impl Answers {
+    fn name(&self, answer: &str) -> String {
+        format!("{}: {answer}", self.kind)
+    }
+
+    /// The pair holds 19 between them: enough to defend their contract
+    /// doubled with five of their trumps
+    fn penalty_pass(&self) -> SuitedNode {
+        GenericNode::new(self.name("penalty pass"))
+            .notes("Five or more of their suit, and 19+ HCP between us: pass, for penalties.")
+            .available((self.available)())
+            .for_each_suit(SuitRole::Opponent)
+            .within(SuitRole::Contract)
+            .pass()
+            .when(|theirs| all(vec![combined(19), at_least(theirs, 5)]))
+            .contested()
+    }
+
+    /// Their suit: game values with a four-card major, game forcing
+    fn cue_bid(&self) -> SuitedNode {
+        GenericNode::new(self.name("cue bid"))
+            .notes("Game values opposite the double, with a four-card unbid major: their suit, game forcing.")
+            // The advancer in the messy auction passed before, so can't hold
+            // game values: no cue bid there.
+            .available(if self.kind == TAKEOUT.kind { (self.available)().and(!complex()) } else { (self.available)() })
+            .for_each_suit(SuitRole::Opponent)
+            .bid_cheapest(SUIT)
+            .when(|theirs| all(vec![game_values(), unbid_major(theirs)]))
+            .forcing(Forcing::Game)
+            .artificial()
+            .contested()
+    }
+
+    /// The longest unbid suit at a jump, in a band
+    fn suit(&self, answer: &str, notes: &str, available: Available, within: SuitRole, jumps: u8, band: impl RangeBounds<u8>) -> SuitedNode {
+        let node = GenericNode::new(self.name(answer))
+            .notes(notes)
+            .available(available)
+            .for_each_suit(SuitRole::Unbid)
+            .within(within)
+            .bid_jump(jumps, SUIT)
+            .when(|_| always())
+            // The passed hand's jump never holds two equal minors: it would
+            // have made a negative double.
+            .discriminate_suits(if self.passed && jumps > 0 { vec![SuitDiscriminator::longest()] } else { longest_then_higher() })
+            .contested();
+        match self.cost {
+            Cost::Free => node.strength_priced(band, Cost::Free),
+            cost => node.strength_band(band, cost),
+        }
+    }
+
+    /// The extra suit bid, if any
+    fn extra(&self) -> Option<SuitedNode> {
+        let (role, length, answer, notes) = match self.extra? {
+            Extra::PartnerSuit => (SuitRole::PartnerLast, 3, "raise", "Three or more in partner's suit: raise, cheapest."),
+            Extra::OwnSuit => (SuitRole::OwnLast, 6, "own suit", "Six or more in my suit: rebid it, cheapest."),
+        };
+        Some(
+            GenericNode::new(self.name(answer))
+                .notes(notes)
+                .available((self.available)())
+                .for_each_suit(role)
+                .bid_cheapest(SUIT)
+                .when(move |suit| at_least(suit, length))
+                .contested(),
         )
-        .available(after_takeout())
-        .for_each_suit(SuitRole::Opponent)
-        .bid_cheapest(SUIT)
-        .when(|theirs| all(vec![game_values(), unbid_major(theirs)]))
-        .forcing(Forcing::Game)
-        .artificial()
-        .contested()
+    }
+
+    fn nodes(&self) -> Vec<GenericNode> {
+        let (cheapest, jump) = self.bands;
+        let available = (self.available)();
+        let moves = if self.cost == Cost::Free { "" } else { "; 3 more for each level above two partner answers at" };
+        let mut nodes: Vec<GenericNode> = vec![
+            self.penalty_pass().into(),
+            self.cue_bid().into(),
+            self.suit("cheapest suit", &format!("0-{cheapest} HCP: the longest unbid suit, cheapest{moves}."), available.clone(), SuitRole::Any, 0, ..=cheapest)
+                .into(),
+            self.suit(
+                "jump",
+                &format!("{}-{jump} HCP: the longest unbid suit, a minor, a jump{moves}.", cheapest + 1),
+                available.clone(),
+                SuitRole::Minor,
+                1,
+                cheapest + 1..=jump,
+            )
+            .into(),
+            // A major jump only over a one-level contract: higher, the band
+            // reaches the cue bid's game values.
+            self.suit(
+                "major jump",
+                &format!("{}-{jump} HCP: the longest unbid suit, a major, a jump, over a one-level contract{moves}.", cheapest + 1),
+                available.clone().and(contract_at_most(1)),
+                SuitRole::Major,
+                1,
+                cheapest + 1..=jump,
+            )
+            .into(),
+            self.suit(
+                "double jump",
+                &format!("{}+ HCP: the longest unbid suit, a double jump. Only a minor: with a four-card major, cue-bid.", jump + 1),
+                available,
+                SuitRole::Minor,
+                2,
+                jump + 1..,
+            )
+            .into(),
+        ];
+        if self.passed {
+            nodes.retain(|node| node.name != self.name("major jump") && node.name != self.name("double jump"));
+        }
+        nodes.extend(self.extra().map(GenericNode::from));
+        nodes
+    }
+
+    /// The order: cue bid, penalty pass, the extra suit, notrump, a suit
+    fn discriminators(&self) -> Vec<Discriminator> {
+        let mut order = vec![self.name("cue bid"), self.name("penalty pass")];
+        match self.extra {
+            Some(Extra::PartnerSuit) => order.push(self.name("raise")),
+            Some(Extra::OwnSuit) => order.push(self.name("own suit")),
+            None => {}
+        }
+        order.extend(ANSWER_NOTRUMPS.iter().map(ToString::to_string));
+        order.extend([self.name("cheapest suit"), self.name("jump")]);
+        if !self.passed {
+            order.extend([self.name("major jump"), self.name("double jump")]);
+        }
+        let order: Vec<&str> = order.iter().map(String::as_str).collect();
+        let jumps = [self.name("jump"), self.name("major jump")];
+        let jumps: Vec<&str> = jumps.iter().map(String::as_str).collect();
+        let mut suits = vec![self.name("cheapest suit"), self.name("jump")];
+        if !self.passed {
+            suits.extend([self.name("major jump"), self.name("double jump")]);
+        }
+        let mut suits_and_notrump: Vec<&str> = suits.iter().map(String::as_str).collect();
+        suits_and_notrump.extend(ANSWER_NOTRUMPS);
+        // Per hand, either every suit beats notrump or notrump beats every
+        // suit, so this can't go round in a circle with "longest suit".
+        let major_first = Discriminator::new(
+            format!("{}: a four-card major bids a suit, else notrump", self.kind),
+            &suits_and_notrump,
+            |x, y| {
+                let notrump = |bound: &Bound| matches!(bound.call, Call::Bid(bid) if bid.strain == Strain::Notrump);
+                let major = |bound: &Bound| bound.suit().map_or_else(never, unbid_major);
+                match (notrump(x), notrump(y)) {
+                    (false, true) => major(y),
+                    (true, false) => not(major(x)),
+                    _ => never(),
+                }
+            },
+        );
+        let order = Discriminator::in_order(&order)
+            .named(format!("{}: cue bid, penalty pass, partner's or my suit, notrump, a suit", self.kind));
+        if self.passed {
+            return vec![major_first, order];
+        }
+        // The jumps first: the order lists them minor first.
+        vec![
+            // The jump is two nodes (minors, and majors only over one level); between them, as within one.
+            Discriminator::new(format!("{} jump: longest, then higher", self.kind), &jumps, |x, y| match (x.suit(), y.suit()) {
+                (Some(a), Some(b)) => {
+                    let higher = if a > b { always() } else { never() };
+                    any(vec![longer(a, b), all(vec![not(longer(b, a)), higher])])
+                }
+                _ => never(),
+            }),
+            major_first,
+            order,
+        ]
+    }
 }
 
-/// Over 1x the ranges stand; each level partner must bid above two to name
-/// the lowest unbid suit adds 3 to the whole band (over 2♠: 0-11 cheapest,
-/// 12-14 a jump), as it does to the double
-fn takeout_suit(
-    name: &str,
-    notes: &str,
-    available: Available,
-    within: SuitRole,
-    jumps: u8,
-    strength: impl RangeBounds<u8>,
-) -> SuitedNode {
-    GenericNode::new(name)
-        .notes(notes)
-        .available(available)
-        .for_each_suit(SuitRole::Unbid)
-        .within(within)
-        .bid_jump(jumps, SUIT)
-        .when(|_| always())
-        .strength_band(strength, Cost::Advance)
-        .discriminate_suits(longest_then_higher())
-        .contested()
-}
-
-/// The longest unbid suit, cheapest: 0-8
-#[must_use]
-pub fn takeout_cheapest() -> SuitedNode {
-    takeout_suit("takeout: cheapest suit", "0-8 HCP: the longest unbid suit, cheapest.", after_takeout(), SuitRole::Any, 0, ..=8)
-}
-
-/// The longest unbid suit, a minor, a jump: 9-11
-#[must_use]
-pub fn takeout_jump() -> SuitedNode {
-    let notes = "9-11 HCP: the longest unbid suit, a minor, a jump.";
-    takeout_suit("takeout: jump", notes, after_takeout(), SuitRole::Minor, 1, 9..=11)
-}
-
-/// The longest unbid suit, a major, a jump: 9-11, only over a one-level
-/// opening, since higher the band reaches 12 and a major cue-bids
-#[must_use]
-pub fn takeout_major_jump() -> SuitedNode {
-    let notes = "9-11 HCP: the longest unbid suit, a major, a jump. Over a two-level opening, 12+: cue-bid.";
-    takeout_suit("takeout: major jump", notes, after_takeout().and(opening_level(1)), SuitRole::Major, 1, 9..=11)
-}
-
-/// The longest unbid suit, a double jump: 12+, so only ever a minor, since
-/// 12+ with four or more in an unbid major cue-bids
-#[must_use]
-pub fn takeout_double_jump() -> SuitedNode {
-    let notes = "12+ HCP: the longest unbid suit, a double jump. Only a minor: with a four-card major, cue-bid.";
-    takeout_suit("takeout: double jump", notes, after_takeout(), SuitRole::Minor, 2, 12..)
+/// The cue bids answering a double, which the placeholders answer
+fn after_double_cue_bid() -> Available {
+    ANSWERS.iter().map(|answers| last_bid_was(Who::Partner, &answers.name("cue bid"))).reduce(Available::or).expect("kinds")
 }
 
 // ---------------------------------------------------------------------------
@@ -252,12 +433,14 @@ fn notrump(name: &str, level: u8, available: Available, from: u8, below: Option<
         .contested()
 }
 
+/// The advancer, or anyone answering partner's double
 fn advancer_notrump() -> Available {
-    first_answer().and(advancing())
+    first_answer().and(advancing()).or(answering_double())
 }
 
+/// The responder's free bids: not answering opener's double
 fn responder_notrump() -> Available {
-    first_answer().and(responding())
+    first_answer().and(responding()).and(!partner_just_doubled())
 }
 
 /// The notrump nodes: the advancer's, the responder's free bids, and 3NT
@@ -272,14 +455,17 @@ pub fn notrumps() -> Vec<SuitedNode> {
     ]
 }
 
+/// The notrump answers to a double, as the advancer's
+const ANSWER_NOTRUMPS: [&str; 3] = ["competitive 1NT", "competitive 2NT", "competitive 3NT"];
+
 /// The notrump nodes' names
 pub const NOTRUMPS: [&str; 5] = ["competitive 1NT", "competitive 2NT", "free 1NT", "free 2NT", "competitive 3NT"];
 
-/// X: responder, 8-10 with three or more in both unbid suits
+/// X: responder, 5+ (no maximum) with three or more in both unbid suits
 #[must_use]
 pub fn negative_double() -> SuitedNode<[Suit; 2]> {
     GenericNode::new("negative double")
-        .notes("8-10 HCP with three or more in both unbid suits.")
+        .notes("5+ HCP with three or more in both unbid suits, no maximum: 3 more for each level of their bid above one (8+ at two).")
         .available(first_answer().and(responding()))
         .for_each_suit(SuitRole::Opponent)
         .with_suit(SuitRole::PartnerLast)
@@ -288,7 +474,7 @@ pub fn negative_double() -> SuitedNode<[Suit; 2]> {
             let unbid = Suit::ASC.into_iter().filter(|suit| *suit != theirs && *suit != ours);
             all(unbid.map(|suit| at_least(suit, 3)).collect())
         })
-        .strength_priced(8..=10, Cost::Advance)
+        .strength_priced(5.., Cost::Contract(1))
         .contested()
 }
 
@@ -298,7 +484,7 @@ pub fn negative_double() -> SuitedNode<[Suit; 2]> {
 pub fn takeout_cue_major() -> SuitedNode {
     GenericNode::new("takeout cue: major game (placeholder)")
         .notes("Placeholder: over the takeout cue bid, 4 of an unbid major with a fit.")
-        .available(last_bid_was(Who::Partner, "takeout: cue bid"))
+        .available(after_double_cue_bid())
         .for_each_suit(SuitRole::Unbid)
         .within(SuitRole::Major)
         .bid(4, SUIT)
@@ -314,7 +500,7 @@ pub fn takeout_cue_major() -> SuitedNode {
 pub fn takeout_cue_notrump() -> FixedNode {
     GenericNode::new("takeout cue: 3NT (placeholder)")
         .notes("Placeholder: over the takeout cue bid, without a major fit, 3NT.")
-        .available(last_bid_was(Who::Partner, "takeout: cue bid"))
+        .available(after_double_cue_bid())
         .bid(3, Strain::Notrump)
         .when(always())
         .contested()
@@ -377,13 +563,14 @@ fn reopening() -> Available {
         .and(!has_acted(Who::Partner))
         .and(opening_level(1))
         .and(contract_at_most(2))
+        .and(!complex())
 }
 
 /// X: short in their suit
 #[must_use]
 pub fn reopening_double() -> SuitedNode {
     GenericNode::new("reopening double")
-        .notes("0-1 cards in their suit: 9+ HCP over a one-level overcall, 12+ over two, 3 more a level.")
+        .notes("0-1 cards in their suit: 9+ HCP over a one-level bid, 3 more for each level above.")
         .available(reopening())
         .for_each_suit(SuitRole::Opponent)
         .double()
@@ -439,13 +626,8 @@ pub fn reopening_notrump() -> SuitedNode {
 /// Every node here
 #[must_use]
 pub fn nodes() -> Vec<GenericNode> {
-    let mut nodes: Vec<GenericNode> = vec![
-        penalty_pass().into(),
-        takeout_cue_bid().into(),
-        takeout_cheapest().into(),
-        takeout_jump().into(),
-        takeout_major_jump().into(),
-        takeout_double_jump().into(),
+    let mut nodes: Vec<GenericNode> = ANSWERS.iter().flat_map(Answers::nodes).collect();
+    nodes.extend([
         cue_raise().into(),
         competitive_jump_raise().into(),
         competitive_raise().into(),
@@ -459,55 +641,25 @@ pub fn nodes() -> Vec<GenericNode> {
         reopening_own_suit().into(),
         reopening_new_suit().into(),
         reopening_notrump().into(),
-    ];
+    ]);
     nodes.extend(notrumps().into_iter().map(GenericNode::from));
     nodes
 }
 
-const TAKEOUT_SUITS: [&str; 4] = ["takeout: cheapest suit", "takeout: jump", "takeout: major jump", "takeout: double jump"];
-
-fn is_notrump(bound: &Bound) -> bool {
-    matches!(bound.call, Call::Bid(bid) if bid.strain == Strain::Notrump)
-}
 
 /// The choices between these nodes
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
-    let mut takeout: Vec<&str> = TAKEOUT_SUITS.to_vec();
-    takeout.extend(["competitive 1NT", "competitive 2NT", "competitive 3NT"]);
-    let mut below_cue = takeout.clone();
-    below_cue.push("takeout: penalty pass");
-
     let mut shared = vec!["cue raise", "competitive jump raise", "competitive raise", "competitive new suit"];
     shared.extend(NOTRUMPS);
     shared.push("negative double");
 
-    vec![
+    let mut discriminators = vec![
         Discriminator::in_order(&["reopening: own suit", "reopening: new suit", "reopening: notrump"])
             .named("reopening: my six-card suit, a new suit, notrump"),
-        Discriminator::prefer("takeout: penalty pass first", &["takeout: penalty pass"], &takeout),
-        Discriminator::prefer("takeout: cue bid before a suit or notrump", &["takeout: cue bid"], &below_cue),
-        // Per hand, either every suit beats notrump or notrump beats every
-        // suit, so this can't go round in a circle with "longest suit".
-        Discriminator::new("takeout: a four-card major bids a suit, else notrump", &takeout, |x, y| {
-            let major = |bound: &Bound| bound.suit().map_or_else(never, unbid_major);
-            match (is_notrump(x), is_notrump(y)) {
-                (false, true) => major(y),
-                (true, false) => not(major(x)),
-                _ => never(),
-            }
-        }),
-        // The jump is two nodes (minors, and majors only over one level); between them, as within one.
-        Discriminator::new("takeout jump: longest, then higher", &["takeout: jump", "takeout: major jump"], |x, y| {
-            match (x.suit(), y.suit()) {
-                (Some(a), Some(b)) => {
-                    let higher = if a > b { always() } else { never() };
-                    any(vec![longer(a, b), all(vec![not(longer(b, a)), higher])])
-                }
-                _ => never(),
-            }
-        }),
         Discriminator::in_order(&shared).named("competition: fit, new suit, notrump, negative double"),
         Discriminator::in_order(&["takeout cue: major game (placeholder)", "takeout cue: 3NT (placeholder)"]),
-    ]
+    ];
+    discriminators.extend(ANSWERS.iter().flat_map(Answers::discriminators));
+    discriminators
 }

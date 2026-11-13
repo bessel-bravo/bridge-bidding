@@ -5,6 +5,7 @@
 //! each seat's calls have proved.  The facts it asks about are the same
 //! predicates `when` uses; here they're asked of what a seat has shown.
 
+use super::line::Line;
 use super::origin_includes;
 use super::view::{AuctionView, Role, Who};
 use crate::abstractions::knowledge::Status;
@@ -43,10 +44,24 @@ pub enum Available {
     OpeningLevel(u8),
     /// The contract so far is at this level or lower
     ContractAtMost(u8),
+    /// The contract so far ranks below this bid
+    ContractBelow(Bid),
     /// The opening bid was in a suit, and the opener showed at least this many cards in it
     NaturalOpening(u8),
     /// A seat's latest bid came from this generic node
     LastBidWas(Who, String),
+    /// A seat's latest call other than pass came from this generic node
+    LastCallWas(Who, String),
+    /// Partner has just doubled, and the opponent after passed
+    PartnerJustDoubled,
+    /// The calls from the opening bid on follow this line
+    Line(Line),
+    /// The latest bid was the opponents': the contract is theirs
+    TheirContract,
+    /// Our side has made a game-forcing bid, and nobody has bid game since
+    GameForced,
+    /// The latest bid was declared artificial: not a contract to play
+    LastBidArtificial,
     /// A seat's calls give this status to a fact about its hand
     Shows {
         /// The seat
@@ -155,6 +170,20 @@ pub fn last_bid_was(who: Who, node: &str) -> Available {
     Available::LastBidWas(who, node.to_owned())
 }
 
+/// A seat's latest call other than pass (a double, say) came from this
+/// generic node, such as `last_call_was(Who::Partner, "negative double")`
+#[must_use]
+pub fn last_call_was(who: Who, node: &str) -> Available {
+    Available::LastCallWas(who, node.to_owned())
+}
+
+/// Partner has just doubled, and the opponent after passed: I'm answering
+/// the double
+#[must_use]
+pub const fn partner_just_doubled() -> Available {
+    Available::PartnerJustDoubled
+}
+
 /// A seat's calls have proved this fact about its hand
 #[must_use]
 pub const fn shows(who: Who, fact: Pred) -> Available {
@@ -163,6 +192,37 @@ pub const fn shows(who: Who, fact: Pred) -> Available {
         fact,
         status: Status::Proven,
     }
+}
+
+/// The calls from the opening bid on follow this line, such as `1M P 2M`
+/// (see [`Line`])
+#[must_use]
+pub fn line(line: &str) -> Available {
+    Available::Line(Line::new(line))
+}
+
+/// The contract so far ranks below this bid, such as `3NT`
+#[must_use]
+pub fn contract_below(bid: &str) -> Available {
+    Available::ContractBelow(bid.parse().expect("bids are well formed"))
+}
+
+/// The latest bid was the opponents'
+#[must_use]
+pub const fn their_contract() -> Available {
+    Available::TheirContract
+}
+
+/// Our side has made a game-forcing bid, and nobody has bid game since
+#[must_use]
+pub const fn game_forced() -> Available {
+    Available::GameForced
+}
+
+/// The latest bid was declared artificial: not a contract to play
+#[must_use]
+pub const fn last_bid_artificial() -> Available {
+    Available::LastBidArtificial
 }
 
 /// A seat's calls give this status to a fact about its hand
@@ -189,6 +249,7 @@ impl Available {
             Self::Complex => view.complex(),
             Self::OpeningLevel(level) => view.opening.is_some_and(|bid| bid.level.get() == *level),
             Self::ContractAtMost(level) => view.contract.is_some_and(|bid| bid.level.get() <= *level),
+            Self::ContractBelow(below) => view.contract.is_some_and(|bid| bid < *below),
             Self::NaturalOpening(length) if view.weak_two_by_agreement() => *length <= 6,
             Self::NaturalOpening(length) => {
                 let suit = view.opening.and_then(|bid| bid.strain.suit());
@@ -200,6 +261,14 @@ impl Available {
             Self::LastBidWas(who, node) => {
                 view.last_bid_node(*who).is_some_and(|origin| origin_includes(origin, node))
             }
+            Self::LastCallWas(who, node) => {
+                view.last_call_node(*who).is_some_and(|origin| origin_includes(origin, node))
+            }
+            Self::PartnerJustDoubled => view.partner_just_doubled(),
+            Self::Line(line) => line.matches(view.from_opening()),
+            Self::TheirContract => view.their_contract(),
+            Self::GameForced => view.game_forced(),
+            Self::LastBidArtificial => view.last_bid_artificial(),
             Self::Shows { who, fact, status } => view.status(*who, fact) == *status,
             Self::All(parts) => parts.iter().all(|part| part.holds(view)),
             Self::Any(parts) => parts.iter().any(|part| part.holds(view)),
@@ -295,9 +364,17 @@ impl fmt::Display for Available {
             Self::Complex => f.write_str("three players have acted"),
             Self::OpeningLevel(level) => write!(f, "the opening was at the {level} level"),
             Self::ContractAtMost(level) => write!(f, "the contract is at the {level} level or lower"),
+            Self::ContractBelow(bid) => write!(f, "the contract is below {bid}"),
             Self::NaturalOpening(length) => write!(f, "the opening showed {length}+ in its suit"),
             Self::LastBidWas(Who::Me, node) => write!(f, "my last bid was a {node}"),
             Self::LastBidWas(who, node) => write!(f, "{who}'s last bid was a {node}"),
+            Self::LastCallWas(Who::Me, node) => write!(f, "my last call was a {node}"),
+            Self::LastCallWas(who, node) => write!(f, "{who}'s last call was a {node}"),
+            Self::PartnerJustDoubled => f.write_str("partner just doubled"),
+            Self::Line(line) => write!(f, "the auction is {line}"),
+            Self::TheirContract => f.write_str("the contract is theirs"),
+            Self::GameForced => f.write_str("we're forced to game"),
+            Self::LastBidArtificial => f.write_str("the latest bid was artificial"),
             Self::Shows { who, fact, status: Status::Proven } => write!(f, "{who} showed {fact}"),
             Self::Shows { who, fact, status } => write!(f, "{who}'s {fact} is {status}"),
             Self::All(parts) => join(f, parts, " and "),

@@ -85,14 +85,25 @@ fn two_hearts_is_pass_or_correct_except_with_longer_diamonds() {
     assert!(error.ends_with("6 HCP 0=6=7=0"), "{error}");
 }
 
-/// Every hand answers the 2NT ask: the 22-23 balanced hands with 7NT
+/// Every hand answers the 2NT ask: the 22-23 balanced hands with 7NT,
+/// through the generic notrump grand slam (37+ proven opposite 15+)
 #[test]
 fn opener_always_answers_the_ask() {
     use bridge_bidding::prove::falls_back_to_pass;
     let universe = Universe::new();
-    let found = falls_back_to_pass(&mine::authored(), &universe, &["multi ask: strong balanced"]);
+    let found = falls_back_to_pass(&mine::authored(), &universe, &["notrump grand slam"]);
     assert!(found.iter().all(|(auction, _)| *auction != calls("2D P 2N P")), "{found:?}");
     assert_eq!(choose("2D P 2N P", "AKQ2.AK2.KQ2.J32"), "7NT");
+}
+
+/// The multi's strong arm is system on: Stayman, transfers and the generic
+/// notrump nodes, as after a 2NT opening
+#[test]
+fn the_strong_arm_is_system_on() {
+    assert_eq!(choose("2D P 2H P 2N P", "K432.32.Q432.432"), "3♣"); // 5, four spades: Stayman
+    assert_eq!(choose("2D P 2H P 2N P", "32.Q5432.432.432"), "3♦"); // five hearts: transfer
+    assert_eq!(choose("2D P 2H P 2N P", "432.32.Q432.K432"), "3NT"); // 5: 27+
+    assert_eq!(choose("2D P 2H P 2N P", "K32.Q2.AQ32.K432"), "6NT"); // 14: 36+
 }
 
 /// Responder never passes an artificial minimum answer: the sign-off and

@@ -20,9 +20,20 @@ fn under(prefix: &str) -> Vec<&'static GoalCheck> {
     CHECKS.iter().filter(|check| check.auction.starts_with(&prefix)).collect()
 }
 
+/// Whether the call is the opening side's, in an uncontested auction: the
+/// defenders' games, and ours once they come in, are competition's concern
+/// (see `cargo run -- games`)
+fn by_the_opening_side(check: &GoalCheck) -> bool {
+    use contract_bridge::auction::Call;
+    let opening = check.auction.iter().position(|call| *call != Call::Pass).unwrap_or(0);
+    let silent = check.auction[opening..].iter().skip(1).step_by(2).all(|call| *call == Call::Pass);
+    silent && (check.auction.len() - opening).is_multiple_of(2)
+}
+
 fn failures(prefix: &str) -> Vec<String> {
     under(prefix)
         .into_iter()
+        .filter(|check| by_the_opening_side(check))
         // The fit-exploration check is its own, indicative concern: see `tests/game_lines.rs`.
         .filter(|check| check.goal == Goal::MajorGame && check.verdict.fails() && check.verdict != Verdict::Unexplored)
         .map(ToString::to_string)

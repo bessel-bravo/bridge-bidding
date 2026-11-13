@@ -63,6 +63,12 @@ pub enum SuitRole {
     CheapestAt(u8),
     /// Suits the opponents haven't bid
     NotOpponent,
+    /// Suits our side has bid (me or partner) and the opponents haven't
+    Ours,
+    /// Suits whose cheapest bid is at this level or lower
+    CheapestAtMost(u8),
+    /// The suit of the contract so far, if it's a suit
+    Contract,
 }
 
 impl SuitRole {
@@ -90,6 +96,17 @@ impl SuitRole {
             Self::NotOpponent => {
                 Suit::DESC.into_iter().filter(|suit| !view.opponent_suits.contains(suit)).collect()
             }
+            Self::Ours => Suit::DESC
+                .into_iter()
+                .filter(|suit| {
+                    (view.own_suits.contains(suit) || view.partner_suits.contains(suit))
+                        && !view.opponent_suits.contains(suit)
+                })
+                .collect(),
+            Self::Contract => view.contract.and_then(|bid| bid.strain.suit()).into_iter().collect(),
+            Self::CheapestAtMost(level) => {
+                Suit::DESC.into_iter().filter(|&suit| cheapest_level(view, suit).is_some_and(|at| at <= level)).collect()
+            }
             Self::CheapestAt(level) => {
                 Suit::DESC.into_iter().filter(|&suit| cheapest_level(view, suit) == Some(level)).collect()
             }
@@ -100,7 +117,7 @@ impl SuitRole {
 }
 
 /// The lowest level a suit can be bid at here, if anything has been bid
-fn cheapest_level(view: &AuctionView<'_>, suit: Suit) -> Option<u8> {
+pub fn cheapest_level(view: &AuctionView<'_>, suit: Suit) -> Option<u8> {
     let contract = view.contract?;
     let level = contract.level.get();
     Some(if Strain::from(suit) > contract.strain { level } else { level + 1 })
@@ -237,6 +254,10 @@ impl Grow for [Suit; 2] {
 
 type SuitPred = Arc<dyn Fn(&[Suit]) -> Pred + Send + Sync>;
 
+/// Which hands may make a call, reading public estimates too: the bound
+/// suits, the call, and the auction as seen from the caller's seat
+type SeenPred = Arc<dyn Fn(&AuctionView<'_>, &[Suit], Call) -> Pred + Send + Sync>;
+
 /// The strain a generic node bids: its generic suit, or a fixed strain
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -370,6 +391,7 @@ pub struct GenericNode {
     artificial: bool,
     toward: Option<(Toward, Goal)>,
     extra: Extra,
+    seen: Option<SeenPred>,
     bids: Bids,
 }
 
@@ -384,6 +406,9 @@ struct Extra {
     preemptive: bool,
     /// Needs a stopper in every suit the opponents have bid
     stops_their_suits: bool,
+    /// Only names the pass where other bids are on offer: never makes a
+    /// position on its own
+    label: bool,
 }
 
 /// A generic node before its bid is chosen
@@ -413,6 +438,7 @@ pub struct SuitedNode<B: Binding = Suit> {
     artificial: bool,
     toward: Option<(Toward, Goal)>,
     extra: Extra,
+    seen: Option<SeenPred>,
     slots: Vec<Vec<SuitRole>>,
     level: Level,
     target: Target,
@@ -431,6 +457,7 @@ pub struct FixedNode {
     artificial: bool,
     toward: Option<(Toward, Goal)>,
     extra: Extra,
+    seen: Option<SeenPred>,
     level: Level,
     target: Target,
     when: Pred,
@@ -545,6 +572,10 @@ impl GenericNode {
             None => true,
         };
         let bound = |suits: Vec<Suit>, call: Call, when: Pred| {
+            let when = match &self.seen {
+                Some(seen) => all(vec![when, seen(view, &suits, call)]),
+                None => when,
+            };
             let mut eligible = match &self.extra.strength {
                 Some(strength) => all(vec![strength.hands(adjust.shift(view, strength, call)), when]),
                 None => when,
@@ -555,6 +586,7 @@ impl GenericNode {
             }
             Bound {
                 node: self.name.clone(),
+                label: self.extra.label,
                 suits,
                 call,
                 forcing: self.forcing,
@@ -672,6 +704,7 @@ impl NodeStart {
             artificial: false,
             toward: None,
             extra: Extra::default(),
+            seen: None,
             level,
             target,
             when: never(),
@@ -744,6 +777,7 @@ impl<B: Binding> GenericStart<B> {
             artificial: false,
             toward: None,
             extra: Extra::default(),
+            seen: None,
             slots: self.slots,
             level,
             target,
@@ -769,6 +803,19 @@ impl<B: Binding> SuitedNode<B> {
     #[must_use]
     pub fn when(mut self, when: impl Fn(B) -> Pred + Send + Sync + 'static) -> Self {
         self.when = Arc::new(move |suits| when(B::from_suits(suits)));
+        self
+    }
+
+    /// Which hands may bid, also reading public estimates: what the auction
+    /// suggests partner and the opponents hold, and the call made
+    ///
+    /// For judgement rather than proof, like competing for a part score.
+    /// It's ANDed with [`when`](Self::when), and still compiles to an exact
+    /// set of this hand's states at each position.
+    #[must_use]
+    pub fn when_seen(mut self, seen: impl Fn(&AuctionView<'_>, B, Call) -> Pred + Send + Sync + 'static) -> Self {
+        self.when = Arc::new(|_| always());
+        self.seen = Some(Arc::new(move |view, suits, call| seen(view, B::from_suits(suits), call)));
         self
     }
 
@@ -909,6 +956,15 @@ impl FixedNode {
         self
     }
 
+    /// Which hands may bid, also reading public estimates and the call made
+    /// (see [`SuitedNode::when_seen`]); it replaces [`when`](Self::when)
+    #[must_use]
+    pub fn when_seen(mut self, seen: impl Fn(&AuctionView<'_>, Call) -> Pred + Send + Sync + 'static) -> Self {
+        self.when = always();
+        self.seen = Some(Arc::new(move |view, _, call| seen(view, call)));
+        self
+    }
+
     /// What this node's bids force partner to do
     #[must_use]
     pub const fn forcing(mut self, forcing: Forcing) -> Self {
@@ -1019,6 +1075,16 @@ impl FixedNode {
         self.extra.stops_their_suits = true;
         self
     }
+
+    /// A deliberate pass that only names the default pass where other bids
+    /// are on offer, and never makes a position on its own: for passes
+    /// everywhere in a large region (the messy auction), where recording
+    /// every position would only label it
+    #[must_use]
+    pub const fn label(mut self) -> Self {
+        self.extra.label = true;
+        self
+    }
 }
 
 impl<B: Binding> From<SuitedNode<B>> for GenericNode {
@@ -1032,6 +1098,7 @@ impl<B: Binding> From<SuitedNode<B>> for GenericNode {
             artificial: node.artificial,
             toward: node.toward,
             extra: node.extra,
+            seen: node.seen,
             bids: Bids::Generic {
                 slots: node.slots,
                 level: node.level,
@@ -1054,6 +1121,7 @@ impl From<FixedNode> for GenericNode {
             artificial: node.artificial,
             toward: node.toward,
             extra: node.extra,
+            seen: node.seen,
             bids: Bids::Fixed {
                 level: node.level,
                 target: node.target,
@@ -1090,6 +1158,8 @@ pub struct FitAction {
 pub struct Bound {
     /// The generic node it came from
     pub node: String,
+    /// Whether its node only names the pass where other bids are on offer
+    pub label: bool,
     /// The suits it was bound to, in order; none for a fixed bid
     pub suits: Vec<Suit>,
     /// The call

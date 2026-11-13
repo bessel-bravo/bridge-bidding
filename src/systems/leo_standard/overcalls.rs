@@ -10,11 +10,31 @@
 //! | Strong double | 18+, any shape; will bid again | X |
 //! | Jump overcall | 6-10, 6+ cards; pre-emptive | 2 of a suit ranking above theirs |
 //! | Overcall | 8-16, 5+ cards | the suit at the cheapest level; +3 a level above one |
-//! | Takeout double | 12-17, 3+ in every unbid suit | X; +3 for each level above two partner must answer at |
+//! | Takeout double | 12-17, 3+ in every unbid suit (4+ in each of two) | X; +3 for each level of their bid above one |
 //!
-//! Ties go in that order.  Situations, the first that applies deciding:
-//! the balancing seat (1♠-P-P-?) and a two-level opening (2♥-? and
-//! 2♥-P-P-?) take 3 off every minimum but the strong double's (always 18+).
+//! Ties go in that order.  The 1NT and jump overcalls are only over the
+//! opening bid (1♥-? and 1♥-P-P-?); the rest come in wherever only the
+//! opponents have bid, after a natural opening, below 3NT (never at game
+//! level).  Situations, the first that
+//! applies deciding, move every minimum but the strong double's (always
+//! 18+).  The plain lines are the cheapest places to come in; any other
+//! line costs +2, since their auction shows more than an opening:
+//!
+//! | Line | Situation | Shift |
+//! |---|---|---|
+//! | 1x P 1y | over a one-over-one response | +2 |
+//! | 1x P 1y P 1N | over opener's 1NT rebid | 0 |
+//! | 1x P 1y P 1N P P | balancing after a 1NT rebid | -1 |
+//! | 1M P 1N | over 1M-1NT | +2 |
+//! | 1M P 2M | over a single raise | +1 |
+//! | 1M P 2M P P | balancing over a single raise, presuming a fit | -5 (-3 balancing, -2 the presumed fit) |
+//! | 1m P 3M, or a pre-emptive jump | over a weak jump response | -1 |
+//! | 1♠ P P | the balancing seat | -3 |
+//! | 2♥, 2♥ P P | over a two-level opening | -3 |
+//! | anything else they've bid | their auction shows more | +2 |
+//!
+//! Most of their auctions show more than a bare opening, so cost more;
+//! balancing after they've stopped low costs less (agreed 2026-11-13).
 //!
 //! The opening must be natural: the opener showed 2+ cards in its suit, so
 //! not over a strong 2♣ or notrump (later).  Over the multi, the opponents'
@@ -25,24 +45,68 @@
 use crate::abstractions::private::ShapeClass;
 use crate::abstractions::knowledge::game_values;
 use crate::abstractions::vocabulary::{at_least, shape, stopper};
-use crate::constraint::{all, always};
+use crate::constraint::{Pred, all, always};
 use crate::system::adjust::{Adjustment, Cost};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
 use crate::system::available::{
-    Available, balancing, bid_count, has_acted, has_bid, last_bid_was, natural_opening, opening_level, role,
+    Available, balancing, bid_count, contract_below, has_acted, has_bid, last_bid_was, line, natural_opening, opening_level,
+    role,
 };
 use crate::system::view::{Role, Who};
 use contract_bridge::{Strain, Suit};
 
-/// The overcaller's first call: only the opening bid, natural, and our side
-/// hasn't acted
+/// The plain lines the overcaller may still come in over, and what each
+/// does to the minimums (see the module notes): name, line, shift
+///
+/// Balancing over a single raise is the balancing seat's -3 and -2 more for
+/// a presumed fit: they hold eight or more of their suit, so we're short
+/// there and long elsewhere, likely with a fit of our own not yet found, and
+/// their stopping low leaves partner with values.
+pub const PLAIN_LINES: [(&str, &str, i8); 7] = [
+    ("over a one-over-one response", "1x P 1y", 2),
+    ("over opener's 1NT rebid", "1x P 1y P 1N", 0),
+    ("balancing after a 1NT rebid", "1x P 1y P 1N P P", -1),
+    ("over 1M-1NT", "1M P 1N", 2),
+    ("over a single raise", "1M P 2M", 1),
+    ("balancing over a single raise, presuming a fit", "1M P 2M P P", -5),
+    ("over a weak jump response", "1m P 3M", -1),
+];
+
+/// Their 2NT ask over a weak two (2♥-P-2NT): no defence yet, as over the
+/// multi's (TODO: the notrump defence, when there is one)
+#[must_use]
+pub fn over_their_ask() -> Available {
+    line("2x P 2N")
+}
+
+/// Over a pre-emptive jump response (1♣-P-2♥): a weak jump, like 1m-P-3M
+fn over_a_weak_jump() -> Available {
+    last_bid_was(Who::Rho, "pre-emptive major").and(bid_count(2))
+}
+
+/// Our side hasn't acted, over a natural opening
+#[must_use]
+pub fn silent_over_a_natural_opening() -> Available {
+    role(Role::Overcaller).and(!has_acted(Who::Me)).and(!has_acted(Who::Partner)).and(natural_opening(2))
+}
+
+/// The overcaller's first call over the opening bid alone: direct or balancing
+#[must_use]
+pub fn direct() -> Available {
+    silent_over_a_natural_opening().and(bid_count(1))
+}
+
+/// The overcaller's first call: over a natural opening, whatever the
+/// opponents have bid since, while our side is silent and their contract
+/// is below 3NT
+///
+/// The situations price it: the plain lines (see the module notes) are the
+/// cheapest places to come in, and any other line costs more.  Generic
+/// overcalls never reach game level (agreed 2026-11-13): competing at game
+/// will be its own nodes.
 #[must_use]
 pub fn overcaller() -> Available {
-    role(Role::Overcaller)
-        .and(!has_acted(Who::Me))
-        .and(!has_acted(Who::Partner))
-        .and(bid_count(1))
-        .and(natural_opening(2))
+    silent_over_a_natural_opening().and(contract_below("3NT")).and(!over_their_ask())
 }
 
 /// 1NT: 15-17 balanced with their suit stopped, and our notrump system on
@@ -50,7 +114,7 @@ pub fn overcaller() -> Available {
 pub fn notrump_overcall() -> SuitedNode {
     GenericNode::new("1NT overcall")
         .notes("15-17 HCP, balanced, with the opponents' suit stopped. Stayman and transfers are on.")
-        .available(overcaller())
+        .available(direct())
         .for_each_suit(SuitRole::Opponent)
         .bid(1, Strain::Notrump)
         .when(|theirs| all(vec![shape(ShapeClass::Balanced), stopper(theirs)]))
@@ -131,7 +195,7 @@ pub fn strong_double_rebid() -> Vec<GenericNode> {
 pub fn jump_overcall() -> SuitedNode {
     GenericNode::new("jump overcall")
         .notes("6-10 HCP with six or more cards: a jump to 2 of a suit ranking above theirs.")
-        .available(overcaller())
+        .available(direct())
         .for_each_suit(SuitRole::Unbid)
         .within(SuitRole::CheapestAt(1))
         .bid(2, SUIT)
@@ -148,25 +212,32 @@ pub fn overcall() -> SuitedNode {
         .notes("8-16 HCP with five or more cards, at the cheapest level: 3 more for each level above one.")
         .available(overcaller())
         .for_each_suit(SuitRole::Unbid)
+        .within(SuitRole::CheapestAtMost(3))
         .bid_cheapest(SUIT)
         .when(|suit| at_least(suit, 5))
         .strength(8..=16, Cost::Above(1))
         .discriminate_suits(longest_then_higher())
 }
 
-/// X: 12-17 with three or more in every suit they haven't bid
+/// X: 12-17 with three or more cards in every suit they haven't bid, or
+/// four or more in each when they've bid two
 #[must_use]
-pub fn takeout_double() -> SuitedNode {
+pub fn takeout_double() -> FixedNode {
     GenericNode::new("takeout double")
         .notes(
-            "12-17 HCP with three or more cards in every unbid suit: 3 more for each level above two \
-             partner must answer at (2♠-X: 15, 3♠-X: 18).",
+            "12-17 HCP with three or more cards in every unbid suit (four or more in each of two): 3 more \
+             for each level of their bid above one (1♠-X: 12, 2♠-X: 15, 3♠-X: 18).",
         )
         .available(overcaller())
-        .for_each_suit(SuitRole::Opponent)
         .double()
-        .when(|theirs| all(Suit::ASC.into_iter().filter(|suit| *suit != theirs).map(|suit| at_least(suit, 3)).collect()))
-        .strength(12..=17, Cost::Advance)
+        .when_seen(|view, _| takeout_shape(&view.unbid_suits()))
+        .strength(12..=17, Cost::Contract(1))
+}
+
+/// Support for every unbid suit: 3+ in each of three, 4+ in each of two
+fn takeout_shape(unbid: &[Suit]) -> Pred {
+    let length = if unbid.len() > 2 { 3 } else { 4 };
+    all(unbid.iter().map(|suit| at_least(*suit, length)).collect())
 }
 
 // Over the multi the overcaller waits: once their major shows (2♦-P-2♥-?,
@@ -209,8 +280,11 @@ pub fn discriminators() -> Vec<Discriminator> {
 /// What the auction does to competitive minimums: the first that applies decides
 #[must_use]
 pub fn adjustments() -> Vec<Adjustment> {
-    vec![
-        Adjustment::new("balancing seat", balancing(), -3),
-        Adjustment::new("over a two-level opening", opening_level(2), -3),
-    ]
+    let mut adjustments: Vec<Adjustment> =
+        PLAIN_LINES.iter().map(|(name, plain, shift)| Adjustment::new(*name, line(plain), *shift)).collect();
+    adjustments.push(Adjustment::new("over a pre-emptive jump response", over_a_weak_jump(), -1));
+    adjustments.push(Adjustment::new("balancing seat", balancing(), -3));
+    adjustments.push(Adjustment::new("over a two-level opening", opening_level(2), -3));
+    adjustments.push(Adjustment::new("their auction shows more", !bid_count(1), 2));
+    adjustments
 }

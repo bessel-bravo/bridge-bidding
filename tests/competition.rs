@@ -24,11 +24,12 @@ fn after_a_takeout_double() {
     assert_eq!(choose("1H X P", "432.432.5432.432"), "2♦"); // 0: longest, cheapest
     assert_eq!(choose("1H X P", "Q432.432.K32.J32"), "1♠"); // 6, four spades: the major
     assert_eq!(choose("1H X P", "K432.32.AKJ32.32"), "3♦"); // 11, five diamonds: a jump
+    // Notrump from partner's 12+ minimum.
     assert_eq!(choose("1H X P", "K32.Q32.KJ32.J32"), "1NT"); // 10, hearts stopped, no major
     assert_eq!(choose("1H X P", "K32.KQ2.QJ32.J32"), "2NT"); // 12
     assert_eq!(choose("1H X P", "K32.KQ2.KJ32.Q32"), "3NT"); // 14
     assert_eq!(choose("1H X P", "AK32.32.KJ32.Q32"), "2♥"); // 13, four spades: cue bid
-    assert_eq!(choose("1H X P", "2.KJT987.K32.Q32"), "P"); // 9, six hearts: penalty pass
+    assert_eq!(choose("1H X P", "2.KJT987.K32.Q32"), "P"); // 9, six hearts: 21 between us, penalty pass
 }
 
 #[test]
@@ -54,6 +55,8 @@ fn the_responder_over_an_overcall() {
     assert_eq!(choose("1H 1S", "32.K32.Q432.J432"), "2♥"); // 6, three hearts
     assert_eq!(choose("1H 1S", "32.K32.AQ32.Q432"), "2♠"); // 11, a fit: cue raise
     assert_eq!(choose("1H 1S", "432.32.KJ32.KQ32"), "X"); // 9, no spade stopper
+    // The negative double has no maximum: 11 with both majors over 1♣ (1♦).
+    assert_eq!(choose("1C 1D", "J954.KT92.K7.A42"), "X");
     assert_eq!(choose("1H 1S", "Q32.32.KJ32.Q432"), "1NT"); // 8, spades stopped
 }
 
@@ -64,10 +67,28 @@ fn over_a_cue_raise_decline_at_three_accept_at_four() {
 }
 
 #[test]
-fn soup_is_left_alone() {
-    // Three players have acted: nothing is written yet.
-    assert!(!has_rules("1H 1S 2H"));
-    assert!(!has_rules("1H X 2H"));
+fn in_the_soup_compete_in_a_shown_fit_or_pass() {
+    // Three players have acted.  Partner overcalled 1♠ and they raised:
+    // with three spades our fit is shown (five and three), and the HCP we
+    // expect decide the level.
+    assert_eq!(choose("1H 1S 2H", "K32.432.QJ32.432"), "2♠"); // 6
+    assert_eq!(choose("1H 1S 2H", "K32.432.AQ32.K32"), "3♠"); // 12: 19-21 between us
+    assert_eq!(choose("1H 1S 2H", "32.5432.QJ32.432"), "P"); // no fit shown
+    // After a takeout double and their raise, nothing of ours is shown.
+    assert!(!has_rules("1H X 2H") || choose("1H X 2H", "K32.432.QJ32.432") == "P");
+    // Opener after 1♥ X P 2♣ competes only with extras or a seventh heart.
+    assert_eq!(choose("1H X P 2C", "K32.AQ432.K32.32"), "P"); // 12
+    assert_eq!(choose("1H X P 2C", "K32.AQJ432.K32.2"), "P"); // 13, six hearts: 15 needed
+    assert_eq!(choose("1H X P 2C", "K32.AQJ432.KQ2.2"), "2♥"); // 15, six hearts
+    assert_eq!(choose("1H X P 2C", "K2.AQJ5432.K32.2"), "2♥"); // 13, seven hearts
+    assert_eq!(choose("1H X P 2C", "K.AQJ65432.K32.2"), "3♥"); // 13, eight hearts
+}
+
+#[test]
+fn a_weak_two_opener_competes_only_in_a_shown_fit() {
+    // 2♥ 2♠ P P: partner has shown no hearts, so six are all we know of:
+    // nothing competes, so nothing is written there.
+    assert!(!has_rules("2H 2S P P"));
 }
 
 #[test]
@@ -109,9 +130,10 @@ fn in_competition_a_proven_game_comes_first() {
 
 #[test]
 fn opener_reopens_after_an_overcall_and_two_passes() {
-    // Short in theirs: double (9+ over one level, 12+ over two).
+    // Short in theirs: double, 9+ over a one-level overcall, 3 more a level:
+    // over 2♥, 12.
     assert_eq!(choose("1C 1H P P", "K32.2.Q32.AKJ432"), "X");
-    assert_eq!(choose("1S 2H P P", "AKJ32.2.Q432.K32"), "X");
+    assert_eq!(choose("1S 2H P P", "AKJ32.2.Q432.K32"), "X"); // 12
     // 2+ of theirs: six of mine (15+ at two), a new four-card suit, notrump.
     assert_eq!(choose("1C 1H P P", "K2.32.A32.AKJ432"), "2♣"); // 15
     assert_eq!(choose("1C 1H P P", "K2.32.Q32.AQJ432"), "P"); // 12: 2♣ needs 15
@@ -122,4 +144,31 @@ fn opener_reopens_after_an_overcall_and_two_passes() {
     // After a reopening, the cue raise's answers are in the suit raised.
     assert_eq!(choose("1C 1H P P 1S P 2H P", "KQ32.32.Q2.AJ432"), "3♠"); // 12
     assert_eq!(choose("1C 1H P P 1S P 2H P", "KQ32.32.Q2.AKJ32"), "4♠"); // 15: game values
+}
+
+#[test]
+fn every_double_is_answered_alike() {
+    // Over opener's reopening double, responder (a passed hand): five of
+    // theirs with 20 between us passes; three of opener's suit raises.  The
+    // practice deal's West: 3 HCP, so not the pass: three hearts, 2♥.
+    assert_eq!(choose("1H 2D P P X P", "T32.J92.J7432.J7"), "2♥");
+    assert_eq!(choose("1H 2D P P X P", "T32.J2.KQ743.Q72"), "P"); // 8 + 12: 20
+    assert_eq!(choose("1H 2D P P X P", "QT32.2.J743.J732"), "2♠"); // no fit: a suit
+    // Over a negative double, opener (12+): 12-14 cheapest, 15-17 a jump,
+    // six of mine rebid, notrump with their suit stopped.
+    assert_eq!(choose("1C 1H X P", "K432.32.AQ2.KJ32"), "1♠");
+    assert_eq!(choose("1C 1H X P", "AK32.32.AQ2.KJ32"), "2♠"); // 17: opposite 5+, no game values yet
+    assert_eq!(choose("1C 1H X P", "AK32.32.KQ2.KJ32"), "2♠"); // 16: a jump
+    assert_eq!(choose("1C 1H X P", "K2.32.A32.AKJ432"), "2♣"); // six clubs
+    assert_eq!(choose("1C 1H X P", "K32.KJ2.Q32.AJ32"), "1NT"); // 14, hearts stopped
+}
+
+#[test]
+fn a_sandwich_takeout_double_is_answered() {
+    // P P 1♦ P / 1♠ P 2♠ X / P: partner's double of their two suits is
+    // answered as any takeout double.  1 HCP and five clubs: the cheapest
+    // in the longest unbid suit, not a pass.
+    assert_eq!(choose("P P 1D P 1S P 2S X P", "872.J53.76.T7654"), "3♣");
+    // The penalty pass needs five of the suit doubled, not of their other suit.
+    assert_eq!(choose("P P 1D P 1S P 2S X P", "2.J53.KQ7654.Q76"), "3♥"); // 3-3: the higher
 }

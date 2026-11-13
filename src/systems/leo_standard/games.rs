@@ -24,16 +24,21 @@
 //! or the opponents have: they take room, so get there.  The splinter and strong 2♣ only lower
 //! the bar ([`margin`]), so they end here too.
 
-use crate::abstractions::knowledge::{fit, game_values};
-use crate::constraint::all;
+use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
+use crate::constraint::{Pred, all, partnership};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
 use crate::system::available::{Available, competitive, has_acted, has_bid, last_bid_was, opening_was, role};
 use crate::system::goal::{Goal, Margin};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
 
-/// The generic game nodes' names
-pub const GAMES: [&str; 2] = ["major game", "notrump game"];
+/// The generic game and notrump slam nodes' names
+pub const GAMES: [&str; 4] = ["major game", "notrump game", "notrump small slam", "notrump grand slam"];
+
+/// The notrump slams, by HCP alone: 6NT at 34 proven, 7NT at 37 (agreed
+/// 2026-11-13).  TODO: quantitative invitations; suited slams (tricks, key
+/// cards and controls) and grand slams.
+const SLAMS: [(&str, u8, u8); 2] = [("notrump small slam", 6, 34), ("notrump grand slam", 7, 37)];
 
 /// Either partner, once partner has bid: the opening side, or the
 /// overcalling side (a 1NT overcall's system on, say)
@@ -70,10 +75,25 @@ pub fn notrump_game() -> FixedNode {
         .to_play(Goal::NotrumpGame)
 }
 
-/// The generic game nodes
+/// 6NT or 7NT: the combined HCP proven
+fn notrump_slam(name: &str, level: u8, hcp: u8) -> FixedNode {
+    GenericNode::new(name)
+        .notes(format!("{hcp}+ HCP between us proven: {level}NT, whatever the shape. TODO: suited slams."))
+        .available(our_auction())
+        .bid(level, Strain::Notrump)
+        .when(combined(hcp))
+}
+
+fn combined(hcp: u8) -> Pred {
+    partnership(PairFact::CombinedHcp(hcp), Status::Proven)
+}
+
+/// The generic game and notrump slam nodes
 #[must_use]
 pub fn nodes() -> Vec<GenericNode> {
-    vec![major_game().into(), notrump_game().into()]
+    let mut nodes: Vec<GenericNode> = vec![major_game().into(), notrump_game().into()];
+    nodes.extend(SLAMS.iter().map(|(name, level, hcp)| GenericNode::from(notrump_slam(name, *level, *hcp))));
+    nodes
 }
 
 /// Every other node outranks the generic games, except that in competition
@@ -83,6 +103,7 @@ pub fn nodes() -> Vec<GenericNode> {
 pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
     let contested: Vec<&str> = contested.iter().copied().filter(|node| !GAMES.contains(node)).collect();
     vec![
+        Discriminator::prefer("in competition, a proven notrump slam first", &["notrump grand slam", "notrump small slam"], &contested),
         Discriminator::prefer("in competition, a proven major game first", &["major game"], &contested),
         Discriminator::prefer(
             "game values: 3NT before the strong double's rebid",
@@ -91,6 +112,12 @@ pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
         ),
         Discriminator::last("any other bid before a generic game", &GAMES),
         Discriminator::prefer("a major game before 3NT", &["major game"], &["notrump game"]),
+        Discriminator::in_order(&["notrump grand slam", "notrump small slam"]).named("7NT before 6NT"),
+        Discriminator::prefer(
+            "a notrump slam before game",
+            &["notrump grand slam", "notrump small slam"],
+            &["major game", "notrump game"],
+        ),
     ]
 }
 
@@ -118,6 +145,7 @@ pub fn margin(margin: Margin) -> Margin {
         .wider_for_bidding(last_bid_was(Who::Partner, "splinter"), 22)
         .wider_for_bidding(last_bid_was(Who::Partner, "strong 2♣"), 22)
         .wider_for_bidding(opening_was("2NT opening"), 24)
+        .wider_for_bidding(last_bid_was(Who::Partner, "multi strong rebid"), 24)
         .wider_for_bidding(ASK_ANSWERS.iter().map(|node| last_bid_was(Who::Partner, node)).reduce(Available::or).expect("answers"), 24)
 }
 

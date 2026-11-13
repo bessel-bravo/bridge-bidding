@@ -179,7 +179,8 @@ pub fn forcing_notrump_with_support() -> BidProperty {
 /// - A bid confirming a major fit beats 1NT forcing with support, which beats
 ///   one proposing a major fit, which beats any other.
 /// - Between proposals, the pre-empt's 6-2 beats a 1-over-1's 4-4.
-/// - A splinter beats a jump raise, and an invitational jump beats 1NT forcing.
+/// - A splinter beats a jump raise, and an invitational jump beats 1NT
+///   forcing and the inverted minor (1♦-3♣ with six clubs and four diamonds).
 /// - Over a minor, after all that: 2-over-1, inverted minor, 1-over-1, weak
 ///   jump raise, then the notrump lines.  TODO: there's room to do better here,
 ///   with less overlap between these nodes.
@@ -202,6 +203,9 @@ pub fn discriminators() -> Vec<Discriminator> {
             &["jump raise"],
         ),
         Discriminator::prefer("invitational jump before 1NT forcing", &["invitational jump"], &["1NT forcing"]),
+        // Agreed 2026-11-13: 11-12 with six clubs and four diamonds over 1♦
+        // shows the six-card suit and invites, rather than raising.
+        Discriminator::prefer("invitational jump before the inverted minor", &["invitational jump"], &["inverted minor"]),
         Discriminator::in_order(&[
             "2-over-1",
             "2♦ over 1♣",

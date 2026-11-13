@@ -554,8 +554,11 @@ fn judge(
                     Goal::MajorGame => {
                         let proven = partner.proven(hand, hcp, goal.fit());
                         let suit = proven.first()?;
+                        // A slam (6NT, say) is above the game it proves.
                         let in_game = |suit: Suit| {
-                            made.is_some_and(|bid| bid.strain.suit() == Some(suit) && bid.level.get() >= goal.level())
+                            made.is_some_and(|bid| {
+                                bid.level.get() >= 6 || (bid.strain.suit() == Some(suit) && bid.level.get() >= goal.level())
+                            })
                         };
                         (!proven.iter().any(|suit| in_game(*suit)))
                             .then(|| format!("{hand} proves {suit} game opposite every hand partner holds"))?
