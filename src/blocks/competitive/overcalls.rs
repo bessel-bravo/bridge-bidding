@@ -54,6 +54,12 @@ use crate::system::available::{
 };
 use crate::system::view::{Role, Who};
 use contract_bridge::{Strain, Suit};
+use crate::blocks::constructive::responses::PREEMPTIVE_MAJOR;
+
+/// The node '1NT overcall', for other blocks to follow
+pub const NOTRUMP_OVERCALL: &str = "1NT overcall";
+/// The node 'strong double: notrump', for other blocks to follow
+pub const STRONG_DOUBLE_NOTRUMP: &str = "strong double: notrump";
 
 /// The plain lines the overcaller may still come in over, and what each
 /// does to the minimums (see the module notes): name, line, shift
@@ -81,7 +87,7 @@ pub fn over_their_ask() -> Available {
 
 /// Over a pre-emptive jump response (1♣-P-2♥): a weak jump, like 1m-P-3M
 fn over_a_weak_jump() -> Available {
-    last_bid_was(Who::Rho, "pre-emptive major").and(bid_count(2))
+    last_bid_was(Who::Rho, PREEMPTIVE_MAJOR).and(bid_count(2))
 }
 
 /// Our side hasn't acted, over a natural opening
@@ -112,7 +118,7 @@ pub fn overcaller() -> Available {
 /// 1NT: 15-17 balanced with their suit stopped, and our notrump system on
 #[must_use]
 pub fn notrump_overcall() -> SuitedNode {
-    GenericNode::new("1NT overcall")
+    GenericNode::new(NOTRUMP_OVERCALL)
         .notes("15-17 HCP, balanced, with the opponents' suit stopped. Stayman and transfers are on.")
         .available(direct())
         .for_each_suit(SuitRole::Opponent)
@@ -179,7 +185,7 @@ pub fn strong_double_rebid() -> Vec<GenericNode> {
             .into(),
         suit("strong double: major", "The strong double's rebid: a four-card or longer major, cheapest.", SuitRole::Major, 4),
         suit("strong double: minor", "The strong double's rebid: a five-card or longer minor, cheapest.", SuitRole::Minor, 5),
-        GenericNode::new("strong double: notrump")
+        GenericNode::new(STRONG_DOUBLE_NOTRUMP)
             .notes("The strong double's rebid without a four-card major or five-card minor: notrump, cheapest.")
             .available(after_my_double())
             .bid_cheapest(Strain::Notrump)
@@ -265,13 +271,13 @@ pub fn nodes() -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::in_order(&["1NT overcall", "strong double", "jump overcall", "overcall", "takeout double"])
+        Discriminator::in_order(&[NOTRUMP_OVERCALL, "strong double", "jump overcall", "overcall", "takeout double"])
             .named("overcaller: 1NT, strong double, jump overcall, overcall, takeout double"),
         Discriminator::in_order(&[
             "strong double: major game",
             "strong double: major",
             "strong double: minor",
-            "strong double: notrump",
+            STRONG_DOUBLE_NOTRUMP,
         ])
         .named("strong double: a major game, a major, a minor, notrump"),
     ]
@@ -287,4 +293,12 @@ pub fn adjustments() -> Vec<Adjustment> {
     adjustments.push(Adjustment::new("over a two-level opening", opening_level(2), -3));
     adjustments.push(Adjustment::new("their auction shows more", !bid_count(1), 2));
     adjustments
+}
+
+/// This block's nodes, discriminators and situations, as a package
+#[must_use]
+pub fn package() -> crate::system::author::Authored {
+    let mut package = crate::system::author::Authored::new(nodes(), discriminators());
+    package.adjustments.situations = adjustments();
+    package
 }

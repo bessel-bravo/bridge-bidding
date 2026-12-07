@@ -194,6 +194,21 @@ pub const fn shows(who: Who, fact: Pred) -> Available {
     }
 }
 
+/// This player has this role, and partner's latest bid came from one of these nodes
+///
+/// # Panics
+///
+/// With no nodes.
+#[must_use]
+pub fn after(me: Role, nodes: &[&str]) -> Available {
+    let last = nodes
+        .iter()
+        .map(|node| last_bid_was(Who::Partner, node))
+        .reduce(Available::or)
+        .expect("at least one node");
+    role(me).and(last)
+}
+
 /// The calls from the opening bid on follow this line, such as `1M P 2M`
 /// (see [`Line`])
 #[must_use]

@@ -5,12 +5,12 @@ use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp};
 use bridge_bidding::check::check;
 use bridge_bidding::prove::{Assertion, Outcome, necessity, prove};
 use bridge_bidding::system::compile::compile;
-use bridge_bidding::systems::leo_standard::opening;
+use bridge_bidding::blocks::constructive::openings as opening;
 use contract_bridge::Suit;
 
 /// Leo's openings, with natural weak twos
 fn authored() -> bridge_bidding::system::author::Authored {
-    opening::authored().with(bridge_bidding::systems::conventions::weak_twos::natural())
+    opening::package().with(bridge_bidding::blocks::weak_twos::openings::natural())
 }
 
 

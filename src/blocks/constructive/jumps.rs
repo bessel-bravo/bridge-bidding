@@ -10,7 +10,7 @@
 //! Responder accepts through the generic games (24 proven opposite an
 //! invitation: 6-7), and otherwise signs off in 3M over 2NT or 3m.
 
-use super::major_games::after;
+use crate::system::available::after;
 use crate::abstractions::knowledge::{fit, game_values};
 use crate::abstractions::vocabulary::{at_least, hcp};
 use crate::constraint::{all, not};
@@ -20,9 +20,10 @@ use crate::system::author::{
 use crate::system::goal::Goal;
 use crate::system::view::Role;
 use contract_bridge::{Strain, Suit};
+use crate::blocks::constructive::responses::PREEMPTIVE_MAJOR;
 
 fn after_preempt() -> crate::system::available::Available {
-    after(Role::Opener, &["pre-emptive major"])
+    after(Role::Opener, &[PREEMPTIVE_MAJOR])
 }
 
 /// 3M: 18-19 with a fit, inviting
@@ -86,4 +87,10 @@ pub fn discriminators() -> Vec<Discriminator> {
         Discriminator::in_order(&["pre-empt: 3M", "pre-empt: 3m", "pre-empt: 2NT"])
             .named("pre-empt: a fit, then a minor, then 2NT"),
     ]
+}
+
+/// This block's nodes and discriminators, as a package
+#[must_use]
+pub fn package() -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(), discriminators())
 }

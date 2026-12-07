@@ -19,7 +19,7 @@
 //! the 2 level, 2NT (waiting), so opener can show a sixth card or support;
 //! else the generic games.
 
-use super::major_games::after;
+use crate::system::available::after;
 use crate::abstractions::knowledge::fit;
 use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{at_least, exactly, hcp, shape};
@@ -30,6 +30,8 @@ use crate::system::author::{
 use crate::system::available::Available;
 use crate::system::view::Role;
 use contract_bridge::{Strain, Suit};
+use crate::blocks::constructive::major_responses::JACOBY;
+use crate::blocks::constructive::responses::{TWO_DIAMONDS_OVER_CLUBS, TWO_OVER_ONE_RESPONSE};
 
 /// The other major, or `None` for a minor
 const fn other_major(suit: Suit) -> Option<Suit> {
@@ -48,7 +50,7 @@ fn major_six_four(mine: Suit) -> Pred {
     }
 }
 
-const TWO_OVER_ONE: [&str; 2] = ["2-over-1", "2♦ over 1♣"];
+const TWO_OVER_ONE: [&str; 2] = [TWO_OVER_ONE_RESPONSE, TWO_DIAMONDS_OVER_CLUBS];
 
 fn after_two_over_one() -> Available {
     after(Role::Opener, &TWO_OVER_ONE)
@@ -198,7 +200,7 @@ pub fn waiting_support() -> SuitedNode {
 pub fn jacoby_extras() -> SuitedNode {
     GenericNode::new("Jacoby: extras")
         .notes("15+ HCP: slam interest. Slam bidding is to come; responder bids game.")
-        .available(after(Role::Opener, &["Jacoby 2NT"]))
+        .available(after(Role::Opener, &[JACOBY]))
         .for_each_suit(SuitRole::Own)
         .bid(3, SUIT)
         .when(|_| hcp(15..))
@@ -244,4 +246,10 @@ pub fn discriminators() -> Vec<Discriminator> {
         Discriminator::prefer("2/1: confirm a fit before waiting", &["2/1: confirm the fit"], &["2/1: waiting 2NT"]),
         Discriminator::prefer("2/1 2NT: the sixth card before support", &["2/1 2NT: six cards"], &["2/1 2NT: support"]),
     ]
+}
+
+/// This block's nodes and discriminators, as a package
+#[must_use]
+pub fn package() -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(), discriminators())
 }

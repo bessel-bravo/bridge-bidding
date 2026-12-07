@@ -9,7 +9,7 @@
 //! minimum signs off in 3 of opener's major without them.  Opposite a maximum
 //! 15+ is always game values; opposite a minimum it takes 18 (24 combined).
 
-use super::major_games::after;
+use crate::system::available::after;
 use crate::abstractions::vocabulary::{at_least, hcp};
 use crate::abstractions::knowledge::game_values;
 use crate::constraint::{all, not};
@@ -19,6 +19,12 @@ use crate::system::author::{
 use crate::system::available::{Available, has_bid, opening_was, role};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
+use crate::blocks::weak_twos::openings::WEAK_FIVE_FOUR;
+
+/// The node 'five-four ask: maximum', for other blocks to follow
+pub const FIVE_FOUR_MAXIMUM: &str = "five-four ask: maximum";
+/// The node 'five-four ask: minimum', for other blocks to follow
+pub const FIVE_FOUR_MINIMUM: &str = "five-four ask: minimum";
 
 /// Over a multi minimum: 3 of opener's major, without game values
 ///
@@ -40,7 +46,7 @@ fn multi_sign_off(name: &str, answer: &str, strain: Strain) -> FixedNode {
 pub fn five_four_ask() -> FixedNode {
     GenericNode::new("five-four ask")
         .notes("15+ HCP: game curious. Opener shows a minimum's side suit, or a maximum.")
-        .available(role(Role::Responder).and(opening_was("weak five-four")).and(!has_bid(Who::Me)))
+        .available(role(Role::Responder).and(opening_was(WEAK_FIVE_FOUR)).and(!has_bid(Who::Me)))
         .bid(2, Strain::Notrump)
         .when(hcp(15..))
         .forcing(Forcing::OneRound)
@@ -54,7 +60,7 @@ fn after_five_four_ask() -> Available {
 /// Over the ask, a minimum: the side suit at the 3 level
 #[must_use]
 pub fn five_four_minimum() -> SuitedNode {
-    GenericNode::new("five-four ask: minimum")
+    GenericNode::new(FIVE_FOUR_MINIMUM)
         .notes("6-8 HCP: the four-card side suit.")
         .available(after_five_four_ask())
         .for_each_suit(SuitRole::Unbid)
@@ -66,7 +72,7 @@ pub fn five_four_minimum() -> SuitedNode {
 /// Over the ask, a maximum: 3 of the major
 #[must_use]
 pub fn five_four_maximum() -> SuitedNode {
-    GenericNode::new("five-four ask: maximum")
+    GenericNode::new(FIVE_FOUR_MAXIMUM)
         .notes("9-11 HCP.")
         .available(after_five_four_ask())
         .for_each_suit(SuitRole::Own)
@@ -79,7 +85,7 @@ pub fn five_four_maximum() -> SuitedNode {
 pub fn five_four_sign_off() -> SuitedNode {
     GenericNode::new("five-four minimum: 3M")
         .notes("Without game values: 3 of opener's major.")
-        .available(after(Role::Responder, &["five-four ask: minimum"]))
+        .available(after(Role::Responder, &[FIVE_FOUR_MINIMUM]))
         .for_each_suit(SuitRole::PartnerFirst)
         .bid(3, SUIT)
         .when(|_| not(game_values()))
@@ -110,3 +116,8 @@ pub fn discriminators() -> Vec<Discriminator> {
     ]
 }
 
+/// This block's nodes and discriminators, as a package
+#[must_use]
+pub fn package() -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(), discriminators())
+}

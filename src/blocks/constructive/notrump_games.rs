@@ -14,7 +14,7 @@
 //! Minor stoppers come later: hands only record honour stoppers in the majors.
 
 use crate::abstractions::knowledge::game_values;
-use super::major_games::after;
+use crate::system::available::after;
 use super::strength::{responder_game_force, responder_invite};
 use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{at_least, exactly, hcp, shape, stopper};
@@ -26,6 +26,8 @@ use crate::system::available::{Available, last_bid_was};
 use crate::system::goal::Goal;
 use crate::system::view::{Role, Who};
 use contract_bridge::{Strain, Suit};
+use crate::blocks::constructive::minor_responses::{INVERTED_MINOR, MINOR_JUMP_RAISE, NOTRUMP_OVER_A_MINOR};
+use crate::blocks::constructive::major_games::{MINOR_NOTRUMP_REBID, MINOR_REBID, MINOR_SECOND_SUIT};
 
 const MAJOR: Goal = Goal::MajorGame;
 const NOTRUMP: Goal = Goal::NotrumpGame;
@@ -48,7 +50,7 @@ fn opener_game_values() -> Pred {
 // After the inverted minor (1m-2m: 11+, 4+ support)
 
 fn after_inverted() -> Available {
-    after(Role::Opener, &["inverted minor"])
+    after(Role::Opener, &[INVERTED_MINOR])
 }
 
 /// 2NT: balanced, 12-13
@@ -150,7 +152,7 @@ pub fn two_notrump_sign_off() -> SuitedNode {
 // Responder after 1m-1y-1NT (12-14 balanced)
 
 fn after_minor_notrump() -> Available {
-    after(Role::Responder, &["1m-1y: 1NT"])
+    after(Role::Responder, &[MINOR_NOTRUMP_REBID])
 }
 
 /// After a major 1-over-1 and opener's 1NT
@@ -253,7 +255,7 @@ pub fn notrump_invite() -> FixedNode {
 // ---------------------------------------------------------------------------
 // Responder after opener's other minimum rebids over a minor 1-over-1
 
-const MINIMUM_REBIDS: [&str; 2] = ["1m-1y: second suit", "1m-1y: rebid the minor"];
+const MINIMUM_REBIDS: [&str; 2] = [MINOR_SECOND_SUIT, MINOR_REBID];
 
 /// The fourth suit, after 1m-1M and opener's second suit: 13+, game forcing
 ///
@@ -263,7 +265,7 @@ const MINIMUM_REBIDS: [&str; 2] = ["1m-1y: second suit", "1m-1y: rebid the minor
 pub fn fourth_suit_forcing() -> SuitedNode {
     GenericNode::new("fourth suit forcing")
         .notes("13+ HCP, after opener showed a second suit: game forcing, says nothing about the suit.")
-        .available(after(Role::Responder, &["1m-1y: second suit"]).and(last_bid_was(Who::Me, "major 1-over-1")))
+        .available(after(Role::Responder, &[MINOR_SECOND_SUIT]).and(last_bid_was(Who::Me, "major 1-over-1")))
         .for_each_suit(SuitRole::Unbid)
         .bid_cheapest(SUIT)
         .when(|_| responder_game_force())
@@ -328,7 +330,7 @@ pub fn minimum_rebid_invite() -> FixedNode {
 pub fn escape_to_my_major() -> SuitedNode<[Suit; 2]> {
     GenericNode::new("second suit: escape to my major")
         .notes("6-10 HCP, a singleton or void in opener's second suit, and six in my major.")
-        .available(after(Role::Responder, &["1m-1y: second suit"]))
+        .available(after(Role::Responder, &[MINOR_SECOND_SUIT]))
         .for_each_suit(SuitRole::Own)
         .with_suit(SuitRole::PartnerLast)
         .bid_cheapest(SUIT)
@@ -341,7 +343,7 @@ pub fn escape_to_my_major() -> SuitedNode<[Suit; 2]> {
 pub fn escape_to_partners_first() -> SuitedNode<[Suit; 2]> {
     GenericNode::new("second suit: escape to opener's first suit")
         .notes("6-10 HCP, a singleton or void in opener's second suit, and two in opener's first.")
-        .available(after(Role::Responder, &["1m-1y: second suit"]))
+        .available(after(Role::Responder, &[MINOR_SECOND_SUIT]))
         .for_each_suit(SuitRole::PartnerFirst)
         .with_suit(SuitRole::PartnerLast)
         .bid_cheapest(SUIT)
@@ -357,7 +359,7 @@ pub fn escape_to_partners_first() -> SuitedNode<[Suit; 2]> {
 pub fn limit_stopper_invite() -> SuitedNode {
     GenericNode::new("minor limit: stopper invite")
         .notes("16-17 HCP with a stopper in the major bid, hearts first: invites 3NT. Without one, pass.")
-        .available(after(Role::Opener, &["1NT over a minor", "minor jump raise"]))
+        .available(after(Role::Opener, &[NOTRUMP_OVER_A_MINOR, MINOR_JUMP_RAISE]))
         .for_each_suit(SuitRole::Major)
         .bid_cheapest(SUIT)
         .when(|suit| all(vec![hcp(16..=17), stopper(suit)]))
@@ -441,4 +443,10 @@ pub fn discriminators() -> Vec<Discriminator> {
         ),
         Discriminator::prefer("11-12 over a minimum rebid: the fit first", &["responder invites in a fit"], &["1m-1y-rebid: 2NT"]),
     ]
+}
+
+/// This block's nodes and discriminators, as a package
+#[must_use]
+pub fn package() -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(), discriminators())
 }

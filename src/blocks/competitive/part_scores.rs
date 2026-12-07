@@ -28,6 +28,8 @@ use crate::system::part_score::competes;
 use crate::system::view::{MULTI, Role, Who};
 use contract_bridge::auction::Call;
 use contract_bridge::Strain;
+use crate::blocks::constructive::openings::{ONE_NOTRUMP, TWO_NOTRUMP};
+use crate::blocks::constructive::major_games::MINOR_NOTRUMP_REBID;
 
 /// Defending, and our side hasn't acted
 fn silent_defender() -> Available {
@@ -36,7 +38,7 @@ fn silent_defender() -> Available {
 
 /// Their notrump openings
 fn over_their_notrump() -> Available {
-    opening_was("1NT opening").or(opening_was("2NT opening"))
+    opening_was(ONE_NOTRUMP).or(opening_was(TWO_NOTRUMP))
 }
 
 /// Directly over the multi, before their major shows
@@ -186,7 +188,7 @@ pub fn forced_game_in_competition() -> FixedNode {
 pub fn dont_escape_one_notrump_rebid() -> FixedNode {
     GenericNode::new("1m-1y-1NT: don't escape")
         .notes("Nothing else to say over opener's 1NT rebid: pass. TODO: escape to a suit with a poor notrump hand.")
-        .available(role(Role::Responder).and(last_bid_was(Who::Partner, "1m-1y: 1NT")).and(!competitive()))
+        .available(role(Role::Responder).and(last_bid_was(Who::Partner, MINOR_NOTRUMP_REBID)).and(!competitive()))
         .pass()
         .when(always())
 }
@@ -198,7 +200,7 @@ pub fn dont_escape_one_notrump_rebid() -> FixedNode {
 pub fn dont_escape_one_notrump() -> FixedNode {
     GenericNode::new("1NT: don't escape")
         .notes("Nothing else to say over partner's 1NT: pass. TODO: escapes beyond the transfers.")
-        .available(role(Role::Responder).and(opening_was("1NT opening")).and(!has_bid(Who::Me)).and(!competitive()))
+        .available(role(Role::Responder).and(opening_was(ONE_NOTRUMP)).and(!has_bid(Who::Me)).and(!competitive()))
         .pass()
         .when(always())
 }
@@ -244,4 +246,10 @@ pub fn discriminators() -> Vec<Discriminator> {
         ])
         .named("forced to game, else compete to our limit, before the messy pass"),
     ]
+}
+
+/// This block's nodes and discriminators, as a package
+#[must_use]
+pub fn package() -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(), discriminators())
 }

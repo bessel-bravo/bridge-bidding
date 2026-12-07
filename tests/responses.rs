@@ -11,7 +11,7 @@ use bridge_bidding::system::author::MAJORS;
 use bridge_bidding::system::author::{Authored, Forcing, GenericNode};
 use bridge_bidding::system::available::{has_bid, opening_was, role};
 use bridge_bidding::system::compile::compile;
-use bridge_bidding::systems::leo_standard::opening::{self, opening_length};
+use bridge_bidding::blocks::constructive::openings::{self as opening, opening_length};
 use bridge_bidding::system::view::{Role, Who};
 use bridge_bidding::system::calls;
 use bridge_bidding::systems::leo_standard as mine;
@@ -159,7 +159,7 @@ fn forcing_bids_without_continuations_are_caught_by_outcome() {
 #[test]
 fn a_forcing_bid_without_the_points_is_caught() {
     let mut nodes = opening::nodes();
-    nodes.extend(bridge_bidding::systems::conventions::weak_twos::natural().nodes);
+    nodes.extend(bridge_bidding::blocks::weak_twos::openings::natural().nodes);
     nodes.push(
         GenericNode::new("weak forcing raise")
             .available(role(Role::Responder).and(opening_was("weak opening")).and(!has_bid(Who::Me)))

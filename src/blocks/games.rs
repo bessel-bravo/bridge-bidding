@@ -31,6 +31,12 @@ use crate::system::available::{Available, competitive, has_acted, has_bid, last_
 use crate::system::goal::{Goal, Margin};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
+use crate::blocks::constructive::openings::{STRONG_TWO_CLUBS, TWO_NOTRUMP};
+use crate::blocks::constructive::major_responses::SPLINTER;
+use crate::blocks::constructive::major_games::{FORCING_NOTRUMP_INVITE, MINOR_JUMP_REBID, MINOR_SECOND_SUIT_JUMP};
+use crate::blocks::competitive::overcalls::STRONG_DOUBLE_NOTRUMP;
+use crate::blocks::weak_twos::responses::{FIVE_FOUR_MAXIMUM, FIVE_FOUR_MINIMUM};
+use crate::blocks::weak_twos::openings::MULTI_STRONG_REBID;
 
 /// The generic game and notrump slam nodes' names
 pub const GAMES: [&str; 4] = ["major game", "notrump game", "notrump small slam", "notrump grand slam"];
@@ -96,6 +102,16 @@ pub fn nodes() -> Vec<GenericNode> {
     nodes
 }
 
+/// The generic games, ending every line below every other bid of a system's
+/// nodes: in competition a proven major game or notrump slam comes before
+/// the contested ones, so this package takes the rest of the system
+#[must_use]
+pub fn package(system: &crate::system::author::Authored) -> crate::system::author::Authored {
+    let contested: Vec<&str> =
+        system.nodes.iter().filter(|node| node.is_contested()).map(|node| node.name.as_str()).collect();
+    crate::system::author::Authored::new(nodes(), discriminators(&contested))
+}
+
 /// Every other node outranks the generic games, except that in competition
 /// a proven major game comes before every competitive bid: the opponents
 /// take room, so get there (`contested` names the competitive nodes)
@@ -108,7 +124,7 @@ pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
         Discriminator::prefer(
             "game values: 3NT before the strong double's rebid",
             &["notrump game"],
-            &["strong double: major", "strong double: minor", "strong double: notrump"],
+            &["strong double: major", "strong double: minor", STRONG_DOUBLE_NOTRUMP],
         ),
         Discriminator::last("any other bid before a generic game", &GAMES),
         Discriminator::prefer("a major game before 3NT", &["major game"], &["notrump game"]),
@@ -123,7 +139,7 @@ pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
 
 /// Opener's 15-17 invitations
 const OPENER_INVITES: [&str; 4] =
-    ["opener invites in a fit", "1M-1NT: invite", "1m-1y: second suit jump", "1m-1y: jump in the minor"];
+    ["opener invites in a fit", FORCING_NOTRUMP_INVITE, MINOR_SECOND_SUIT_JUMP, MINOR_JUMP_REBID];
 
 /// Where game values need less than the usual bars, as combined HCP proven
 ///
@@ -142,10 +158,10 @@ pub fn margin(margin: Margin) -> Margin {
     let invited = OPENER_INVITES.iter().map(|node| last_bid_was(Who::Partner, node)).reduce(Available::or).expect("invitations");
     margin
         .wider_for_bidding(role(Role::Responder).and(invited), 23)
-        .wider_for_bidding(last_bid_was(Who::Partner, "splinter"), 22)
-        .wider_for_bidding(last_bid_was(Who::Partner, "strong 2♣"), 22)
-        .wider_for_bidding(opening_was("2NT opening"), 24)
-        .wider_for_bidding(last_bid_was(Who::Partner, "multi strong rebid"), 24)
+        .wider_for_bidding(last_bid_was(Who::Partner, SPLINTER), 22)
+        .wider_for_bidding(last_bid_was(Who::Partner, STRONG_TWO_CLUBS), 22)
+        .wider_for_bidding(opening_was(TWO_NOTRUMP), 24)
+        .wider_for_bidding(last_bid_was(Who::Partner, MULTI_STRONG_REBID), 24)
         .wider_for_bidding(ASK_ANSWERS.iter().map(|node| last_bid_was(Who::Partner, node)).reduce(Available::or).expect("answers"), 24)
 }
 
@@ -155,6 +171,6 @@ const ASK_ANSWERS: [&str; 6] = [
     "multi ask: minimum spades",
     "multi ask: maximum hearts",
     "multi ask: maximum spades",
-    "five-four ask: minimum",
-    "five-four ask: maximum",
+    FIVE_FOUR_MINIMUM,
+    FIVE_FOUR_MAXIMUM,
 ];

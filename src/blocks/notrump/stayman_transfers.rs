@@ -21,6 +21,11 @@ use crate::system::available::{Available, last_bid_was};
 use crate::system::view::Who;
 use contract_bridge::{Strain, Suit};
 
+/// The node 'transfer', for other blocks to follow
+pub const TRANSFER: &str = "transfer";
+/// The node 'transfer completion', for other blocks to follow
+pub const TRANSFER_COMPLETION: &str = "transfer completion";
+
 /// Partner's latest bid came from one of these notrump nodes
 fn over(notrumps: &[&str]) -> Available {
     Available::Any(notrumps.iter().map(|node| last_bid_was(Who::Partner, node)).collect())
@@ -76,7 +81,7 @@ pub fn stayman_replies(stayman: &[&str]) -> Vec<FixedNode> {
 /// A transfer: the cheapest bid in the suit below a 5+ card major
 #[must_use]
 pub fn transfer(notrumps: &[&str]) -> SuitedNode {
-    GenericNode::new("transfer")
+    GenericNode::new(TRANSFER)
         .notes("5+ cards in a major: bid the suit below it, at the cheapest level.")
         .available(over(notrumps))
         .for_each_suit(SuitRole::Major)
@@ -90,9 +95,9 @@ pub fn transfer(notrumps: &[&str]) -> SuitedNode {
 /// Completing a transfer: the cheapest bid in the suit above partner's
 #[must_use]
 pub fn complete_transfer() -> SuitedNode {
-    GenericNode::new("transfer completion")
+    GenericNode::new(TRANSFER_COMPLETION)
         .notes("Bid the suit above partner's transfer.")
-        .available(last_bid_was(Who::Partner, "transfer"))
+        .available(last_bid_was(Who::Partner, TRANSFER))
         .for_each_suit(SuitRole::PartnerLast)
         .bid_cheapest(SUIT_ABOVE)
         .when(|_| always())

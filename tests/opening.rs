@@ -9,13 +9,13 @@ use bridge_bidding::prove::{Assertion, assert_proves};
 use bridge_bidding::system::author::Authored;
 use bridge_bidding::system::compile::{Ambiguity, ambiguity, compile};
 use bridge_bidding::system::calls;
-use bridge_bidding::systems::leo_standard::opening;
+use bridge_bidding::blocks::constructive::openings as opening;
 use contract_bridge::Suit;
 use contract_bridge::auction::Call;
 
 /// Leo's openings, with natural weak twos
 fn authored() -> bridge_bidding::system::author::Authored {
-    opening::authored().with(bridge_bidding::systems::conventions::weak_twos::natural())
+    opening::package().with(bridge_bidding::blocks::weak_twos::openings::natural())
 }
 
 

@@ -1,12 +1,10 @@
-//! Bidding systems, built from generic nodes and discriminators.
+//! Bidding systems: recipes of blocks.
 //!
-//! A system is a list of nodes and a list of discriminators.  Nodes are plain
-//! functions, so a new system can mix and match them from existing ones, and
-//! the checker proves whatever combination results.  A convention that is not
-//! one system's own, such as the [`conventions::multi`], gets a module of its own in [`conventions`].
+//! A system is a list of nodes and a list of discriminators, put together
+//! from the [`blocks`](crate::blocks) it opts in to, so a new system can mix
+//! and match them, and the checker proves whatever combination results.
 
 pub mod alex_experimental;
-pub mod conventions;
 pub mod leo_standard;
 
 use crate::system::author::Authored;

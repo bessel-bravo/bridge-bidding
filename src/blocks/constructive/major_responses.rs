@@ -12,19 +12,31 @@ use crate::system::view::{Role, Who};
 use crate::abstractions::vocabulary::{at_least, exactly, hcp};
 use crate::constraint::{all, any, not};
 use contract_bridge::{Strain, Suit};
+use crate::blocks::constructive::openings::MAJOR_OPENING;
+
+/// The node '1NT forcing', for other blocks to follow
+pub const FORCING_NOTRUMP: &str = "1NT forcing";
+/// The node 'single raise', for other blocks to follow
+pub const SINGLE_RAISE: &str = "single raise";
+/// The node 'jump raise', for other blocks to follow
+pub const JUMP_RAISE: &str = "jump raise";
+/// The node 'Jacoby 2NT', for other blocks to follow
+pub const JACOBY: &str = "Jacoby 2NT";
+/// The node 'splinter', for other blocks to follow
+pub const SPLINTER: &str = "splinter";
 
 /// Responder's first bid, after partner opened with a major opening
 #[must_use]
 pub fn first_response_to_a_major() -> Available {
     role(Role::Responder)
-        .and(opening_was("major opening"))
+        .and(opening_was(MAJOR_OPENING))
         .and(!has_bid(Who::Me))
 }
 
 /// 2 of opener's major: 6-10 with exactly 3 support
 #[must_use]
 pub fn single_raise() -> SuitedNode {
-    GenericNode::new("single raise")
+    GenericNode::new(SINGLE_RAISE)
         .notes("6-10 HCP with exactly three-card support. With four, jump raise.")
         .available(first_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -35,7 +47,7 @@ pub fn single_raise() -> SuitedNode {
 /// 3 of opener's major: 6-10 with 4+ support
 #[must_use]
 pub fn jump_raise() -> SuitedNode {
-    GenericNode::new("jump raise")
+    GenericNode::new(JUMP_RAISE)
         .notes("6-10 HCP with four-card or longer support.")
         .available(first_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -46,7 +58,7 @@ pub fn jump_raise() -> SuitedNode {
 /// 1NT: 11-12 with 3+ support, or 6-12 without 3-card support
 #[must_use]
 pub fn notrump_response() -> SuitedNode {
-    GenericNode::new("1NT forcing")
+    GenericNode::new(FORCING_NOTRUMP)
         .notes(
             "11-12 HCP with three-card or longer support, or 6-12 HCP without three-card support.",
         )
@@ -65,7 +77,7 @@ pub fn notrump_response() -> SuitedNode {
 /// 2NT: 13+ with 4+ support, game forcing
 #[must_use]
 pub fn jacoby_two_notrump() -> SuitedNode {
-    GenericNode::new("Jacoby 2NT")
+    GenericNode::new(JACOBY)
         .notes("13+ HCP with four-card or longer support for opener's major. Game forcing.")
         .available(first_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -81,7 +93,7 @@ pub fn jacoby_two_notrump() -> SuitedNode {
 /// It binds two suits: the short suit it bids, and opener's major.
 #[must_use]
 pub fn splinter() -> SuitedNode<[Suit; 2]> {
-    GenericNode::new("splinter")
+    GenericNode::new(SPLINTER)
         .notes(
             "10-12 HCP with 4+ support, and a singleton or void in the suit bid, as a double jump. \
              With two short suits, the cheapest splinter.",
@@ -105,4 +117,10 @@ pub fn nodes() -> Vec<GenericNode> {
         jacoby_two_notrump().into(),
         splinter().into(),
     ]
+}
+
+/// This block's nodes and discriminators, as a package
+#[must_use]
+pub fn package() -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(), Vec::new())
 }

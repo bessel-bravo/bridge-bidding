@@ -17,15 +17,19 @@
 //! Over 2NT, Stayman (4+) and transfers lead to game: responder bids 4M with
 //! a fit, else 3NT.
 
-use super::major_games::after;
+use crate::system::available::after;
 use crate::abstractions::vocabulary::{at_least, exactly, hcp};
 use crate::constraint::{Pred, all, any, not};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SUIT_ABOVE, SuitRole, SuitedNode};
 use crate::system::available::{Available, opening_was};
 use crate::system::goal::Goal;
 use crate::system::view::Role;
-use crate::systems::conventions::notrump::four_card_major;
+use super::stayman_transfers::four_card_major;
 use contract_bridge::{Strain, Suit};
+use crate::blocks::constructive::openings::{ONE_NOTRUMP, TWO_NOTRUMP};
+use crate::blocks::competitive::overcalls::NOTRUMP_OVERCALL;
+use crate::blocks::weak_twos::openings::MULTI_STRONG_REBID;
+use crate::blocks::notrump::stayman_transfers::{TRANSFER, TRANSFER_COMPLETION};
 
 const MAJOR: Goal = Goal::MajorGame;
 const NOTRUMP: Goal = Goal::NotrumpGame;
@@ -40,22 +44,22 @@ fn decline() -> Pred {
     hcp(..=15)
 }
 
-/// What Stayman needs over each notrump: the entries for [`notrump::after`](crate::systems::conventions::notrump::after)
+/// What Stayman needs over each notrump: the entries for [`stayman_transfers::after`](super::stayman_transfers::after)
 #[must_use]
 pub fn stayman() -> Vec<(&'static str, &'static str, Pred)> {
     vec![
-        ("1NT opening", "Stayman", all(vec![hcp(8..), any(vec![four_card_major(), invite()])])),
-        ("2NT opening", "2NT Stayman", all(vec![hcp(4..), four_card_major()])),
+        (ONE_NOTRUMP, "Stayman", all(vec![hcp(8..), any(vec![four_card_major(), invite()])])),
+        (TWO_NOTRUMP, "2NT Stayman", all(vec![hcp(4..), four_card_major()])),
         // The multi's strong arm, 22-23 balanced (2♦-P-2♥-P-2NT): system on.
-        ("multi strong rebid", "multi 2NT Stayman", all(vec![hcp(2..), four_card_major()])),
+        (MULTI_STRONG_REBID, "multi 2NT Stayman", all(vec![hcp(2..), four_card_major()])),
         // System on over a 1NT overcall: the same Stayman, with Leo's
         // continuations still to come (they follow the 1NT opening only).
-        ("1NT overcall", "Stayman over 1NT overcall", all(vec![hcp(8..), any(vec![four_card_major(), invite()])])),
+        (NOTRUMP_OVERCALL, "Stayman over 1NT overcall", all(vec![hcp(8..), any(vec![four_card_major(), invite()])])),
     ]
 }
 
 fn over_one(me: Role, nodes: &[&str]) -> Available {
-    after(me, nodes).and(opening_was("1NT opening"))
+    after(me, nodes).and(opening_was(ONE_NOTRUMP))
 }
 
 // ---------------------------------------------------------------------------
@@ -206,7 +210,7 @@ pub fn stayman_notrump_invite() -> FixedNode {
 pub fn super_accept() -> SuitedNode {
     GenericNode::new("transfer super accept")
         .notes("17 HCP with four cards in partner's major: completes the transfer a level higher.")
-        .available(over_one(Role::Opener, &["transfer"]))
+        .available(over_one(Role::Opener, &[TRANSFER]))
         .for_each_suit(SuitRole::PartnerLast)
         .bid_jump(1, SUIT_ABOVE)
         .when(|suit| {
@@ -216,7 +220,7 @@ pub fn super_accept() -> SuitedNode {
 }
 
 fn after_completion() -> Available {
-    over_one(Role::Responder, &["transfer completion"])
+    over_one(Role::Responder, &[TRANSFER_COMPLETION])
 }
 
 fn transfer_continuation(name: &str, notes: &str, level: u8, strain: Option<Strain>, when: fn(Suit) -> Pred) -> SuitedNode {
@@ -304,10 +308,16 @@ pub fn nodes() -> Vec<GenericNode> {
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
         // 5+ in a major transfers, even with a 4-card major too.
-        Discriminator::prefer("a five-card major transfers", &["transfer"], &["Stayman", "2NT Stayman", "multi 2NT Stayman", "Stayman over 1NT overcall", "1NT: 3NT", "2NT: 3NT"]),
-        Discriminator::prefer("super accept before completing", &["transfer super accept"], &["transfer completion"]),
+        Discriminator::prefer("a five-card major transfers", &[TRANSFER], &["Stayman", "2NT Stayman", "multi 2NT Stayman", "Stayman over 1NT overcall", "1NT: 3NT", "2NT: 3NT"]),
+        Discriminator::prefer("super accept before completing", &["transfer super accept"], &[TRANSFER_COMPLETION]),
         Discriminator::prefer("1NT-2♣-2♦: with both majors, spades", &["1NT-2♣-2♦: 2♥"], &["1NT-2♣-2♦: 2♠"]),
         Discriminator::prefer("1NT-2♣-2♦: a major before 2NT", &DIAMONDS_MAJOR_INVITES, &["1NT-2♣: 2NT"]),
         Discriminator::prefer("1NT-2♣-2♠: the fit before notrump", &["1NT-2♣-2♠: 3♠", "1NT-2♣-2♠: 4♠"], &["1NT-2♣: 2NT", "1NT-2♣: 3NT"]),
     ]
+}
+
+/// This block's nodes and discriminators, as a package
+#[must_use]
+pub fn package() -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(), discriminators())
 }

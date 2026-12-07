@@ -29,6 +29,12 @@ use crate::system::author::{
 use crate::system::available::{Available, has_bid, last_bid_was, opening_was, role};
 use crate::system::view::{MULTI, Role, Who};
 use contract_bridge::{Strain, Suit};
+use crate::blocks::constructive::openings::{MAJOR_OPENING, MINOR_OPENING};
+
+/// The node 'multi strong rebid', for other blocks to follow
+pub const MULTI_STRONG_REBID: &str = "multi strong rebid";
+/// The node 'weak five-four', for other blocks to follow
+pub const WEAK_FIVE_FOUR: &str = "weak five-four";
 
 /// Natural weak twos: 2♦, 2♥ and 2♠
 #[must_use]
@@ -61,7 +67,7 @@ pub fn natural_weak_two() -> SuitedNode {
 /// Weak hands with 6+ in a major open the multi 2♦ instead.
 #[must_use]
 pub fn weak_five_four() -> SuitedNode {
-    GenericNode::new("weak five-four")
+    GenericNode::new(WEAK_FIVE_FOUR)
         .notes("6-11 HCP, exactly 5 cards in the major, and 4+ cards in another suit.")
         .available(role(Role::Unopened))
         .for_each_suit(SuitRole::Major)
@@ -143,7 +149,7 @@ pub fn correct_to_spades() -> FixedNode {
 /// Over 2♥, 2NT: the strong balanced hand
 #[must_use]
 pub fn strong_rebid() -> FixedNode {
-    GenericNode::new("multi strong rebid")
+    GenericNode::new(MULTI_STRONG_REBID)
         .notes("22-23 HCP balanced.")
         .available(opener_after("multi pass or correct"))
         .bid(2, Strain::Notrump)
@@ -189,8 +195,8 @@ fn multi_responses() -> Vec<GenericNode> {
 /// system using it has nodes by those names).
 fn multi_discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::prefer("22-23 balanced opens the multi", &["multi 2♦"], &["major opening", "minor opening"]),
-        Discriminator::prefer("6+ in a major opens the multi", &["multi 2♦"], &["weak five-four"]),
+        Discriminator::prefer("22-23 balanced opens the multi", &["multi 2♦"], &[MAJOR_OPENING, MINOR_OPENING]),
+        Discriminator::prefer("6+ in a major opens the multi", &["multi 2♦"], &[WEAK_FIVE_FOUR]),
         Discriminator::prefer("pass or correct is forced", &["multi ask"], &["multi pass or correct"]),
     ]
 }

@@ -26,21 +26,26 @@ use crate::system::author::{
     Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
     longest_then_higher,
 };
-use crate::system::available::{Available, last_bid_was, opening_bid, opening_was, role};
+use crate::system::available::{Available, after, opening_bid, opening_was};
 use crate::system::goal::Goal;
-use crate::system::view::{Role, Who};
+use crate::system::view::Role;
 use contract_bridge::auction::Call;
 use contract_bridge::{Strain, Suit};
+use crate::blocks::constructive::openings::MINOR_OPENING;
+use crate::blocks::constructive::major_responses::{FORCING_NOTRUMP, SINGLE_RAISE};
 
-/// This player has this role, and partner's latest bid came from one of these nodes
-pub(super) fn after(me: Role, nodes: &[&str]) -> Available {
-    let last = nodes
-        .iter()
-        .map(|node| last_bid_was(Who::Partner, node))
-        .reduce(Available::or)
-        .expect("at least one node");
-    role(me).and(last)
-}
+/// The node '1M-1NT: invite', for other blocks to follow
+pub const FORCING_NOTRUMP_INVITE: &str = "1M-1NT: invite";
+/// The node '1m-1y: jump in the minor', for other blocks to follow
+pub const MINOR_JUMP_REBID: &str = "1m-1y: jump in the minor";
+/// The node '1m-1y: second suit jump', for other blocks to follow
+pub const MINOR_SECOND_SUIT_JUMP: &str = "1m-1y: second suit jump";
+/// The node '1m-1y: 1NT', for other blocks to follow
+pub const MINOR_NOTRUMP_REBID: &str = "1m-1y: 1NT";
+/// The node '1m-1y: rebid the minor', for other blocks to follow
+pub const MINOR_REBID: &str = "1m-1y: rebid the minor";
+/// The node '1m-1y: second suit', for other blocks to follow
+pub const MINOR_SECOND_SUIT: &str = "1m-1y: second suit";
 
 const GAME: Goal = Goal::MajorGame;
 
@@ -58,7 +63,7 @@ const fn the_other_major(major: Suit) -> Suit {
 /// Partner's bids after which opener may find a fit in partner's last major
 ///
 /// Not after the jump raise: [`jumps`](super::jumps) places that game.
-const FIT_SHOWN: [&str; 3] = ["single raise", "major 1-over-1", "2NT: three-card support"];
+const FIT_SHOWN: [&str; 3] = [SINGLE_RAISE, "major 1-over-1", "2NT: three-card support"];
 
 fn opener_in_the_fit(name: &str, notes: &str, level: u8, strength: fn() -> Pred) -> SuitedNode {
     GenericNode::new(name)
@@ -95,9 +100,9 @@ const LIMITED: [&str; 7] = [
     "1M-1NT: balanced minimum",
     "1M-1NT: second suit",
     "1M-1NT: rebid the major",
-    "1m-1y: 1NT",
-    "1m-1y: second suit",
-    "1m-1y: rebid the minor",
+    MINOR_NOTRUMP_REBID,
+    MINOR_SECOND_SUIT,
+    MINOR_REBID,
 ];
 
 fn responder_in_the_fit(name: &str, notes: &str, level: u8, strength: fn() -> Pred) -> SuitedNode {
@@ -126,7 +131,7 @@ pub fn responder_invites() -> SuitedNode {
 // Opener's rebid after 1M-1NT
 
 fn after_forcing_notrump() -> Available {
-    after(Role::Opener, &["1NT forcing"])
+    after(Role::Opener, &[FORCING_NOTRUMP])
 }
 
 /// 2♣: 12-14 balanced, so 5-3-3-2
@@ -185,7 +190,7 @@ pub fn rebid_the_major() -> SuitedNode {
 /// long major.  New suits at the 3 level are the 5-5 game force instead.
 #[must_use]
 pub fn invite() -> SuitedNode {
-    GenericNode::new("1M-1NT: invite")
+    GenericNode::new(FORCING_NOTRUMP_INVITE)
         .notes("15-17 HCP, 5-4 or 6+ in the opened major: invites game.")
         .available(after_forcing_notrump())
         .for_each_suit(SuitRole::Own)
@@ -308,13 +313,13 @@ pub fn relay_notrump() -> FixedNode {
 /// The "1m-1y" nodes serve 1♥-1♠ too: 1NT, 2NT, a second suit (a minor),
 /// and rebidding hearts at 2 or 3.
 fn after_minor_one_over_one() -> Available {
-    after(Role::Opener, &["major 1-over-1", "minor 1-over-1"]).and(opening_was("minor opening").or(opening_bid("1H")))
+    after(Role::Opener, &["major 1-over-1", "minor 1-over-1"]).and(opening_was(MINOR_OPENING).or(opening_bid("1H")))
 }
 
 /// 1NT: 12-14 balanced, even with four spades
 #[must_use]
 pub fn minor_notrump_rebid() -> FixedNode {
-    GenericNode::new("1m-1y: 1NT")
+    GenericNode::new(MINOR_NOTRUMP_REBID)
         .notes("12-14 HCP balanced, without a fit. Shown before a four-card spade suit.")
         .available(after_minor_one_over_one())
         .bid(1, Strain::Notrump)
@@ -339,7 +344,7 @@ pub fn minor_two_notrump_rebid() -> FixedNode {
 /// anything over 1♣-1♦.  Any other 5-4 folds into rebidding the minor.
 #[must_use]
 pub fn minor_second_suit() -> SuitedNode<[Suit; 2]> {
-    GenericNode::new("1m-1y: second suit")
+    GenericNode::new(MINOR_SECOND_SUIT)
         .notes("12-14 HCP with 4+ in the suit bid, when partner can return to my minor no higher than I could rebid it.")
         .available(after_minor_one_over_one())
         .for_each_suit(SuitRole::SecondSuit)
@@ -355,7 +360,7 @@ pub fn minor_second_suit() -> SuitedNode<[Suit; 2]> {
 /// A jump to 3 in a new suit would be a 5-5 game force, so only majors jump.
 #[must_use]
 pub fn minor_second_suit_jump() -> SuitedNode<[Suit; 2]> {
-    GenericNode::new("1m-1y: second suit jump")
+    GenericNode::new(MINOR_SECOND_SUIT_JUMP)
         .notes("15-17 HCP with 4+ in the major bid, as a jump.")
         .available(after_minor_one_over_one())
         .for_each_suit(SuitRole::SecondSuit)
@@ -371,7 +376,7 @@ pub fn minor_second_suit_jump() -> SuitedNode<[Suit; 2]> {
 /// 2 of the minor: 12-14 unbalanced, 6+ or a 5-4 that can't show its second suit
 #[must_use]
 pub fn minor_rebid() -> SuitedNode {
-    GenericNode::new("1m-1y: rebid the minor")
+    GenericNode::new(MINOR_REBID)
         .notes("12-14 HCP, unbalanced, without a second suit to show.")
         .available(after_minor_one_over_one())
         .for_each_suit(SuitRole::Own)
@@ -382,7 +387,7 @@ pub fn minor_rebid() -> SuitedNode {
 /// 3 of the minor: 15-17, without a second suit to show
 #[must_use]
 pub fn minor_jump_rebid() -> SuitedNode {
-    GenericNode::new("1m-1y: jump in the minor")
+    GenericNode::new(MINOR_JUMP_REBID)
         .notes("15-17 HCP without a second suit to show.")
         .available(after_minor_one_over_one())
         .for_each_suit(SuitRole::Own)
@@ -405,7 +410,7 @@ pub fn minor_jump_rebid() -> SuitedNode {
 pub fn new_minor_forcing() -> SuitedNode<[Suit; 2]> {
     GenericNode::new("new minor forcing")
         .notes("Game values with 4 cards in the other major, or 5 in mine: game forcing, asks for a fit.")
-        .available(after(Role::Responder, &["1m-1y: 1NT", "1m-1y: 2NT"]))
+        .available(after(Role::Responder, &[MINOR_NOTRUMP_REBID, "1m-1y: 2NT"]))
         .for_each_suit(SuitRole::Minor)
         .within(SuitRole::Unbid)
         .with_suit(SuitRole::Own)
@@ -501,12 +506,12 @@ pub fn discriminators() -> Vec<Discriminator> {
             "raise to two in a fit",
             "opener invites in a fit",
             "opener bids game in a fit",
-            "1m-1y: 1NT",
+            MINOR_NOTRUMP_REBID,
             "1m-1y: 2NT",
-            "1m-1y: second suit",
-            "1m-1y: second suit jump",
-            "1m-1y: rebid the minor",
-            "1m-1y: jump in the minor",
+            MINOR_SECOND_SUIT,
+            MINOR_SECOND_SUIT_JUMP,
+            MINOR_REBID,
+            MINOR_JUMP_REBID,
         ])
         .named("1m-1y: a fit, then notrump, then a second suit, then the minor"),
         Discriminator::new("the lower major that works", &NMF_ANSWERS, |x, y| match (x.call, y.call) {
@@ -515,4 +520,10 @@ pub fn discriminators() -> Vec<Discriminator> {
         }),
         Discriminator::prefer("a major before notrump", &NMF_ANSWERS, &["NMF: no major"]),
     ]
+}
+
+/// This block's nodes and discriminators, as a package
+#[must_use]
+pub fn package() -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(), discriminators())
 }

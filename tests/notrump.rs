@@ -138,7 +138,7 @@ fn names(nodes: Vec<bridge_bidding::system::author::GenericNode>) -> Vec<String>
 #[test]
 fn opener_always_answers_stayman_and_transfers() {
     use bridge_bidding::prove::falls_back_to_pass;
-    use bridge_bidding::systems::conventions::notrump;
+    use bridge_bidding::blocks::notrump::stayman_transfers as notrump;
 
     let mut answers = names(notrump::stayman_replies(&["Stayman", "2NT Stayman"]).into_iter().map(Into::into).collect());
     answers.push("transfer completion".to_owned());

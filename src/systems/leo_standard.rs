@@ -1,82 +1,46 @@
-//! Leo's standard system: the agreements so far.
+//! Leo's standard system: the agreements so far, as a recipe of blocks.
 //!
-//! Each module holds generic nodes and the discriminators between them, as
-//! plain functions, so another system can reuse any of them.
+//! Which blocks, in what order (the order discriminators are tried in), and
+//! the margins that are Leo's own.  The blocks themselves live in
+//! [`blocks`](crate::blocks), so another system can take the same ones, or
+//! swap some: natural weak twos for the multi, say.  TODO: Leo's numbers
+//! (the notrump ranges, the overcall and double minimums) are still written
+//! in the blocks; they're to become each block's parameters.
 
-pub mod competition;
-pub mod games;
-pub mod jumps;
-pub mod major_games;
-pub mod major_responses;
-pub mod minor_responses;
-pub mod notrump_games;
-pub mod notrump_responses;
-pub mod opening;
-pub mod overcalls;
-pub mod part_scores;
-pub mod responses;
-pub mod strength;
-pub mod two_over_one;
-pub mod weak_two_responses;
-
-use super::conventions::{notrump, weak_twos};
-use crate::system::adjust::Adjustments;
+use crate::blocks::competitive::{first_answers, overcalls, part_scores};
+use crate::blocks::constructive::{
+    jumps, major_games, major_responses, minor_responses, notrump_games, openings, responses, two_over_one,
+};
+use crate::blocks::notrump::{continuations, stayman_transfers};
+use crate::blocks::{games, weak_twos};
 use crate::system::author::Authored;
 use crate::system::goal::Margin;
 
 /// The whole system: every generic node, and every discriminator
-///
-/// Conventions come as packages (`with`), so they swap: natural weak twos
-/// for the multi, say.  TODO: Leo's own modules could be packages too, and
-/// finer: a system can't yet take the raises from `major_responses` without
-/// the splinters, except by listing nodes by hand.
 #[must_use]
 pub fn authored() -> Authored {
-    let mut nodes = opening::nodes();
-    nodes.extend(responses::nodes());
-    nodes.extend(major_responses::nodes());
-    nodes.extend(minor_responses::nodes());
-    nodes.extend(major_games::nodes());
-    nodes.extend(notrump_games::nodes());
-    nodes.extend(two_over_one::nodes());
-    nodes.extend(notrump_responses::nodes());
-    nodes.extend(weak_two_responses::nodes());
-    nodes.extend(jumps::nodes());
-    nodes.extend(overcalls::nodes());
-    nodes.extend(competition::nodes());
-    nodes.extend(part_scores::nodes());
-
-    let mut discriminators = opening::discriminators();
-    discriminators.extend(responses::discriminators());
-    discriminators.extend(major_games::discriminators());
-    discriminators.extend(notrump_games::discriminators());
-    discriminators.extend(two_over_one::discriminators());
-    discriminators.extend(notrump_responses::discriminators());
-    discriminators.extend(weak_two_responses::discriminators());
-    discriminators.extend(jumps::discriminators());
-    discriminators.extend(overcalls::discriminators());
-    discriminators.extend(competition::discriminators());
-    discriminators.extend(part_scores::discriminators());
-
-    let mut authored = Authored {
-        nodes,
-        discriminators,
+    let leo = Authored {
         // Responder may pass one of a suit with 0-5: an opener of up to 21 can't hold 27.
         margin: games::margin(Margin::default().wider_for_passing(responses::first_response_to_one_of_a_suit(), 2)),
-        adjustments: Adjustments {
-            situations: overcalls::adjustments(),
-            ..Adjustments::default()
-        },
+        ..Authored::default()
     }
-    .with(weak_twos::multi())
-    .with(notrump::after(&notrump_responses::stayman()));
+    .with(openings::package())
+    .with(responses::package())
+    .with(major_responses::package())
+    .with(minor_responses::package())
+    .with(major_games::package())
+    .with(notrump_games::package())
+    .with(two_over_one::package())
+    .with(continuations::package())
+    .with(weak_twos::responses::package())
+    .with(jumps::package())
+    .with(overcalls::package())
+    .with(first_answers::package())
+    .with(part_scores::package())
+    .with(weak_twos::openings::multi())
+    .with(stayman_transfers::after(&continuations::stayman()));
 
     // The generic games end every line, below every other bid.
-    authored.nodes.extend(games::nodes());
-    let contested: Vec<String> =
-        authored.nodes.iter().filter(|node| node.is_contested()).map(|node| node.name.clone()).collect();
-    let contested: Vec<&str> = contested.iter().map(String::as_str).collect();
-    authored.discriminators.extend(games::discriminators(&contested));
-    authored
+    let games = games::package(&leo);
+    leo.with(games)
 }
-

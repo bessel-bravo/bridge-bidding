@@ -10,6 +10,14 @@ use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{at_least, hcp, shape};
 use crate::constraint::all;
 use contract_bridge::Strain;
+use crate::blocks::constructive::openings::MINOR_OPENING;
+
+/// The node '1NT over a minor', for other blocks to follow
+pub const NOTRUMP_OVER_A_MINOR: &str = "1NT over a minor";
+/// The node 'inverted minor', for other blocks to follow
+pub const INVERTED_MINOR: &str = "inverted minor";
+/// The node 'minor jump raise', for other blocks to follow
+pub const MINOR_JUMP_RAISE: &str = "minor jump raise";
 
 // TODO: 1m-4m: game forcing; details to come.
 // TODO: 1m-3M: game forcing, with a semi-solid major.
@@ -17,14 +25,14 @@ use contract_bridge::Strain;
 /// Responder's first bid, after partner opened with a minor opening
 fn first_response_to_a_minor() -> Available {
     role(Role::Responder)
-        .and(opening_was("minor opening"))
+        .and(opening_was(MINOR_OPENING))
         .and(!has_bid(Who::Me))
 }
 
 /// 2 of opener's minor: 11+, 4+ support
 #[must_use]
 pub fn inverted_minor() -> SuitedNode {
-    GenericNode::new("inverted minor")
+    GenericNode::new(INVERTED_MINOR)
         .notes("11+ HCP with 4+ cards in opener's minor.")
         .available(first_response_to_a_minor())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -36,7 +44,7 @@ pub fn inverted_minor() -> SuitedNode {
 /// 3 of opener's minor: 6-10, 5+ support
 #[must_use]
 pub fn minor_jump_raise() -> SuitedNode {
-    GenericNode::new("minor jump raise")
+    GenericNode::new(MINOR_JUMP_RAISE)
         .notes("6-10 HCP with 5+ cards in opener's minor.")
         .available(first_response_to_a_minor())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -59,7 +67,7 @@ fn notrump(name: &str, notes: &str, level: u8, range: core::ops::RangeInclusive<
 /// say).  Might be refined later.
 #[must_use]
 pub fn one_notrump() -> FixedNode {
-    GenericNode::new("1NT over a minor")
+    GenericNode::new(NOTRUMP_OVER_A_MINOR)
         .notes("6-10 HCP, any shape: whatever has no other response.")
         .available(first_response_to_a_minor())
         .bid(1, Strain::Notrump)
@@ -81,4 +89,10 @@ pub fn nodes() -> Vec<GenericNode> {
         one_notrump().into(),
         two_notrump().into(),
     ]
+}
+
+/// This block's nodes and discriminators, as a package
+#[must_use]
+pub fn package() -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(), Vec::new())
 }

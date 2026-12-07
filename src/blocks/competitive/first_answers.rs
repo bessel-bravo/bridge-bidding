@@ -5,7 +5,7 @@
 //!
 //! **Answering partner's double**: the takeout double (the advancer), the
 //! negative double (opener) and opener's reopening double (responder) share
-//! one set of answers ([`Answers`]), in this order:
+//! one set of answers (`Answers`), in this order:
 //!
 //! | Answer | Hands | Call |
 //! |---|---|---|
@@ -55,6 +55,7 @@ use crate::system::goal::Goal;
 use crate::system::view::{Role, Who};
 use contract_bridge::auction::Call;
 use contract_bridge::{Strain, Suit};
+use crate::blocks::competitive::overcalls::NOTRUMP_OVERCALL;
 
 /// My first call, before three players have acted
 fn first_answer() -> Available {
@@ -63,7 +64,7 @@ fn first_answer() -> Available {
 
 /// The advancer, unless partner's 1NT put our system on
 fn advancing() -> Available {
-    role(Role::Advancer).and(!last_bid_was(Who::Partner, "1NT overcall"))
+    role(Role::Advancer).and(!last_bid_was(Who::Partner, NOTRUMP_OVERCALL))
 }
 
 /// The responder, once they've overcalled or doubled partner's natural one of a suit
@@ -662,4 +663,10 @@ pub fn discriminators() -> Vec<Discriminator> {
     ];
     discriminators.extend(ANSWERS.iter().flat_map(Answers::discriminators));
     discriminators
+}
+
+/// This block's nodes and discriminators, as a package
+#[must_use]
+pub fn package() -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(), discriminators())
 }
