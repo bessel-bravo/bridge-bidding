@@ -164,7 +164,7 @@ Bidding is a tree that works in two directions: a hand's abstract state chooses 
 **Rules read abstractions, never raw hands.** V0 has three:
 
 - Personal HCP: one class per value.
-- Personal shape: balanced (4432, 5332, 4333), long (a 6+ suit), or unbalanced-unlong (4441, 5422, 5431, 5440, 5521, 5530). These partition all 39 patterns. Inside long, and not disjoint: 2nd-suited (another suit of 4+) and wow (8+, or 7+ and 2nd-suited, or 6-5+).
+- Personal shape (agreed 2026-12-07): balanced (4-4-3-2, 5-3-3-2, 4-3-3-3), unbalanced (4-4-4-1, 5-4-2-2, 5-4-3-1, 5-4-4-0, 5-5-2-1, 5-5-3-0), long (6-3-2-2, 6-3-3-1, 6-4-2-1, 7-2-2-2, 7-3-2-1) or wow (6-4-3-0, 6-5-1-1, 6-5-2-0, 6-6-1-0, 7-4-1-1, seven with a void, every 8+). These partition all 39 patterns, and describe a hand. Within long and wow: 2nd-suited (a 6+ suit and another of 4+). What bidding aims to show cuts across them, as named predicates like confirming a fit: a six-card suit (`six_card_suit`), two four-card suits (`two_four_card_suits`).
 - Partnership fit per suit: (4+,4+), (5+,3+), (6+,2+). Fits are sided: 1♣ denies opener being the long side of a heart 5-3, but leaves the heart 4-4 open. (7+,0) was dropped, so 7-1 and 8-0 aren't fits either; long-suit hands need their own rules later.
 
 Suits are interchangeable except through named distinguishers (for example, which of two suits is longer).

@@ -26,7 +26,7 @@ fn deal_prints_all_four_seats() {
     let deal = "N:AKQ2.KJ3.Q72.J54 JT98.AQT.AK.AKQT 765.98765.JT9.98 43.42.86543.7632";
     let text = stdout(&run(&["deal", deal]));
     assert_eq!(text.lines().count(), 4);
-    assert!(text.contains("2=2=5=4 (5422, unbalanced-unlong)"), "{text}");
+    assert!(text.contains("2=2=5=4 (5422, unbalanced)"), "{text}");
 }
 
 #[test]
