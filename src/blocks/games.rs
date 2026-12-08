@@ -27,7 +27,7 @@
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
 use crate::constraint::{Pred, all, partnership};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
-use crate::system::available::{Available, competitive, has_acted, has_bid, last_bid_was, opening_was, role};
+use crate::system::available::{Available, competitive, contract_below, has_acted, has_bid, last_bid_was, opening_was, role};
 use crate::system::goal::{Goal, Margin};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
@@ -85,7 +85,9 @@ pub fn notrump_game() -> FixedNode {
 fn notrump_slam(name: &str, level: u8, hcp: u8) -> FixedNode {
     GenericNode::new(name)
         .notes(format!("{hcp}+ HCP between us proven: {level}NT, whatever the shape. TODO: suited slams."))
-        .available(our_auction())
+        // Only by points, before 4NT: after a key-card ask the slam is placed
+        // there.  TODO: quantitative 4NT and 5NT.
+        .available(our_auction().and(contract_below("4NT")))
         .bid(level, Strain::Notrump)
         .when(combined(hcp))
 }

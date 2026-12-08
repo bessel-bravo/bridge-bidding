@@ -13,7 +13,7 @@ use crate::blocks::constructive::{
 };
 use crate::blocks::constructive::strength::Bands;
 use crate::blocks::notrump::{continuations, stayman_transfers};
-use crate::blocks::{games, weak_twos};
+use crate::blocks::{games, slam, weak_twos};
 use crate::system::author::Authored;
 use crate::system::goal::Margin;
 
@@ -43,6 +43,7 @@ pub fn authored() -> Authored {
     .with(overcalls::package(&overcalls::Params::default()))
     .with(first_answers::package(&first_answers::Params::default()))
     .with(part_scores::package())
+    .with(slam::package())
     .with(weak_twos::openings::multi(&weak))
     .with(stayman_transfers::after(&continuations::stayman(&notrump)));
 

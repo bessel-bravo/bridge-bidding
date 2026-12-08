@@ -82,6 +82,7 @@ pub fn prove(assertions: &[Assertion], analysis: &Analysis, universe: &Universe)
                 return Outcome::Unreachable;
             };
 
+            let universe = universe.layer(proof.layer);
             let satisfying = assertion.proves.resolve(&proof.partner, universe).set(universe);
             let breaking = proof.hands.minus(&satisfying);
             if breaking.is_empty() {
@@ -151,11 +152,11 @@ fn changed(before: &System, analysis: &Analysis, after: &System, universe: &Univ
     let mut counted = HashSet::new();
     let mut changes = 0;
 
-    for (auction, knowledge) in &analysis.positions {
+    for (auction, knowledge, layer) in &analysis.positions {
         if !counted.insert(auction.clone()) || !before.positions.iter().any(|node| node.auction == *auction) {
             continue;
         }
-        for state in universe.iter(&knowledge[auction.len() % 4]) {
+        for state in universe.layer(*layer).iter(&knowledge[auction.len() % 4]) {
             let call = |system: &System| system.choose(auction, state).map(|rule| rule.call);
             changes += usize::from(call(before) != call(after));
         }
@@ -298,7 +299,7 @@ fn partner_bids(system: &System, analysis: &Analysis, universe: &Universe, after
 #[must_use]
 pub fn check_forcing(authored: &Authored, universe: &Universe) -> Vec<ForcingCheck> {
     let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe);
+    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
     let mut checks = Vec::new();
 
     for proof in &analysis.proofs {
@@ -402,7 +403,7 @@ fn passes_only_in_their_suit(
 #[must_use]
 pub fn check_pass_or_correct(authored: &Authored, universe: &Universe) -> Vec<PassOrCorrectCheck> {
     let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe);
+    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
     let mut checks = Vec::new();
 
     for proof in &analysis.proofs {
@@ -477,7 +478,7 @@ impl ArtificialCheck {
 #[must_use]
 pub fn check_artificial(authored: &Authored, universe: &Universe) -> Vec<ArtificialCheck> {
     let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe);
+    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
     analysis
         .proofs
         .iter()
@@ -503,7 +504,7 @@ pub fn check_artificial(authored: &Authored, universe: &Universe) -> Vec<Artific
 #[must_use]
 pub fn falls_back_to_pass(authored: &Authored, universe: &Universe, nodes: &[&str]) -> Vec<(Vec<Call>, StateSet)> {
     let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe);
+    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
     let origin = |rule: &crate::system::Rule| rule.origin.clone().unwrap_or_default();
 
     system

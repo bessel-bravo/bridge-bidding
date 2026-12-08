@@ -19,9 +19,11 @@
 //! - [`competitive`]: overcalls, first answers once both sides have acted,
 //!   and part scores.
 //! - [`games`]: the generic game and notrump slam nodes that end every line.
+//! - [`slam`]: a toy key-card ask, in the key-card layer.
 
 pub mod competitive;
 pub mod constructive;
 pub mod games;
 pub mod notrump;
+pub mod slam;
 pub mod weak_twos;

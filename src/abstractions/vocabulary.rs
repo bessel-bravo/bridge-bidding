@@ -205,6 +205,38 @@ impl fmt::Display for Points {
     }
 }
 
+/// Key cards for a major as trumps (the four aces and its king), in the
+/// key-card layer only: base states aren't classified
+#[must_use]
+pub fn key_cards_abstraction(trumps: Suit) -> Arc<Abstraction> {
+    let classes = (0..=5).map(|count| format!("{count} {trumps} key cards")).collect();
+    Arc::new(Abstraction::scoped(format!("{trumps} key cards"), classes, crate::constraint::always(), move |state| {
+        state.key_cards(trumps).map(usize::from)
+    }))
+}
+
+/// Holding a major's queen, in the key-card layer only
+#[must_use]
+pub fn trump_queen_abstraction(trumps: Suit) -> Arc<Abstraction> {
+    let classes = vec![format!("no {trumps}Q"), format!("{trumps}Q")];
+    Arc::new(Abstraction::scoped(format!("{trumps} queen"), classes, crate::constraint::always(), move |state| {
+        state.holds_queen(trumps).map(usize::from)
+    }))
+}
+
+/// This many key cards (any of `counts`) for a major as trumps
+#[must_use]
+pub fn key_cards(trumps: Suit, counts: &[u8]) -> Pred {
+    let label = format!("{} {trumps} key cards", counts.iter().map(ToString::to_string).collect::<Vec<_>>().join(" or "));
+    Pred::classes(key_cards_abstraction(trumps), counts.iter().map(|count| usize::from(*count)).collect(), label)
+}
+
+/// Holding a major's queen
+#[must_use]
+pub fn trump_queen(trumps: Suit) -> Pred {
+    Pred::classes(trump_queen_abstraction(trumps), vec![1], format!("{trumps}Q"))
+}
+
 /// A shape kind
 #[must_use]
 pub fn shape(class: ShapeClass) -> Pred {

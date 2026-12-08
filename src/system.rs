@@ -115,6 +115,18 @@ pub struct Position {
     pub auction: Vec<Call>,
     /// The calls available
     pub rules: Vec<Rule>,
+    /// The universe layer its rules and proofs are in
+    pub layer: crate::abstractions::state::Layer,
+    /// The layer each rule's call leads into, by rule (empty: this one's)
+    pub leads_into: Vec<crate::abstractions::state::Layer>,
+}
+
+impl Position {
+    /// The layer a rule's call leads into
+    #[must_use]
+    pub fn layer_after(&self, rule: usize) -> crate::abstractions::state::Layer {
+        self.leads_into.get(rule).copied().unwrap_or(self.layer)
+    }
 }
 
 /// Parse a space-separated list of calls

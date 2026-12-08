@@ -60,6 +60,12 @@ pub enum Available {
     TheirContract,
     /// Our side has made a game-forcing bid, and nobody has bid game since
     GameForced,
+    /// My most HCP and partner's fewest, as shown, reach this between us
+    SlamPossible(u8),
+    /// Both of us have shown 8+ cards in a major between us
+    AgreedMajor,
+    /// The contract is ours, at game or higher
+    OurGame,
     /// The latest bid was declared artificial: not a contract to play
     LastBidArtificial,
     /// A seat's calls give this status to a fact about its hand
@@ -228,6 +234,24 @@ pub const fn their_contract() -> Available {
     Available::TheirContract
 }
 
+/// The contract is ours, at game or higher
+#[must_use]
+pub const fn our_game() -> Available {
+    Available::OurGame
+}
+
+/// Both of us have shown 8+ cards in a major between us
+#[must_use]
+pub const fn agreed_major() -> Available {
+    Available::AgreedMajor
+}
+
+/// My most HCP and partner's fewest, as shown, reach this between us
+#[must_use]
+pub const fn slam_possible(hcp: u8) -> Available {
+    Available::SlamPossible(hcp)
+}
+
 /// Our side has made a game-forcing bid, and nobody has bid game since
 #[must_use]
 pub const fn game_forced() -> Available {
@@ -283,6 +307,12 @@ impl Available {
             Self::Line(line) => line.matches(view.from_opening()),
             Self::TheirContract => view.their_contract(),
             Self::GameForced => view.game_forced(),
+            Self::AgreedMajor => view.agreed_major().is_some(),
+            Self::OurGame => view.our_game(),
+            Self::SlamPossible(hcp) => {
+                let (Some((mine, _)), Some((partners, _))) = (view.ranges(Who::Me), view.ranges(Who::Partner)) else { return false };
+                mine.1 + partners.0 >= *hcp
+            }
             Self::LastBidArtificial => view.last_bid_artificial(),
             Self::Shows { who, fact, status } => view.status(*who, fact) == *status,
             Self::All(parts) => parts.iter().all(|part| part.holds(view)),
@@ -389,6 +419,9 @@ impl fmt::Display for Available {
             Self::Line(line) => write!(f, "the auction is {line}"),
             Self::TheirContract => f.write_str("the contract is theirs"),
             Self::GameForced => f.write_str("we're forced to game"),
+            Self::SlamPossible(hcp) => write!(f, "{hcp} HCP between us is possible"),
+            Self::AgreedMajor => f.write_str("we've agreed a major"),
+            Self::OurGame => f.write_str("we've bid game"),
             Self::LastBidArtificial => f.write_str("the latest bid was artificial"),
             Self::Shows { who, fact, status: Status::Proven } => write!(f, "{who} showed {fact}"),
             Self::Shows { who, fact, status } => write!(f, "{who}'s {fact} is {status}"),

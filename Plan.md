@@ -486,13 +486,17 @@ The shifted range is a plain `hcp` predicate in the compiled rule, so what each 
 
 **Answering partner's double in the messy auction** (2026-11-13): a takeout double of their two suits (P-P-1♦-P-1♠-P-2♠-X-P) is answered like any takeout double, while their contract is at the two level, without the cue bid (the advancer passed before). The penalty pass binds to the suit of the contract doubled, not any suit of theirs.
 
+**Layered universe** (2026-12-08). The base (HCP, lengths, short-major stoppers: 26,630 states) serves the whole tree. The key-card layer refines each base state by its aces and the majors' kings and queens (311,470 states; `HandState::keys`, unknown in the base), built on first use. Sets move between layers exactly (`Universe::lift`, `project`), and the deal bounds the layer too: four aces between the hands, each king and queen in one. A position is compiled in the key-card layer only where a node reading key cards (`.key_cards()`) is on offer; each rule records the layer its call leads into (`Position::leads_into`): only the key-card nodes' calls stay in the layer, the rest go back to the base, and the checker follows the same record. The cost of going back: a call there may prove something about key cards (a 4♠ that didn't ask holds none) which the base forgets, so a few lines below it no deal reaches. Checks that read only base facts (goals, forcing, natural or artificial) take the analysis projected to the base (`Analysis::in_base`). Cost: about 3,200 positions in the layer, each about 12 times the work; practice starts in about 27 seconds, not 10. TODO: a layer per trump suit (only its king and queen: about a third of the size).
+
+**Slam, a toy** (`blocks/slam.rs`, agreed 2026-12-08). 4NT asks for key cards (1430) in a game-forcing auction or once we've bid game, with a major both of us have shown 8+ cards in, 28+ between us proven, and a key card (asking with none: TODO). Answers: 5♣ one or four, 5♦ none or three, 5♥ two without the trump queen, 5♠ two with it; five can't happen (the asker holds one) and joins 5♣. The asker reads the answer against their own key cards first, then against partner's shown HCP (four key cards need 15, three need 11), else the higher: random deals with 28+ between us make the higher right 89% of the time at 15 HCP and nearly always above. 6 of the major with 4+ key cards between us, else the major cheapest (over 5♠ with hearts, 6♥). The notrump slams by points stay below 4NT. TODO: real slam bidding.
+
 **Formal to-play contracts**, top down. A to-play bid is one partner may pass; forcing bids never are, and below game nothing after a game-forcing 2/1 is.
 
 | Contract | Proves | Status |
 |---|---|---|
 | Suited grand slam | | TODO: an upgrade of the suited slam |
 | 7NT / 6NT | 37+ / 34+ HCP proven (`games.rs`: notrump grand and small slam) | done, HCP only; TODO quantitative invitations. The multi's strong arm reaches 7NT through it. |
-| Suited small slam | enough tricks, key cards and controls | TODO: needs proofs that count tricks and controls |
+| Suited small slam | enough tricks, key cards and controls | a toy: 28+ and 4 of 5 key cards (below); TODO tricks and controls |
 | Major game | an 8+ fit and 25 (24 in some places) | done: the highest to-play node for now |
 | Shapely major game | after the splinter (22) | TODO: generalise |
 | 3NT after 2♣ | | TODO: the 2♣ lines |

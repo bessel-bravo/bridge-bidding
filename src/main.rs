@@ -529,7 +529,7 @@ fn proves(loaded: &Loaded, calls: &[Call], call: Call) -> String {
         .proofs
         .iter()
         .find(|proof| proof.auction == calls && proof.call == call)
-        .and_then(|proof| public_summary(loaded, calls, &proof.hands))
+        .and_then(|proof| loaded.universe.layer(proof.layer).summary(&proof.hands))
         .map_or_else(|| "isn't authored here, so it shows nothing new".to_owned(), |summary| format!("proves {summary}"))
 }
 

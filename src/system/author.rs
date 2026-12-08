@@ -69,6 +69,9 @@ pub enum SuitRole {
     CheapestAtMost(u8),
     /// The suit of the contract so far, if it's a suit
     Contract,
+    /// The major both partners have shown 8+ cards in between them (with
+    /// both, the longer, then spades)
+    AgreedMajor,
 }
 
 impl SuitRole {
@@ -104,6 +107,7 @@ impl SuitRole {
                 })
                 .collect(),
             Self::Contract => view.contract.and_then(|bid| bid.strain.suit()).into_iter().collect(),
+            Self::AgreedMajor => view.agreed_major().into_iter().collect(),
             Self::CheapestAtMost(level) => {
                 Suit::DESC.into_iter().filter(|&suit| cheapest_level(view, suit).is_some_and(|at| at <= level)).collect()
             }
@@ -409,6 +413,9 @@ struct Extra {
     /// Only names the pass where other bids are on offer: never makes a
     /// position on its own
     label: bool,
+    /// Reads the key-card layer: compiled there, and its calls keep the
+    /// line there
+    key_cards: bool,
 }
 
 /// A generic node before its bid is chosen
@@ -504,6 +511,12 @@ impl GenericNode {
     #[must_use]
     pub const fn is_preemptive(&self) -> bool {
         self.extra.preemptive
+    }
+
+    /// Whether this node reads the key-card layer
+    #[must_use]
+    pub const fn reads_key_cards(&self) -> bool {
+        self.extra.key_cards
     }
 
     /// Where this node is available
@@ -936,6 +949,14 @@ impl<B: Binding> SuitedNode<B> {
         self.extra.stops_their_suits = true;
         self
     }
+
+    /// Reads key cards (the key-card layer): positions where it's on offer
+    /// are compiled in that layer, and its calls keep the line there
+    #[must_use]
+    pub const fn key_cards(mut self) -> Self {
+        self.extra.key_cards = true;
+        self
+    }
 }
 
 impl FixedNode {
@@ -1073,6 +1094,14 @@ impl FixedNode {
     #[must_use]
     pub const fn stops_their_suits(mut self) -> Self {
         self.extra.stops_their_suits = true;
+        self
+    }
+
+    /// Reads key cards (the key-card layer): positions where it's on offer
+    /// are compiled in that layer, and its calls keep the line there
+    #[must_use]
+    pub const fn key_cards(mut self) -> Self {
+        self.extra.key_cards = true;
         self
     }
 
@@ -1341,6 +1370,18 @@ impl Discriminator {
             name: name.into(),
             scope: Scope::Between(names(winners), names(losers)),
             beats: Arc::new(move |x, _| if preferred.contains(&x.node) { always() } else { never() }),
+        }
+    }
+
+    /// These beat every node not named: for bids that come before anything
+    /// else, like a slam ask
+    #[must_use]
+    pub fn first(name: impl Into<String>, winners: &[&str]) -> Self {
+        let first = names(winners);
+        Self {
+            name: name.into(),
+            scope: Scope::AnyOver(names(winners)),
+            beats: Arc::new(move |x, _| if first.contains(&x.node) { always() } else { never() }),
         }
     }
 

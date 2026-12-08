@@ -427,6 +427,42 @@ impl<'a> AuctionView<'a> {
         self.universe.ranges(self.shown(who))
     }
 
+    /// Whether the contract is our side's, at game or higher: 3NT, 4 of a
+    /// major, 5 of a minor, or a slam
+    #[must_use]
+    pub fn our_game(&self) -> bool {
+        let Some(contract) = self.contract else { return false };
+        let game = match contract.strain {
+            Strain::Notrump => 3,
+            Strain::Hearts | Strain::Spades => 4,
+            Strain::Clubs | Strain::Diamonds => 5,
+        };
+        !self.their_contract() && contract.level.get() >= game
+    }
+
+    /// The major both partners have shown 8+ cards in between them: with
+    /// both, the longer, then spades
+    #[must_use]
+    pub fn agreed_major(&self) -> Option<Suit> {
+        let (Some((_, mine)), Some((_, partners))) = (self.ranges(Who::Me), self.ranges(Who::Partner)) else { return None };
+        [Suit::Spades, Suit::Hearts]
+            .into_iter()
+            .map(|suit| (suit, mine[suit as usize].0 + partners[suit as usize].0))
+            .filter(|(_, shown)| *shown >= 8)
+            .max_by_key(|(suit, shown)| (*shown, *suit == Suit::Spades))
+            .map(|(suit, _)| suit)
+    }
+
+    /// The values a seat's possible hands give something, such as partner's
+    /// possible key cards
+    #[must_use]
+    pub fn values(&self, who: Who, of: impl Fn(&crate::abstractions::state::HandState) -> Option<u8>) -> Vec<u8> {
+        let mut values: Vec<u8> = self.universe.iter(self.shown(who)).filter_map(of).collect();
+        values.sort_unstable();
+        values.dedup();
+        values
+    }
+
     /// Suits nobody has bid, highest first
     #[must_use]
     pub fn unbid_suits(&self) -> Vec<Suit> {

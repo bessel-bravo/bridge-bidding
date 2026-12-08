@@ -486,7 +486,7 @@ pub fn check_games(authored: &Authored, universe: &Universe) -> Vec<GoalCheck> {
 
 fn check_goals(authored: &Authored, universe: &Universe, goals: &[Goal]) -> Vec<GoalCheck> {
     let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe);
+    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
     let decisions = decisions(&system, &analysis);
     let mut checks = Vec::new();
     for &goal in goals {
