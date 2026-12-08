@@ -45,7 +45,7 @@ pub fn compile(authored: &Authored, universe: &Universe) -> Compiled {
         lengths: length_sets(universe),
         live: BTreeMap::new(),
         index: std::collections::HashMap::new(),
-        key_card_lengths: None,
+        key_card_lengths: std::collections::HashMap::new(),
     };
 
     compiler.descend(&[], core::array::from_fn(|_| universe.all()), Layer::Base, false);
@@ -299,8 +299,8 @@ struct Compiler<'a> {
     live: BTreeMap<(String, String), (Call, bool)>,
     /// Where each compiled position is, by its auction
     index: std::collections::HashMap<Vec<Call>, usize>,
-    /// `lengths` in the key-card layer, worked out when first needed
-    key_card_lengths: Option<Vec<(Suit, u8, StateSet)>>,
+    /// `lengths` in each key-card layer, worked out when first needed
+    key_card_lengths: std::collections::HashMap<Layer, Vec<(Suit, u8, StateSet)>>,
 }
 
 impl Compiler<'_> {
@@ -378,7 +378,7 @@ impl Compiler<'_> {
     /// The knowledge and layer to compile this point in: lifted to the
     /// key-card layer if a node reading key cards is on offer here
     fn enter(&self, calls: &[Call], knowledge: [StateSet; 4], layer: Layer) -> ([StateSet; 4], Layer) {
-        if layer == Layer::KeyCards || !self.authored.nodes.iter().any(GenericNode::reads_key_cards) {
+        if layer != Layer::Base || !self.authored.nodes.iter().any(GenericNode::reads_key_cards) {
             return (knowledge, layer);
         }
         let mut auction = Auction::new();
@@ -387,22 +387,24 @@ impl Compiler<'_> {
         }
         let view = view_of(self.authored, calls, self.universe, &knowledge, self.history(calls));
         let needed = self.authored.nodes.iter().any(|node| node.reads_key_cards() && node.is_available(&view));
-        if !needed {
+        // The layer of the major agreed: key cards are for trumps.
+        let Some(trumps) = view.agreed_major().filter(|_| needed) else {
             return (knowledge, layer);
-        }
-        let mut lifted = knowledge.map(|set| self.universe.lift(&set));
-        self.universe.layer(Layer::KeyCards).within_deal(&mut lifted);
-        (lifted, Layer::KeyCards)
+        };
+        let to = Layer::KeyCards(trumps);
+        let mut lifted = knowledge.map(|set| self.universe.convert(&set, Layer::Base, to));
+        self.universe.layer(to).within_deal(&mut lifted);
+        (lifted, to)
     }
 
     /// The hands holding each sided-fit length, in a layer
     fn lengths(&mut self, layer: Layer) -> Vec<(Suit, u8, StateSet)> {
         match layer {
             Layer::Base => self.lengths.clone(),
-            Layer::KeyCards => self
-                .key_card_lengths
-                .get_or_insert_with(|| length_sets(self.universe.layer(Layer::KeyCards)))
-                .clone(),
+            Layer::KeyCards(_) => {
+                let universe = self.universe;
+                self.key_card_lengths.entry(layer).or_insert_with(|| length_sets(universe.layer(layer))).clone()
+            }
         }
     }
 
@@ -539,13 +541,13 @@ impl Compiler<'_> {
         // something about key cards (a 4♠ that didn't ask holds none), which
         // the base forgets, so a few lines below it no deal reaches.
         let keeps = |rule: &Rule| {
-            layer == Layer::KeyCards
+            layer != Layer::Base
                 && rule.origin.as_deref().is_some_and(|origin| {
                     self.authored.nodes.iter().any(|node| node.reads_key_cards() && super::origin_includes(origin, &node.name))
                 })
         };
         let leads_into: Vec<Layer> =
-            rules.iter().map(|rule| if keeps(rule) { Layer::KeyCards } else { Layer::Base }).collect();
+            rules.iter().map(|rule| if keeps(rule) { layer } else { Layer::Base }).collect();
         let children: Vec<(Call, StateSet, Layer)> =
             rules.iter().map(|rule| rule.call).zip(sets).zip(leads_into.iter().copied()).map(|((call, set), next)| (call, set, next)).collect();
 

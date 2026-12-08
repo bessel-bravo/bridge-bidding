@@ -33,30 +33,35 @@ fn honour_stopper(holding: Holding) -> bool {
 /// Which universe a set of states lives in: the base, or the base refined
 /// by key cards
 ///
-/// The base serves the whole tree.  The key-card layer adds the aces and the
-/// majors' kings and queens, for the few positions where slam bidding reads
-/// them: positions are compiled and checked in the layer they need, and sets
-/// move between layers exactly ([`Universe::lift`], [`Universe::project`]).
+/// The base serves the whole tree.  A key-card layer, one per major as
+/// trumps, adds the aces and that major's king and queen, for the few
+/// positions where slam bidding reads them: positions are compiled and
+/// checked in the layer they need, and sets move between layers exactly
+/// ([`Universe::convert`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Layer {
     /// HCP, lengths and short-major stoppers
     #[default]
     Base,
-    /// The base, and the aces and the majors' kings and queens
-    KeyCards,
+    /// The base, and the aces and this major's king and queen
+    KeyCards(Suit),
 }
 
 /// The key cards a hand holds: how many aces, and the majors' kings and
 /// queens (bits [`Keys::KING_HEARTS`] and so on), or unknown in the base
+///
+/// A key-card layer records one major's king and queen (`tracked`); a real
+/// hand records both majors'.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Keys {
     aces: u8,
     honours: u8,
+    tracked: u8,
 }
 
 impl Keys {
     /// Not recorded: the base layer's states
-    pub const UNKNOWN: Self = Self { aces: u8::MAX, honours: u8::MAX };
+    pub const UNKNOWN: Self = Self { aces: u8::MAX, honours: u8::MAX, tracked: 0 };
     /// The king of hearts
     pub const KING_HEARTS: u8 = 1;
     /// The queen of hearts
@@ -67,7 +72,8 @@ impl Keys {
     pub const QUEEN_SPADES: u8 = 8;
 
     /// The honour bits a major's king and queen use
-    const fn bits(suit: Suit) -> Option<(u8, u8)> {
+    #[must_use]
+    pub const fn bits(suit: Suit) -> Option<(u8, u8)> {
         match suit {
             Suit::Hearts => Some((Self::KING_HEARTS, Self::QUEEN_HEARTS)),
             Suit::Spades => Some((Self::KING_SPADES, Self::QUEEN_SPADES)),
@@ -87,8 +93,17 @@ impl Keys {
                 honours |= queen;
             }
         }
+        let tracked = Self::KING_HEARTS | Self::QUEEN_HEARTS | Self::KING_SPADES | Self::QUEEN_SPADES;
         #[allow(clippy::cast_possible_truncation, reason = "at most four aces")]
-        Self { aces: aces as u8, honours }
+        Self { aces: aces as u8, honours, tracked }
+    }
+
+    /// The bits a major's layer tracks: its king and queen
+    const fn tracked_for(trumps: Suit) -> u8 {
+        match Self::bits(trumps) {
+            Some((king, queen)) => king | queen,
+            None => 0,
+        }
     }
 
     /// Whether these are recorded: a key-card layer state, or a real hand
@@ -141,6 +156,22 @@ impl HandState {
         Self { keys: Keys::UNKNOWN, ..*self }
     }
 
+    /// The same hand as a layer records it: in a major's key-card layer,
+    /// the aces and that major's king and queen
+    #[must_use]
+    pub const fn in_layer(&self, layer: Layer) -> Self {
+        match layer {
+            Layer::Base => self.base(),
+            Layer::KeyCards(trumps) => {
+                if !self.keys.known() {
+                    return *self;
+                }
+                let tracked = Keys::tracked_for(trumps);
+                Self { keys: Keys { aces: self.keys.aces, honours: self.keys.honours & tracked, tracked }, ..*self }
+            }
+        }
+    }
+
     /// The key cards, if recorded
     #[must_use]
     pub const fn keys(&self) -> Option<Keys> {
@@ -152,7 +183,7 @@ impl HandState {
     pub fn key_cards(&self, trumps: Suit) -> Option<u8> {
         let keys = self.keys()?;
         let (king, _) = Keys::bits(trumps)?;
-        Some(keys.aces + u8::from(keys.honours & king != 0))
+        (keys.tracked & king != 0).then(|| keys.aces + u8::from(keys.honours & king != 0))
     }
 
     /// Whether this hand holds a major's queen, if recorded
@@ -160,7 +191,7 @@ impl HandState {
     pub fn holds_queen(&self, trumps: Suit) -> Option<bool> {
         let keys = self.keys()?;
         let (_, queen) = Keys::bits(trumps)?;
-        Some(keys.honours & queen != 0)
+        (keys.tracked & queen != 0).then_some(keys.honours & queen != 0)
     }
 
     /// How many aces, if recorded
@@ -291,9 +322,10 @@ impl PartialEq for ClassSets {
 
 impl Eq for ClassSets {}
 
-/// The key-card layer, built on first use and shared by clones
+/// The key-card layers, hearts then spades, each built on first use and
+/// shared by clones
 #[derive(Default, Clone)]
-struct KeyCardLayer(std::sync::Arc<std::sync::OnceLock<Universe>>);
+struct KeyCardLayer([std::sync::Arc<std::sync::OnceLock<Universe>>; 2]);
 
 impl core::fmt::Debug for KeyCardLayer {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -394,7 +426,7 @@ impl Universe {
         universe.length_at_most = std::sync::Arc::new(Suit::ASC.map(|suit| {
             (0..=13).map(|length| universe.set_where(|state| state.len(suit) <= length)).collect()
         }));
-        if layer == Layer::KeyCards {
+        if matches!(layer, Layer::KeyCards(_)) {
             #[allow(clippy::cast_possible_truncation, reason = "at most four aces")]
             let aces = core::array::from_fn(|n| universe.set_where(|state| state.aces() == Some(n as u8)));
             let honours = core::array::from_fn(|bit| {
@@ -423,12 +455,19 @@ impl Universe {
             return self;
         }
         assert_eq!(self.layer, Layer::Base, "layers are reached from the base");
-        self.key_cards.0.get_or_init(|| self.build_key_cards())
+        match layer {
+            Layer::Base => self,
+            Layer::KeyCards(trumps) => {
+                let slot = usize::from(trumps == Suit::Spades);
+                self.key_cards.0[slot].get_or_init(|| self.build_key_cards(trumps))
+            }
+        }
     }
 
-    /// Every key-card state: each base state with every holding of aces and
-    /// the majors' kings and queens that a hand of it can have
-    fn build_key_cards(&self) -> Self {
+    /// Every key-card state for a major as trumps: each base state with
+    /// every holding of aces and that major's king and queen
+    fn build_key_cards(&self, trumps: Suit) -> Self {
+        let tracked = Keys::tracked_for(trumps);
         let mut states = Vec::new();
         for clubs in 0..=13u8 {
             for diamonds in 0..=13 - clubs {
@@ -439,7 +478,7 @@ impl Universe {
                     let mut partial: Vec<(u8, u8, u8, u8)> = vec![(0, 0, 0, 0)];
                     for suit in Suit::ASC {
                         let holdings = suit_holdings(usize::from(lengths[suit as usize]), STOPPER_SUITS.contains(&suit));
-                        let bits = Keys::bits(suit);
+                        let bits = if suit == trumps { Keys::bits(suit) } else { None };
                         let mut next: Vec<(u8, u8, u8, u8)> = partial
                             .iter()
                             .flat_map(|&(hcp, stoppers, aces, honours)| {
@@ -465,7 +504,7 @@ impl Universe {
                         hcp,
                         lengths,
                         stoppers,
-                        keys: Keys { aces, honours },
+                        keys: Keys { aces, honours, tracked },
                     }));
                 }
             }
@@ -474,16 +513,15 @@ impl Universe {
         #[allow(clippy::cast_possible_truncation, reason = "the base has fewer than 2^32 states")]
         let base_of =
             states.iter().map(|state| self.index(&state.base()).expect("every key-card state refines a base one") as u32).collect();
-        Self::of_states(states, Layer::KeyCards, base_of)
+        Self::of_states(states, Layer::KeyCards(trumps), base_of)
     }
 
-    /// A base set in the key-card layer: every key-card state of its hands
+    /// A base set in a key-card layer: every state of its hands there
     #[must_use]
-    pub fn lift(&self, set: &StateSet) -> StateSet {
-        let layer = self.layer(Layer::KeyCards);
-        let base_of = &layer.base_of;
+    pub fn lift(&self, set: &StateSet, to: Layer) -> StateSet {
+        let layer = self.layer(to);
         let mut lifted = layer.none();
-        for (index, base) in base_of.iter().enumerate() {
+        for (index, base) in layer.base_of.iter().enumerate() {
             if set.contains(*base as usize) {
                 lifted.0[index / 64] |= 1 << (index % 64);
             }
@@ -491,10 +529,10 @@ impl Universe {
         lifted
     }
 
-    /// A key-card set in the base: the base states of its hands
+    /// A key-card layer's set in the base: the base states of its hands
     #[must_use]
-    pub fn project(&self, set: &StateSet) -> StateSet {
-        let layer = self.layer(Layer::KeyCards);
+    pub fn project(&self, set: &StateSet, from: Layer) -> StateSet {
+        let layer = self.layer(from);
         let mut projected = self.none();
         for index in set.indices() {
             let base = layer.base_of[index] as usize;
@@ -506,10 +544,13 @@ impl Universe {
     /// A set moved from one layer to another, both reached from this base
     #[must_use]
     pub fn convert(&self, set: &StateSet, from: Layer, to: Layer) -> StateSet {
+        if from == to {
+            return set.clone();
+        }
         match (from, to) {
-            (Layer::Base, Layer::KeyCards) => self.lift(set),
-            (Layer::KeyCards, Layer::Base) => self.project(set),
-            _ => set.clone(),
+            (Layer::Base, _) => self.lift(set, to),
+            (_, Layer::Base) => self.project(set, from),
+            _ => self.lift(&self.project(set, from), to),
         }
     }
 
@@ -550,10 +591,7 @@ impl Universe {
     /// The base finds a real hand's state with its key cards forgotten.
     #[must_use]
     pub fn index(&self, state: &HandState) -> Option<usize> {
-        match self.layer {
-            Layer::Base => self.states.binary_search(&state.base()).ok(),
-            Layer::KeyCards => self.states.binary_search(state).ok(),
-        }
+        self.states.binary_search(&state.in_layer(self.layer)).ok()
     }
 
     /// The state at a position
@@ -642,8 +680,8 @@ impl Universe {
                     changed = true;
                 }
             }
-            if self.layer == Layer::KeyCards {
-                changed |= self.within_key_cards(knowledge);
+            if let Layer::KeyCards(trumps) = self.layer {
+                changed |= self.within_key_cards(knowledge, Keys::tracked_for(trumps));
             }
             if !changed {
                 return;
@@ -653,7 +691,9 @@ impl Universe {
 
     /// The key-card layer's part of [`within_deal`](Self::within_deal): four
     /// aces between the hands, and each king and queen in exactly one
-    fn within_key_cards(&self, knowledge: &mut [StateSet; 4]) -> bool {
+    ///
+    /// Only the honours the layer tracks: the others are in no state.
+    fn within_key_cards(&self, knowledge: &mut [StateSet; 4], tracked: u8) -> bool {
         let Some((aces, honours)) = self.key_sets.as_ref() else { return false };
         // Per seat: fewest and most aces, honour bits every hand holds, bits some hand holds
         #[allow(clippy::cast_possible_truncation, reason = "at most four aces, four honour bits")]
@@ -680,6 +720,9 @@ impl Universe {
             let possible_elsewhere = others.iter().fold(0, |bits, other| bits | other.3);
             let mut kept = (low..=high).fold(self.none(), |set, n| set.or(&aces[usize::from(n)])).and(hands);
             for (bit, holding) in honours.iter().enumerate() {
+                if tracked >> bit & 1 == 0 {
+                    continue;
+                }
                 if held_elsewhere >> bit & 1 == 1 {
                     kept = kept.minus(holding);
                 } else if possible_elsewhere >> bit & 1 == 0 {
@@ -878,26 +921,27 @@ mod tests {
     #[test]
     fn the_key_card_layer_refines_the_base_exactly() {
         let universe = Universe::new();
-        let layer = universe.layer(Layer::KeyCards);
-        assert_eq!(layer.layer_of(), Layer::KeyCards);
+        let spades = Layer::KeyCards(Suit::Spades);
+        let layer = universe.layer(spades);
+        assert_eq!(layer.layer_of(), spades);
         assert!(layer.len() > universe.len());
         // Lifting then projecting gives back the set.
         let strong = universe.set_where(|state| state.hcp >= 20);
-        assert_eq!(universe.project(&universe.lift(&strong)), strong);
+        assert_eq!(universe.convert(&universe.convert(&strong, Layer::Base, spades), spades, Layer::Base), strong);
         // A real hand is in both, with its key cards in the layer.
         let state = HandState::of("AK32.KQ2.A32.432".parse().unwrap()).unwrap();
         assert!(universe.index(&state).is_some());
         let refined = layer.state(layer.index(&state).unwrap());
         assert_eq!(refined.key_cards(Suit::Spades), Some(3)); // two aces and the king
-        assert_eq!(refined.key_cards(Suit::Hearts), Some(3));
-        assert_eq!(refined.holds_queen(Suit::Hearts), Some(true));
+        assert_eq!(refined.key_cards(Suit::Hearts), None); // the spades layer doesn't track hearts
+        assert_eq!(state.holds_queen(Suit::Hearts), Some(true)); // a real hand tracks both
         assert_eq!(universe.state(universe.index(&state).unwrap()).keys(), None);
     }
 
     #[test]
     fn the_deal_holds_four_aces() {
         let universe = Universe::new();
-        let layer = universe.layer(Layer::KeyCards);
+        let layer = universe.layer(Layer::KeyCards(Suit::Hearts));
         let aces = |n: u8| layer.set_where(|state| state.aces() == Some(n));
         // Three aces here leaves partner one at most.
         let mut knowledge = [aces(3), layer.all(), layer.all(), layer.all()];
