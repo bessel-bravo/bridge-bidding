@@ -9,7 +9,8 @@
 use crate::system::author::{Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode};
 use crate::system::available::{Available, has_bid, opening_was, role};
 use crate::system::view::{Role, Who};
-use crate::abstractions::vocabulary::{at_least, exactly, hcp};
+use super::strength::Bands;
+use crate::abstractions::vocabulary::{at_least, exactly};
 use crate::constraint::{all, any, not};
 use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::openings::MAJOR_OPENING;
@@ -35,54 +36,60 @@ pub fn first_response_to_a_major() -> Available {
 
 /// 2 of opener's major: 6-10 with exactly 3 support
 #[must_use]
-pub fn single_raise() -> SuitedNode {
+pub fn single_raise(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new(SINGLE_RAISE)
-        .notes("6-10 HCP with exactly three-card support. With four, jump raise.")
+        .notes(format!("{} HCP with exactly three-card support. With four, jump raise.", bands.weak_response()))
         .available(first_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(2, SUIT)
-        .when(|suit| all(vec![hcp(6..=10), exactly(suit, 3)]))
+        .when(move |suit| all(vec![bands.weak_response().hands(), exactly(suit, 3)]))
 }
 
 /// 3 of opener's major: 6-10 with 4+ support
 #[must_use]
-pub fn jump_raise() -> SuitedNode {
+pub fn jump_raise(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new(JUMP_RAISE)
-        .notes("6-10 HCP with four-card or longer support.")
+        .notes(format!("{} HCP with four-card or longer support.", bands.weak_response()))
         .available(first_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(3, SUIT)
-        .when(|suit| all(vec![hcp(6..=10), at_least(suit, 4)]))
+        .when(move |suit| all(vec![bands.weak_response().hands(), at_least(suit, 4)]))
 }
 
 /// 1NT: 11-12 with 3+ support, or 6-12 without 3-card support
 #[must_use]
-pub fn notrump_response() -> SuitedNode {
+pub fn notrump_response(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new(FORCING_NOTRUMP)
-        .notes(
-            "11-12 HCP with three-card or longer support, or 6-12 HCP without three-card support.",
-        )
+        .notes(format!(
+            "{} HCP with three-card or longer support, or {} HCP without three-card support.",
+            bands.responder_invite,
+            bands.limited_response()
+        ))
         .available(first_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(1, Strain::Notrump)
         .forcing(Forcing::OneRound)
-        .when(|suit| {
+        .when(move |suit| {
             any(vec![
-                all(vec![hcp(11..=12), at_least(suit, 3)]),
-                all(vec![hcp(6..=12), not(at_least(suit, 3))]),
+                all(vec![bands.responder_invite.hands(), at_least(suit, 3)]),
+                all(vec![bands.limited_response().hands(), not(at_least(suit, 3))]),
             ])
         })
 }
 
 /// 2NT: 13+ with 4+ support, game forcing
 #[must_use]
-pub fn jacoby_two_notrump() -> SuitedNode {
+pub fn jacoby_two_notrump(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new(JACOBY)
-        .notes("13+ HCP with four-card or longer support for opener's major. Game forcing.")
+        .notes(format!("{} HCP with four-card or longer support for opener's major. Game forcing.", bands.responder_game_force))
         .available(first_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(2, Strain::Notrump)
-        .when(|suit| all(vec![hcp(13..), at_least(suit, 4)]))
+        .when(move |suit| all(vec![bands.responder_game_force.hands(), at_least(suit, 4)]))
         .forcing(Forcing::Game)
         .artificial()
 }
@@ -92,35 +99,38 @@ pub fn jacoby_two_notrump() -> SuitedNode {
 ///
 /// It binds two suits: the short suit it bids, and opener's major.
 #[must_use]
-pub fn splinter() -> SuitedNode<[Suit; 2]> {
+pub fn splinter(bands: &Bands) -> SuitedNode<[Suit; 2]> {
+    let bands = *bands;
     GenericNode::new(SPLINTER)
-        .notes(
-            "10-12 HCP with 4+ support, and a singleton or void in the suit bid, as a double jump. \
+        .notes(format!(
+            "{} HCP with 4+ support, and a singleton or void in the suit bid, as a double jump. \
              With two short suits, the cheapest splinter.",
-        )
+            bands.splinter
+        ))
         .available(first_response_to_a_major())
         .for_each_suit(SuitRole::Unbid)
         .with_suit(SuitRole::OpeningSuit)
         .bid_jump(2, SUIT)
-        .when(|[short, major]| all(vec![hcp(10..=12), at_least(major, 4), not(at_least(short, 2))]))
+        .when(move |[short, major]| all(vec![bands.splinter.hands(), at_least(major, 4), not(at_least(short, 2))]))
         .artificial()
         .discriminate_suits(vec![SuitDiscriminator::cheapest()])
 }
 
 /// Every response node
 #[must_use]
-pub fn nodes() -> Vec<GenericNode> {
+pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
+    let bands = *bands;
     vec![
-        single_raise().into(),
-        jump_raise().into(),
-        notrump_response().into(),
-        jacoby_two_notrump().into(),
-        splinter().into(),
+        single_raise(&bands).into(),
+        jump_raise(&bands).into(),
+        notrump_response(&bands).into(),
+        jacoby_two_notrump(&bands).into(),
+        splinter(&bands).into(),
     ]
 }
 
 /// This block's nodes and discriminators, as a package
 #[must_use]
-pub fn package() -> crate::system::author::Authored {
-    crate::system::author::Authored::new(nodes(), Vec::new())
+pub fn package(bands: &Bands) -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(bands), Vec::new())
 }

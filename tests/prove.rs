@@ -10,7 +10,7 @@ use contract_bridge::Suit;
 
 /// Leo's openings, with natural weak twos
 fn authored() -> bridge_bidding::system::author::Authored {
-    opening::package().with(bridge_bidding::blocks::weak_twos::openings::natural())
+    opening::package(&opening::Params::default()).with(bridge_bidding::blocks::weak_twos::openings::natural(&bridge_bidding::blocks::weak_twos::openings::Params::default()))
 }
 
 

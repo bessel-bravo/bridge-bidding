@@ -289,7 +289,7 @@ fn availability_reads_what_partner_has_proved() {
         .bid(3, Strain::Diamonds)
         .when(all(vec![hcp(10..=12), at_least(Suit::Diamonds, 4)]))
         .into();
-    let mut authored = opening::package();
+    let mut authored = opening::package(&opening::Params::default());
     authored.nodes.push(raise);
 
     let universe = Universe::new();
@@ -319,7 +319,7 @@ fn hands_no_node_takes_pass() {
 #[test]
 fn one_generic_node_serves_every_seat_it_is_available_in() {
     let universe = Universe::new();
-    let compiled = compile(&opening::package(), &universe);
+    let compiled = compile(&opening::package(&opening::Params::default()), &universe);
     let calls_at = |auction: &str| {
         let auction = calls(auction);
         let position = compiled.system.positions.iter().find(|p| p.auction == auction).unwrap();
@@ -369,7 +369,7 @@ fn an_abstraction_splitting_a_core_cell_is_rejected() {
 #[test]
 fn the_flat_list_picks_the_same_call_for_every_hand() {
     let universe = Universe::new();
-    let system = compile(&opening::package(), &universe).system;
+    let system = compile(&opening::package(&opening::Params::default()), &universe).system;
     let analysis = analyze(&universe, &system);
     let flat = flatten(&system, &analysis, &universe);
     assert_eq!(flat.len(), system.positions.len());
@@ -389,7 +389,7 @@ fn the_flat_list_picks_the_same_call_for_every_hand() {
 #[test]
 fn flat_conditions_are_in_core_terms_and_end_in_else() {
     let universe = Universe::new();
-    let system = compile(&opening::package(), &universe).system;
+    let system = compile(&opening::package(&opening::Params::default()), &universe).system;
     let flat = flatten(&system, &analyze(&universe, &system), &universe);
     let text = flat[0].to_string();
 

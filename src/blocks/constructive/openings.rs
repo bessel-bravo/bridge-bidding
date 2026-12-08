@@ -12,7 +12,7 @@ use crate::system::author::{
 use crate::system::available::{Available, role};
 use crate::system::view::Role;
 use crate::abstractions::private::ShapeClass;
-use crate::abstractions::vocabulary::{at_least, hcp, shape};
+use crate::abstractions::vocabulary::{Points, at_least, shape};
 use crate::constraint::{Pred, all, any, named, not};
 use contract_bridge::{Strain, Suit};
 
@@ -27,14 +27,42 @@ pub const TWO_NOTRUMP: &str = "2NT opening";
 /// The node 'strong 2♣', for other blocks to follow
 pub const STRONG_TWO_CLUBS: &str = "strong 2♣";
 
+/// The openings' HCP: this block's parameters
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Params {
+    /// One of a suit
+    pub suit: Points,
+    /// 1NT, balanced
+    pub one_notrump: Points,
+    /// 2NT, balanced
+    pub two_notrump: Points,
+    /// Strong 2♣, unbalanced
+    pub strong_unbalanced: Points,
+    /// Strong 2♣, balanced
+    pub strong_balanced: Points,
+}
+
+impl Default for Params {
+    /// Leo's: 12+, 1NT 15-17, 2NT 20-21, 2♣ 22+ unbalanced or 24+ balanced
+    fn default() -> Self {
+        Self {
+            suit: Points::from(12),
+            one_notrump: Points::range(15, 17),
+            two_notrump: Points::range(20, 21),
+            strong_unbalanced: Points::from(22),
+            strong_balanced: Points::from(24),
+        }
+    }
+}
+
 /// Available only while nobody has bid: an opening
 #[must_use]
 pub fn nobody_has_bid() -> Available {
     role(Role::Unopened)
 }
 
-fn opening_strength() -> Pred {
-    named("opening strength", hcp(12..))
+fn opening_strength(params: &Params) -> Pred {
+    named("opening strength", params.suit.hands())
 }
 
 /// The length a suit needs to be opened: 5 in a major, 4 in diamonds, 2 in clubs
@@ -55,32 +83,35 @@ pub fn has_opening_length(suit: Suit) -> Pred {
 
 /// 1NT: balanced, 15-17
 #[must_use]
-pub fn notrump_opening() -> FixedNode {
+pub fn notrump_opening(params: &Params) -> FixedNode {
     GenericNode::new(ONE_NOTRUMP)
         .available(nobody_has_bid())
         .bid(1, Strain::Notrump)
-        .when(all(vec![hcp(15..=17), shape(ShapeClass::Balanced)]))
+        .when(all(vec![params.one_notrump.hands(), shape(ShapeClass::Balanced)]))
 }
 
 /// 2NT: balanced, 20-21
 #[must_use]
-pub fn two_notrump_opening() -> FixedNode {
+pub fn two_notrump_opening(params: &Params) -> FixedNode {
     GenericNode::new(TWO_NOTRUMP)
         .available(nobody_has_bid())
         .bid(2, Strain::Notrump)
-        .when(all(vec![hcp(20..=21), shape(ShapeClass::Balanced)]))
+        .when(all(vec![params.two_notrump.hands(), shape(ShapeClass::Balanced)]))
 }
 
 /// 2♣: 22+ unbalanced, or 24+ balanced; 22-23 balanced opens the multi
 #[must_use]
-pub fn strong_two_clubs() -> FixedNode {
+pub fn strong_two_clubs(params: &Params) -> FixedNode {
     GenericNode::new(STRONG_TWO_CLUBS)
-        .notes("22+ HCP unbalanced, or 24+ HCP balanced. Responses to come.")
+        .notes(format!(
+            "{} HCP unbalanced, or {} HCP balanced. Responses to come.",
+            params.strong_unbalanced, params.strong_balanced
+        ))
         .available(nobody_has_bid())
         .bid(2, Strain::Clubs)
         .when(any(vec![
-            all(vec![hcp(22..), not(shape(ShapeClass::Balanced))]),
-            all(vec![hcp(24..), shape(ShapeClass::Balanced)]),
+            all(vec![params.strong_unbalanced.hands(), not(shape(ShapeClass::Balanced))]),
+            all(vec![params.strong_balanced.hands(), shape(ShapeClass::Balanced)]),
         ]))
         .forcing(Forcing::OneRound)
         .artificial()
@@ -88,35 +119,37 @@ pub fn strong_two_clubs() -> FixedNode {
 
 /// 1 of a major: 12+, and opening length (5+)
 #[must_use]
-pub fn major_opening() -> SuitedNode {
+pub fn major_opening(params: &Params) -> SuitedNode {
+    let strength = opening_strength(params);
     GenericNode::new(MAJOR_OPENING)
         .available(nobody_has_bid())
         .for_each_suit(SuitRole::Major)
         .bid(1, SUIT)
-        .when(|suit| all(vec![opening_strength(), has_opening_length(suit)]))
+        .when(move |suit| all(vec![strength.clone(), has_opening_length(suit)]))
         .discriminate_suits(longest_then_higher())
 }
 
 /// 1 of a minor: 12+, and opening length (4+ diamonds, 2+ clubs)
 #[must_use]
-pub fn minor_opening() -> SuitedNode {
+pub fn minor_opening(params: &Params) -> SuitedNode {
+    let strength = opening_strength(params);
     GenericNode::new(MINOR_OPENING)
         .available(nobody_has_bid())
         .for_each_suit(SuitRole::Minor)
         .bid(1, SUIT)
-        .when(|suit| all(vec![opening_strength(), has_opening_length(suit)]))
+        .when(move |suit| all(vec![strength.clone(), has_opening_length(suit)]))
         .discriminate_suits(longest_then_higher())
 }
 
 /// Every opening node
 #[must_use]
-pub fn nodes() -> Vec<GenericNode> {
+pub fn nodes(params: &Params) -> Vec<GenericNode> {
     vec![
-        notrump_opening().into(),
-        two_notrump_opening().into(),
-        strong_two_clubs().into(),
-        major_opening().into(),
-        minor_opening().into(),
+        notrump_opening(params).into(),
+        two_notrump_opening(params).into(),
+        strong_two_clubs(params).into(),
+        major_opening(params).into(),
+        minor_opening(params).into(),
     ]
 }
 
@@ -128,6 +161,6 @@ pub fn discriminators() -> Vec<Discriminator> {
 
 /// This block's nodes and discriminators, as a package
 #[must_use]
-pub fn package() -> Authored {
-    Authored::new(nodes(), discriminators())
+pub fn package(params: &Params) -> Authored {
+    Authored::new(nodes(params), discriminators())
 }

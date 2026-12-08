@@ -15,9 +15,9 @@
 
 use crate::abstractions::knowledge::game_values;
 use crate::system::available::after;
-use super::strength::{responder_game_force, responder_invite};
+use super::strength::Bands;
 use crate::abstractions::private::ShapeClass;
-use crate::abstractions::vocabulary::{at_least, exactly, hcp, shape, stopper};
+use crate::abstractions::vocabulary::{Points, at_least, exactly, shape, stopper};
 use crate::constraint::{Pred, all, always, not};
 use crate::system::author::{
     Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
@@ -36,15 +36,6 @@ fn balanced() -> Pred {
     shape(ShapeClass::Balanced)
 }
 
-/// 12-13: a stopper bid that stops short of game
-fn opener_low() -> Pred {
-    hcp(12..=13)
-}
-
-/// 14+: game opposite an 11+ minor raise
-fn opener_game_values() -> Pred {
-    hcp(14..)
-}
 
 // ---------------------------------------------------------------------------
 // After the inverted minor (1m-2m: 11+, 4+ support)
@@ -55,47 +46,54 @@ fn after_inverted() -> Available {
 
 /// 2NT: balanced, 12-13
 #[must_use]
-pub fn inverted_notrump() -> FixedNode {
+pub fn inverted_notrump(bands: &Bands) -> FixedNode {
+    let bands = *bands;
     GenericNode::new("inverted: 2NT")
-        .notes("12-13 HCP balanced.")
+        .notes(format!("{} HCP balanced.", bands.short_of_invitational()))
         .available(after_inverted())
         .bid(2, Strain::Notrump)
-        .when(all(vec![opener_low(), balanced()]))
+        .when(all(vec![bands.short_of_invitational().hands(), balanced()]))
 }
 
 /// 2 of a major: a stopper in it, 12-13, not balanced
 #[must_use]
-pub fn inverted_stopper() -> SuitedNode {
+pub fn inverted_stopper(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("inverted: stopper")
-        .notes("12-13 HCP, not balanced, with a stopper in the major bid. With both, hearts.")
+        .notes(format!("{} HCP, not balanced, with a stopper in the major bid. With both, hearts.", bands.short_of_invitational()))
         .available(after_inverted())
         .for_each_suit(SuitRole::Major)
         .bid(2, SUIT)
-        .when(|suit| all(vec![opener_low(), not(balanced()), stopper(suit)]))
+        .when(move |suit| all(vec![bands.short_of_invitational().hands(), not(balanced()), stopper(suit)]))
         .discriminate_suits(vec![SuitDiscriminator::cheapest()])
         .artificial()
 }
 
 /// 3 of the minor: 12-13 without a major stopper to show
 #[must_use]
-pub fn inverted_sign_off() -> SuitedNode {
+pub fn inverted_sign_off(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("inverted: 3m")
-        .notes("12-13 HCP, not balanced, without a major stopper.")
+        .notes(format!("{} HCP, not balanced, without a major stopper.", bands.short_of_invitational()))
         .available(after_inverted())
         .for_each_suit(SuitRole::Own)
         .bid(3, SUIT)
-        .when(|_| all(vec![opener_low(), not(balanced())]))
+        .when(move |_| all(vec![bands.short_of_invitational().hands(), not(balanced())]))
 }
 
 /// 3 of a major: a stopper in it, 14+, game forcing
 #[must_use]
-pub fn inverted_game_stopper() -> SuitedNode {
+pub fn inverted_game_stopper(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("inverted: stopper, game forcing")
-        .notes("14+ HCP, not balanced, with a stopper in the major bid: game forcing. With both, hearts.")
+        .notes(format!(
+            "{} HCP, not balanced, with a stopper in the major bid: game forcing. With both, hearts.",
+            bands.game_opposite_invitational()
+        ))
         .available(after_inverted())
         .for_each_suit(SuitRole::Major)
         .bid(3, SUIT)
-        .when(|suit| all(vec![opener_game_values(), not(balanced()), stopper(suit)]))
+        .when(move |suit| all(vec![bands.game_opposite_invitational().hands(), not(balanced()), stopper(suit)]))
         .discriminate_suits(vec![SuitDiscriminator::cheapest()])
         .forcing(Forcing::Game)
         .artificial()
@@ -107,13 +105,14 @@ const STOPPERS: [&str; 1] = ["inverted: stopper"];
 
 /// 3 of the minor over a 2-level stopper: 11-12, no game
 #[must_use]
-pub fn stopper_sign_off() -> SuitedNode {
+pub fn stopper_sign_off(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("stopper: 3m")
-        .notes("11-12 HCP: no game opposite 12-13.")
+        .notes(format!("{} HCP: no game opposite {}.", bands.responder_invite, bands.short_of_invitational()))
         .available(after(Role::Responder, &STOPPERS))
         .for_each_suit(SuitRole::PartnerFirst)
         .bid(3, SUIT)
-        .when(|_| responder_invite())
+        .when(move |_| bands.responder_invite())
 }
 
 // ---------------------------------------------------------------------------
@@ -125,13 +124,17 @@ fn after_two_notrump() -> Available {
 
 /// 3 of a major: 14+, not balanced, a stopper in it, game forcing
 #[must_use]
-pub fn two_notrump_stopper() -> SuitedNode {
+pub fn two_notrump_stopper(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("2NT over a minor: stopper")
-        .notes("14+ HCP, not balanced, with a stopper in the major bid: game forcing. With both, hearts.")
+        .notes(format!(
+            "{} HCP, not balanced, with a stopper in the major bid: game forcing. With both, hearts.",
+            bands.game_opposite_invitational()
+        ))
         .available(after_two_notrump())
         .for_each_suit(SuitRole::Major)
         .bid(3, SUIT)
-        .when(|suit| all(vec![opener_game_values(), not(balanced()), stopper(suit)]))
+        .when(move |suit| all(vec![bands.game_opposite_invitational().hands(), not(balanced()), stopper(suit)]))
         .discriminate_suits(vec![SuitDiscriminator::cheapest()])
         .forcing(Forcing::Game)
         .artificial()
@@ -139,13 +142,14 @@ pub fn two_notrump_stopper() -> SuitedNode {
 
 /// 3 of the minor: 12-13 unbalanced, to play
 #[must_use]
-pub fn two_notrump_sign_off() -> SuitedNode {
+pub fn two_notrump_sign_off(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("2NT over a minor: 3m")
-        .notes("12-13 HCP, not balanced: to play.")
+        .notes(format!("{} HCP, not balanced: to play.", bands.short_of_invitational()))
         .available(after_two_notrump())
         .for_each_suit(SuitRole::Own)
         .bid(3, SUIT)
-        .when(|_| all(vec![opener_low(), not(balanced())]))
+        .when(move |_| all(vec![bands.short_of_invitational().hands(), not(balanced())]))
 }
 
 // ---------------------------------------------------------------------------
@@ -162,27 +166,29 @@ fn after_major_then_notrump() -> Available {
 
 /// 2 of my major: five of them, 11-12, inviting
 #[must_use]
-pub fn five_card_invite() -> SuitedNode {
+pub fn five_card_invite(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("1m-1M-1NT: five-card invite")
-        .notes("11-12 HCP with exactly five in my major: opener picks game or passes.")
+        .notes(format!("{} HCP with exactly five in my major: opener picks game or passes.", bands.responder_invite))
         .available(after_major_then_notrump())
         .for_each_suit(SuitRole::Own)
         .within(SuitRole::Major)
         .bid(2, SUIT)
-        .when(|suit| all(vec![responder_invite(), exactly(suit, 5)]))
+        .when(move |suit| all(vec![bands.responder_invite(), exactly(suit, 5)]))
         .invites(MAJOR)
 }
 
 /// 2♠ after 1m-1♥-1NT: 4-4 in the majors, 11-12, inviting
 #[must_use]
-pub fn four_four_invite() -> SuitedNode {
+pub fn four_four_invite(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("1m-1♥-1NT: 2♠")
-        .notes("11-12 HCP with four hearts and four spades: inviting, and offering spades.")
+        .notes(format!("{} HCP with four hearts and four spades: inviting, and offering spades.", bands.responder_invite))
         .available(after_major_then_notrump())
         .for_each_suit(SuitRole::Own)
         .within(SuitRole::Except(Suit::Spades))
         .bid(2, Strain::Spades)
-        .when(|hearts| all(vec![responder_invite(), exactly(hearts, 4), exactly(Suit::Spades, 4)]))
+        .when(move |hearts| all(vec![bands.responder_invite(), exactly(hearts, 4), exactly(Suit::Spades, 4)]))
         .invites(MAJOR)
 }
 
@@ -192,37 +198,40 @@ fn after_four_four() -> Available {
 
 /// Over 2♠: 2NT with 12 and no four spades, to play
 #[must_use]
-pub fn four_four_decline() -> FixedNode {
+pub fn four_four_decline(bands: &Bands) -> FixedNode {
+    let bands = *bands;
     GenericNode::new("2♠ invite: 2NT")
-        .notes("12 HCP without four spades: to play. With four spades and 12, pass.")
+        .notes(format!("{} HCP without four spades: to play. With four spades and {}, pass.", bands.opener_min, bands.opener_min))
         .available(after_four_four())
         .bid(2, Strain::Notrump)
-        .when(all(vec![hcp(..=12), not(at_least(Suit::Spades, 4))]))
+        .when(all(vec![Points { min: 0, max: bands.opener_min.max }.hands(), not(at_least(Suit::Spades, 4))]))
 }
 
 /// 3 of opener's minor: 5+ cards in it, 11-12, inviting
 #[must_use]
-pub fn minor_invite() -> SuitedNode {
+pub fn minor_invite(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("1m-1M-1NT: 3m")
-        .notes("11-12 HCP with 5+ cards in opener's minor: opener bids 3NT with the missing major stopped.")
+        .notes(format!("{} HCP with 5+ cards in opener's minor: opener bids 3NT with the missing major stopped.", bands.responder_invite))
         .available(after_major_then_notrump())
         .for_each_suit(SuitRole::OpeningSuit)
         .within(SuitRole::Minor)
         .bid(3, SUIT)
-        .when(|suit| all(vec![responder_invite(), at_least(suit, 5)]))
+        .when(move |suit| all(vec![bands.responder_invite(), at_least(suit, 5)]))
         .invites(NOTRUMP)
 }
 
 /// Over 3m: 3 of the missing major, 13-14 without a stopper in it
 #[must_use]
-pub fn minor_invite_no_stopper() -> SuitedNode {
+pub fn minor_invite_no_stopper(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("3m invite: no stopper")
-        .notes("13-14 HCP without a stopper in the major bid, which nobody has bid.")
+        .notes(format!("{} HCP without a stopper in the major bid, which nobody has bid.", bands.opener_low))
         .available(after(Role::Opener, &["1m-1M-1NT: 3m"]))
         .for_each_suit(SuitRole::Unbid)
         .within(SuitRole::Major)
         .bid(3, SUIT)
-        .when(|suit| all(vec![hcp(13..), not(stopper(suit))]))
+        .when(move |suit| all(vec![bands.accepting().hands(), not(stopper(suit))]))
         .forcing(Forcing::OneRound)
         .artificial()
 }
@@ -243,12 +252,13 @@ pub fn no_stopper_escape() -> SuitedNode {
 /// Whatever 11-12 hasn't a more descriptive invitation (five in my major, 4-4
 /// majors, five of opener's minor) bids 2NT, balanced or not.
 #[must_use]
-pub fn notrump_invite() -> FixedNode {
+pub fn notrump_invite(bands: &Bands) -> FixedNode {
+    let bands = *bands;
     GenericNode::new("1m-1y-1NT: 2NT")
-        .notes("11-12 HCP without a more descriptive invitation: opener bids 3NT with 13-14.")
+        .notes(format!("{} HCP without a more descriptive invitation: opener bids 3NT with {}.", bands.responder_invite, bands.opener_low))
         .available(after_minor_notrump())
         .bid(2, Strain::Notrump)
-        .when(responder_invite())
+        .when(bands.responder_invite())
         .invites(NOTRUMP)
 }
 
@@ -262,13 +272,14 @@ const MINIMUM_REBIDS: [&str; 2] = [MINOR_SECOND_SUIT, MINOR_REBID];
 /// Like new minor forcing, it settles game and asks opener to describe:
 /// support for my major, a stopper in the fourth suit, or neither.
 #[must_use]
-pub fn fourth_suit_forcing() -> SuitedNode {
+pub fn fourth_suit_forcing(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("fourth suit forcing")
-        .notes("13+ HCP, after opener showed a second suit: game forcing, says nothing about the suit.")
+        .notes(format!("{} HCP, after opener showed a second suit: game forcing, says nothing about the suit.", bands.responder_game_force))
         .available(after(Role::Responder, &[MINOR_SECOND_SUIT]).and(last_bid_was(Who::Me, "major 1-over-1")))
         .for_each_suit(SuitRole::Unbid)
         .bid_cheapest(SUIT)
-        .when(|_| responder_game_force())
+        .when(move |_| bands.responder_game_force())
         .forcing(Forcing::Game)
         .artificial()
 }
@@ -290,13 +301,14 @@ pub fn fourth_suit_support() -> SuitedNode {
 
 /// Over the fourth suit: notrump with it stopped
 #[must_use]
-pub fn fourth_suit_notrump() -> FixedNode {
+pub fn fourth_suit_notrump(bands: &Bands) -> FixedNode {
+    let bands = *bands;
     GenericNode::new("FSF: notrump")
-        .notes("12-14 HCP, semi-balanced: no singleton or void (balanced would have rebid 1NT).")
+        .notes(format!("{} HCP, semi-balanced: no singleton or void (balanced would have rebid 1NT).", bands.minimum()))
         .available(after_fourth_suit())
         // 2NT only: over a 3-level fourth suit, 3NT is the generic game.
         .bid(2, Strain::Notrump)
-        .when(all(Suit::ASC.iter().map(|&suit| at_least(suit, 2)).chain([hcp(12..=14)]).collect()))
+        .when(all(Suit::ASC.iter().map(|&suit| at_least(suit, 2)).chain([bands.minimum().hands()]).collect()))
 }
 
 /// Over the fourth suit: neither, so rebid the opening minor
@@ -312,12 +324,13 @@ pub fn fourth_suit_minor() -> SuitedNode {
 
 /// 2NT over opener's minimum rebid: 11-12 without a known fit, inviting
 #[must_use]
-pub fn minimum_rebid_invite() -> FixedNode {
+pub fn minimum_rebid_invite(bands: &Bands) -> FixedNode {
+    let bands = *bands;
     GenericNode::new("1m-1y-rebid: 2NT")
-        .notes("11-12 HCP without a known fit: opener bids 3NT with 13-14.")
+        .notes(format!("{} HCP without a known fit: opener bids 3NT with {}.", bands.responder_invite, bands.opener_low))
         .available(after(Role::Responder, &MINIMUM_REBIDS))
         .bid(2, Strain::Notrump)
-        .when(responder_invite())
+        .when(bands.responder_invite())
         .invites(NOTRUMP)
 }
 
@@ -327,27 +340,29 @@ pub fn minimum_rebid_invite() -> FixedNode {
 
 /// Escape to my major: six of them
 #[must_use]
-pub fn escape_to_my_major() -> SuitedNode<[Suit; 2]> {
+pub fn escape_to_my_major(bands: &Bands) -> SuitedNode<[Suit; 2]> {
+    let bands = *bands;
     GenericNode::new("second suit: escape to my major")
-        .notes("6-10 HCP, a singleton or void in opener's second suit, and six in my major.")
+        .notes(format!("{} HCP, a singleton or void in opener's second suit, and six in my major.", bands.weak_response()))
         .available(after(Role::Responder, &[MINOR_SECOND_SUIT]))
         .for_each_suit(SuitRole::Own)
         .with_suit(SuitRole::PartnerLast)
         .bid_cheapest(SUIT)
-        .when(|[mine, theirs]| all(vec![hcp(..=10), at_least(mine, 6), not(at_least(theirs, 2))]))
+        .when(move |[mine, theirs]| all(vec![Points { min: 0, max: bands.responder_accept.max }.hands(), at_least(mine, 6), not(at_least(theirs, 2))]))
         .escapes(MAJOR)
 }
 
 /// Escape to opener's first suit: two of them
 #[must_use]
-pub fn escape_to_partners_first() -> SuitedNode<[Suit; 2]> {
+pub fn escape_to_partners_first(bands: &Bands) -> SuitedNode<[Suit; 2]> {
+    let bands = *bands;
     GenericNode::new("second suit: escape to opener's first suit")
-        .notes("6-10 HCP, a singleton or void in opener's second suit, and two in opener's first.")
+        .notes(format!("{} HCP, a singleton or void in opener's second suit, and two in opener's first.", bands.weak_response()))
         .available(after(Role::Responder, &[MINOR_SECOND_SUIT]))
         .for_each_suit(SuitRole::PartnerFirst)
         .with_suit(SuitRole::PartnerLast)
         .bid_cheapest(SUIT)
-        .when(|[first, theirs]| all(vec![hcp(..=10), at_least(first, 2), not(at_least(theirs, 2))]))
+        .when(move |[first, theirs]| all(vec![Points { min: 0, max: bands.responder_accept.max }.hands(), at_least(first, 2), not(at_least(theirs, 2))]))
         .escapes(MAJOR)
 }
 
@@ -356,13 +371,17 @@ pub fn escape_to_partners_first() -> SuitedNode<[Suit; 2]> {
 
 /// The cheapest major opener stops: 16-17, inviting 3NT
 #[must_use]
-pub fn limit_stopper_invite() -> SuitedNode {
+pub fn limit_stopper_invite(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("minor limit: stopper invite")
-        .notes("16-17 HCP with a stopper in the major bid, hearts first: invites 3NT. Without one, pass.")
+        .notes(format!(
+            "{} HCP with a stopper in the major bid, hearts first: invites 3NT. Without one, pass.",
+            bands.minor_limit_invite
+        ))
         .available(after(Role::Opener, &[NOTRUMP_OVER_A_MINOR, MINOR_JUMP_RAISE]))
         .for_each_suit(SuitRole::Major)
         .bid_cheapest(SUIT)
-        .when(|suit| all(vec![hcp(16..=17), stopper(suit)]))
+        .when(move |suit| all(vec![bands.minor_limit_invite.hands(), stopper(suit)]))
         .discriminate_suits(vec![SuitDiscriminator::cheapest()])
         .artificial()
         .invites(NOTRUMP)
@@ -384,31 +403,32 @@ pub fn limit_stopper_decline() -> SuitedNode {
 
 /// Every node in these lines
 #[must_use]
-pub fn nodes() -> Vec<GenericNode> {
+pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
+    let bands = *bands;
     vec![
-        inverted_notrump().into(),
-        inverted_stopper().into(),
-        inverted_sign_off().into(),
-        inverted_game_stopper().into(),
-        stopper_sign_off().into(),
-        two_notrump_stopper().into(),
-        two_notrump_sign_off().into(),
-        five_card_invite().into(),
-        four_four_invite().into(),
-        four_four_decline().into(),
-        minor_invite().into(),
-        minor_invite_no_stopper().into(),
+        inverted_notrump(&bands).into(),
+        inverted_stopper(&bands).into(),
+        inverted_sign_off(&bands).into(),
+        inverted_game_stopper(&bands).into(),
+        stopper_sign_off(&bands).into(),
+        two_notrump_stopper(&bands).into(),
+        two_notrump_sign_off(&bands).into(),
+        five_card_invite(&bands).into(),
+        four_four_invite(&bands).into(),
+        four_four_decline(&bands).into(),
+        minor_invite(&bands).into(),
+        minor_invite_no_stopper(&bands).into(),
         no_stopper_escape().into(),
-        notrump_invite().into(),
-        fourth_suit_forcing().into(),
+        notrump_invite(&bands).into(),
+        fourth_suit_forcing(&bands).into(),
         fourth_suit_support().into(),
-        fourth_suit_notrump().into(),
+        fourth_suit_notrump(&bands).into(),
         fourth_suit_minor().into(),
-        minimum_rebid_invite().into(),
-        escape_to_my_major().into(),
-        limit_stopper_invite().into(),
+        minimum_rebid_invite(&bands).into(),
+        escape_to_my_major(&bands).into(),
+        limit_stopper_invite(&bands).into(),
         limit_stopper_decline().into(),
-        escape_to_partners_first().into(),
+        escape_to_partners_first(&bands).into(),
     ]
 }
 
@@ -447,6 +467,6 @@ pub fn discriminators() -> Vec<Discriminator> {
 
 /// This block's nodes and discriminators, as a package
 #[must_use]
-pub fn package() -> crate::system::author::Authored {
-    crate::system::author::Authored::new(nodes(), discriminators())
+pub fn package(bands: &Bands) -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(bands), discriminators())
 }

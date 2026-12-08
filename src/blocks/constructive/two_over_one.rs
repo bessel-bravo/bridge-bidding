@@ -22,7 +22,8 @@
 use crate::system::available::after;
 use crate::abstractions::knowledge::fit;
 use crate::abstractions::private::ShapeClass;
-use crate::abstractions::vocabulary::{at_least, exactly, hcp, shape};
+use super::strength::Bands;
+use crate::abstractions::vocabulary::{at_least, exactly, shape};
 use crate::constraint::{Pred, all, always, any, not};
 use crate::system::author::{
     Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
@@ -197,13 +198,14 @@ pub fn waiting_support() -> SuitedNode {
 
 /// 3 of the major: extras, slam interest
 #[must_use]
-pub fn jacoby_extras() -> SuitedNode {
+pub fn jacoby_extras(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("Jacoby: extras")
-        .notes("15+ HCP: slam interest. Slam bidding is to come; responder bids game.")
+        .notes(format!("{} HCP: slam interest. Slam bidding is to come; responder bids game.", bands.extras()))
         .available(after(Role::Opener, &[JACOBY]))
         .for_each_suit(SuitRole::Own)
         .bid(3, SUIT)
-        .when(|_| hcp(15..))
+        .when(move |_| bands.extras().hands())
         .forcing(Forcing::Game)
 }
 
@@ -214,7 +216,8 @@ pub fn jacoby_extras() -> SuitedNode {
 
 /// Every node in these lines
 #[must_use]
-pub fn nodes() -> Vec<GenericNode> {
+pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
+    let bands = *bands;
     vec![
         raise_major().into(),
         six_card_rebid().into(),
@@ -226,7 +229,7 @@ pub fn nodes() -> Vec<GenericNode> {
         waiting().into(),
         waiting_six_cards().into(),
         waiting_support().into(),
-        jacoby_extras().into(),
+        jacoby_extras(&bands).into(),
     ]
 }
 
@@ -250,6 +253,6 @@ pub fn discriminators() -> Vec<Discriminator> {
 
 /// This block's nodes and discriminators, as a package
 #[must_use]
-pub fn package() -> crate::system::author::Authored {
-    crate::system::author::Authored::new(nodes(), discriminators())
+pub fn package(bands: &Bands) -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(bands), discriminators())
 }

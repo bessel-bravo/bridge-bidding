@@ -158,8 +158,8 @@ fn forcing_bids_without_continuations_are_caught_by_outcome() {
 
 #[test]
 fn a_forcing_bid_without_the_points_is_caught() {
-    let mut nodes = opening::nodes();
-    nodes.extend(bridge_bidding::blocks::weak_twos::openings::natural().nodes);
+    let mut nodes = opening::nodes(&opening::Params::default());
+    nodes.extend(bridge_bidding::blocks::weak_twos::openings::natural(&bridge_bidding::blocks::weak_twos::openings::Params::default()).nodes);
     nodes.push(
         GenericNode::new("weak forcing raise")
             .available(role(Role::Responder).and(opening_was("weak opening")).and(!has_bid(Who::Me)))

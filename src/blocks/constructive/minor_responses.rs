@@ -7,7 +7,8 @@ use crate::system::author::{FixedNode, Forcing, GenericNode, SUIT, SuitRole, Sui
 use crate::system::available::{Available, has_bid, opening_was, role};
 use crate::system::view::{Role, Who};
 use crate::abstractions::private::ShapeClass;
-use crate::abstractions::vocabulary::{at_least, hcp, shape};
+use super::strength::Bands;
+use crate::abstractions::vocabulary::{Points, at_least, shape};
 use crate::constraint::all;
 use contract_bridge::Strain;
 use crate::blocks::constructive::openings::MINOR_OPENING;
@@ -31,33 +32,35 @@ fn first_response_to_a_minor() -> Available {
 
 /// 2 of opener's minor: 11+, 4+ support
 #[must_use]
-pub fn inverted_minor() -> SuitedNode {
+pub fn inverted_minor(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new(INVERTED_MINOR)
-        .notes("11+ HCP with 4+ cards in opener's minor.")
+        .notes(format!("{} HCP with 4+ cards in opener's minor.", bands.invitational()))
         .available(first_response_to_a_minor())
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(2, SUIT)
-        .when(|suit| all(vec![hcp(11..), at_least(suit, 4)]))
+        .when(move |suit| all(vec![bands.invitational().hands(), at_least(suit, 4)]))
         .forcing(Forcing::OneRound)
 }
 
 /// 3 of opener's minor: 6-10, 5+ support
 #[must_use]
-pub fn minor_jump_raise() -> SuitedNode {
+pub fn minor_jump_raise(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new(MINOR_JUMP_RAISE)
-        .notes("6-10 HCP with 5+ cards in opener's minor.")
+        .notes(format!("{} HCP with 5+ cards in opener's minor.", bands.weak_response()))
         .available(first_response_to_a_minor())
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(3, SUIT)
-        .when(|suit| all(vec![hcp(6..=10), at_least(suit, 5)]))
+        .when(move |suit| all(vec![bands.weak_response().hands(), at_least(suit, 5)]))
 }
 
-fn notrump(name: &str, notes: &str, level: u8, range: core::ops::RangeInclusive<u8>) -> FixedNode {
+fn notrump(name: &str, notes: &str, level: u8, range: Points) -> FixedNode {
     GenericNode::new(name)
         .notes(notes)
         .available(first_response_to_a_minor())
         .bid(level, Strain::Notrump)
-        .when(all(vec![hcp(range), shape(ShapeClass::Balanced)]))
+        .when(all(vec![range.hands(), shape(ShapeClass::Balanced)]))
 }
 
 /// 1NT over a minor: 6-10, any shape
@@ -66,33 +69,36 @@ fn notrump(name: &str, notes: &str, level: u8, range: core::ops::RangeInclusive<
 /// the 6-10 hands with nothing else to say (6-10 with long clubs over 1♦,
 /// say).  Might be refined later.
 #[must_use]
-pub fn one_notrump() -> FixedNode {
+pub fn one_notrump(bands: &Bands) -> FixedNode {
+    let bands = *bands;
     GenericNode::new(NOTRUMP_OVER_A_MINOR)
-        .notes("6-10 HCP, any shape: whatever has no other response.")
+        .notes(format!("{} HCP, any shape: whatever has no other response.", bands.weak_response()))
         .available(first_response_to_a_minor())
         .bid(1, Strain::Notrump)
-        .when(hcp(6..=10))
+        .when(bands.weak_response().hands())
 }
 
 /// 2NT over a minor: balanced, 11-12
 #[must_use]
-pub fn two_notrump() -> FixedNode {
-    notrump("2NT over a minor", "Balanced, 11-12 HCP.", 2, 11..=12).invites(crate::system::goal::Goal::NotrumpGame)
+pub fn two_notrump(bands: &Bands) -> FixedNode {
+    let bands = *bands;
+    notrump("2NT over a minor", &format!("Balanced, {} HCP.", bands.responder_invite), 2, bands.responder_invite).invites(crate::system::goal::Goal::NotrumpGame)
 }
 
 /// Every minor response node
 #[must_use]
-pub fn nodes() -> Vec<GenericNode> {
+pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
+    let bands = *bands;
     vec![
-        inverted_minor().into(),
-        minor_jump_raise().into(),
-        one_notrump().into(),
-        two_notrump().into(),
+        inverted_minor(&bands).into(),
+        minor_jump_raise(&bands).into(),
+        one_notrump(&bands).into(),
+        two_notrump(&bands).into(),
     ]
 }
 
 /// This block's nodes and discriminators, as a package
 #[must_use]
-pub fn package() -> crate::system::author::Authored {
-    crate::system::author::Authored::new(nodes(), Vec::new())
+pub fn package(bands: &Bands) -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(bands), Vec::new())
 }

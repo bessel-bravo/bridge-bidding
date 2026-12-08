@@ -18,7 +18,7 @@
 //! a fit, else 3NT.
 
 use crate::system::available::after;
-use crate::abstractions::vocabulary::{at_least, exactly, hcp};
+use crate::abstractions::vocabulary::{Points, at_least, exactly};
 use crate::constraint::{Pred, all, any, not};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SUIT_ABOVE, SuitRole, SuitedNode};
 use crate::system::available::{Available, opening_was};
@@ -34,27 +34,77 @@ use crate::blocks::notrump::stayman_transfers::{TRANSFER, TRANSFER_COMPLETION};
 const MAJOR: Goal = Goal::MajorGame;
 const NOTRUMP: Goal = Goal::NotrumpGame;
 
-/// 8-9: invites opposite 15-17
-fn invite() -> Pred {
-    hcp(8..=9)
+/// The notrump ranges the continuations answer: this block's parameters
+///
+/// Every other number follows from them and game at 25: over 1NT, responder
+/// invites with what makes 24-25 opposite it, and opener declines with its
+/// minimum; Stayman over each notrump starts where game is possible.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Params {
+    /// The 1NT opening (and overcall)
+    pub one_notrump: Points,
+    /// The 2NT opening
+    pub two_notrump: Points,
+    /// The multi's strong arm, rebidding 2NT
+    pub strong: Points,
 }
 
-/// 15: declines an invitation
-fn decline() -> Pred {
-    hcp(..=15)
+impl Default for Params {
+    /// Leo's: 15-17, 20-21, 22-23
+    fn default() -> Self {
+        Self { one_notrump: Points::range(15, 17), two_notrump: Points::range(20, 21), strong: Points::range(22, 23) }
+    }
+}
+
+/// Combined HCP for game
+const GAME: u8 = 25;
+
+impl Params {
+    fn one(&self) -> (u8, u8) {
+        (self.one_notrump.min, self.one_notrump.max.unwrap_or(self.one_notrump.min))
+    }
+
+    /// Inviting over 1NT: 8-9 opposite 15-17
+    fn invite(&self) -> Points {
+        let (min, max) = self.one();
+        Points::range(GAME - max, GAME - min - 1)
+    }
+
+    /// Opener declining an invitation: 15, the minimum
+    fn decline(&self) -> Points {
+        Points::up_to(self.one().0)
+    }
+
+    /// Opener accepting: 16-17
+    fn accept(&self) -> Points {
+        let (min, max) = self.one();
+        Points::range(min + 1, max)
+    }
+
+    /// The super accept's strength: 17, the maximum
+    fn maximum(&self) -> Points {
+        Points::from(self.one().1)
+    }
+
+    /// Stayman over a notrump of this range: from where game is possible
+    fn stayman_from(range: Points) -> Points {
+        Points::from(GAME.saturating_sub(range.max.unwrap_or(range.min)))
+    }
 }
 
 /// What Stayman needs over each notrump: the entries for [`stayman_transfers::after`](super::stayman_transfers::after)
 #[must_use]
-pub fn stayman() -> Vec<(&'static str, &'static str, Pred)> {
+pub fn stayman(params: &Params) -> Vec<(&'static str, &'static str, Pred)> {
+    let invite = params.invite();
+    let one = all(vec![Points::from(invite.min).hands(), any(vec![four_card_major(), invite.hands()])]);
     vec![
-        (ONE_NOTRUMP, "Stayman", all(vec![hcp(8..), any(vec![four_card_major(), invite()])])),
-        (TWO_NOTRUMP, "2NT Stayman", all(vec![hcp(4..), four_card_major()])),
+        (ONE_NOTRUMP, "Stayman", one.clone()),
+        (TWO_NOTRUMP, "2NT Stayman", all(vec![Params::stayman_from(params.two_notrump).hands(), four_card_major()])),
         // The multi's strong arm, 22-23 balanced (2♦-P-2♥-P-2NT): system on.
-        (MULTI_STRONG_REBID, "multi 2NT Stayman", all(vec![hcp(2..), four_card_major()])),
+        (MULTI_STRONG_REBID, "multi 2NT Stayman", all(vec![Params::stayman_from(params.strong).hands(), four_card_major()])),
         // System on over a 1NT overcall: the same Stayman, with Leo's
         // continuations still to come (they follow the 1NT opening only).
-        (NOTRUMP_OVERCALL, "Stayman over 1NT overcall", all(vec![hcp(8..), any(vec![four_card_major(), invite()])])),
+        (NOTRUMP_OVERCALL, "Stayman over 1NT overcall", one),
     ]
 }
 
@@ -74,35 +124,35 @@ fn after_hearts() -> Available {
 
 /// 3♥: invites with four hearts
 #[must_use]
-pub fn hearts_raise_invite() -> FixedNode {
+pub fn hearts_raise_invite(params: &Params) -> FixedNode {
     GenericNode::new("1NT-2♣-2♥: 3♥")
-        .notes("8-9 HCP with four hearts: invites.")
+        .notes(format!("{} HCP with four hearts: invites.", params.invite()))
         .available(after_hearts())
         .bid(3, Strain::Hearts)
-        .when(all(vec![invite(), at_least(Suit::Hearts, 4)]))
+        .when(all(vec![params.invite().hands(), at_least(Suit::Hearts, 4)]))
         .invites(MAJOR)
 }
 
 /// 2NT: invites with four spades
 #[must_use]
-pub fn hearts_spades_invite() -> FixedNode {
+pub fn hearts_spades_invite(params: &Params) -> FixedNode {
     GenericNode::new("1NT-2♣-2♥: 2NT")
-        .notes("8-9 HCP with four spades and not four hearts: invites. Opener picks 4♠, 3NT, 3♠ or pass.")
+        .notes(format!("{} HCP with four spades and not four hearts: invites. Opener picks 4♠, 3NT, 3♠ or pass.", params.invite()))
         .available(after_hearts())
         .bid(2, Strain::Notrump)
-        .when(all(vec![invite(), at_least(Suit::Spades, 4), not(at_least(Suit::Hearts, 4))]))
+        .when(all(vec![params.invite().hands(), at_least(Suit::Spades, 4), not(at_least(Suit::Hearts, 4))]))
         .invites(MAJOR)
         .artificial()
 }
 
 /// 2♠: invites with neither major
 #[must_use]
-pub fn hearts_no_major_invite() -> FixedNode {
+pub fn hearts_no_major_invite(params: &Params) -> FixedNode {
     GenericNode::new("1NT-2♣-2♥: 2♠")
-        .notes("8-9 HCP with no 4-card major: invites. Opener bids 3NT or 2NT.")
+        .notes(format!("{} HCP with no 4-card major: invites. Opener bids 3NT or 2NT.", params.invite()))
         .available(after_hearts())
         .bid(2, Strain::Spades)
-        .when(all(vec![invite(), not(four_card_major())]))
+        .when(all(vec![params.invite().hands(), not(four_card_major())]))
         .invites(NOTRUMP)
         .artificial()
 }
@@ -113,23 +163,23 @@ fn after_spades_invite() -> Available {
 
 /// Over 2NT (spades): 3♠ with four spades and 15, to play
 #[must_use]
-pub fn decline_in_spades() -> FixedNode {
+pub fn decline_in_spades(params: &Params) -> FixedNode {
     GenericNode::new("1NT-2♣-2♥-2NT: 3♠")
-        .notes("15 HCP with four spades: declines, in the fit. Without four spades, pass.")
+        .notes(format!("{} HCP with four spades: declines, in the fit. Without four spades, pass.", params.one().0))
         .available(after_spades_invite())
         .bid(3, Strain::Spades)
-        .when(all(vec![decline(), at_least(Suit::Spades, 4)]))
+        .when(all(vec![params.decline().hands(), at_least(Suit::Spades, 4)]))
         .declines(MAJOR)
 }
 
 /// Over 2♠ (no major): 2NT with 15
 #[must_use]
-pub fn decline_no_major() -> FixedNode {
+pub fn decline_no_major(params: &Params) -> FixedNode {
     GenericNode::new("1NT-2♣-2♥-2♠: 2NT")
-        .notes("15 HCP: declines.")
+        .notes(format!("{} HCP: declines.", params.one().0))
         .available(over_one(Role::Opener, &["1NT-2♣-2♥: 2♠"]))
         .bid(2, Strain::Notrump)
-        .when(decline())
+        .when(params.decline().hands())
         .declines(NOTRUMP)
 }
 
@@ -142,12 +192,12 @@ fn after_spades() -> Available {
 
 /// 3♠: invites with four spades
 #[must_use]
-pub fn spades_raise_invite() -> FixedNode {
+pub fn spades_raise_invite(params: &Params) -> FixedNode {
     GenericNode::new("1NT-2♣-2♠: 3♠")
-        .notes("8-9 HCP with four spades: invites.")
+        .notes(format!("{} HCP with four spades: invites.", params.invite()))
         .available(after_spades())
         .bid(3, Strain::Spades)
-        .when(all(vec![invite(), at_least(Suit::Spades, 4)]))
+        .when(all(vec![params.invite().hands(), at_least(Suit::Spades, 4)]))
         .invites(MAJOR)
 }
 
@@ -156,49 +206,58 @@ const NO_FIT_YET: [&str; 2] = ["Stayman: spades", "Stayman: no major"];
 /// 2♥ or 2♠ over 2♦: invites with four in the other major
 ///
 /// 2♥ shows spades and 2♠ hearts, so opener, who has neither, bids notrump.
-fn diamonds_major_invite(name: &str, strain: Strain, major: Suit) -> FixedNode {
+fn diamonds_major_invite(params: &Params, name: &str, strain: Strain, major: Suit) -> FixedNode {
     GenericNode::new(name)
-        .notes(format!("8-9 HCP with four {major}: invites. Opener bids 3NT with 16-17, 2NT with 15."))
+        .notes(format!(
+            "{} HCP with four {major}: invites. Opener bids 3NT with {}, 2NT with {}.",
+            params.invite(),
+            params.accept(),
+            params.one().0
+        ))
         .available(over_one(Role::Responder, &["Stayman: no major"]))
         .bid(2, strain)
-        .when(all(vec![invite(), at_least(major, 4)]))
+        .when(all(vec![params.invite().hands(), at_least(major, 4)]))
         .invites(NOTRUMP)
         .artificial()
 }
 
 /// 1NT-2♣-2♦-2♥: invites with spades
 #[must_use]
-pub fn diamonds_spades_invite() -> FixedNode {
-    diamonds_major_invite("1NT-2♣-2♦: 2♥", Strain::Hearts, Suit::Spades)
+pub fn diamonds_spades_invite(params: &Params) -> FixedNode {
+    diamonds_major_invite(params, "1NT-2♣-2♦: 2♥", Strain::Hearts, Suit::Spades)
 }
 
 /// 1NT-2♣-2♦-2♠: invites with hearts
 #[must_use]
-pub fn diamonds_hearts_invite() -> FixedNode {
-    diamonds_major_invite("1NT-2♣-2♦: 2♠", Strain::Spades, Suit::Hearts)
+pub fn diamonds_hearts_invite(params: &Params) -> FixedNode {
+    diamonds_major_invite(params, "1NT-2♣-2♦: 2♠", Strain::Spades, Suit::Hearts)
 }
 
 const DIAMONDS_MAJOR_INVITES: [&str; 2] = ["1NT-2♣-2♦: 2♥", "1NT-2♣-2♦: 2♠"];
 
 /// Over 2♥ or 2♠ after 2♦: 2NT with 15
 #[must_use]
-pub fn decline_diamonds_major() -> FixedNode {
+pub fn decline_diamonds_major(params: &Params) -> FixedNode {
     GenericNode::new("1NT-2♣-2♦-2M: 2NT")
-        .notes("15 HCP: declines.")
+        .notes(format!("{} HCP: declines.", params.one().0))
         .available(over_one(Role::Opener, &DIAMONDS_MAJOR_INVITES))
         .bid(2, Strain::Notrump)
-        .when(decline())
+        .when(params.decline().hands())
         .declines(NOTRUMP)
 }
 
 /// 2NT over 2♠ or 2♦: invites without a fit found
 #[must_use]
-pub fn stayman_notrump_invite() -> FixedNode {
+pub fn stayman_notrump_invite(params: &Params) -> FixedNode {
     GenericNode::new("1NT-2♣: 2NT")
-        .notes("8-9 HCP without a fit in opener's major (over 2♦, without a major): invites. Opener bids 3NT with 16-17.")
+        .notes(format!(
+            "{} HCP without a fit in opener's major (over 2♦, without a major): invites. Opener bids 3NT with {}.",
+            params.invite(),
+            params.accept()
+        ))
         .available(over_one(Role::Responder, &NO_FIT_YET))
         .bid(2, Strain::Notrump)
-        .when(invite())
+        .when(params.invite().hands())
         .invites(NOTRUMP)
 }
 
@@ -207,15 +266,16 @@ pub fn stayman_notrump_invite() -> FixedNode {
 
 /// The super accept: a jump in partner's major, 17 with four of it
 #[must_use]
-pub fn super_accept() -> SuitedNode {
+pub fn super_accept(params: &Params) -> SuitedNode {
+    let maximum = params.maximum();
     GenericNode::new("transfer super accept")
-        .notes("17 HCP with four cards in partner's major: completes the transfer a level higher.")
+        .notes(format!("{} HCP with four cards in partner's major: completes the transfer a level higher.", params.one().1))
         .available(over_one(Role::Opener, &[TRANSFER]))
         .for_each_suit(SuitRole::PartnerLast)
         .bid_jump(1, SUIT_ABOVE)
-        .when(|suit| {
+        .when(move |suit| {
             let major = if suit == Suit::Diamonds { Suit::Hearts } else { Suit::Spades };
-            all(vec![hcp(17..), at_least(major, 4)])
+            all(vec![maximum.hands(), at_least(major, 4)])
         })
 }
 
@@ -223,7 +283,13 @@ fn after_completion() -> Available {
     over_one(Role::Responder, &[TRANSFER_COMPLETION])
 }
 
-fn transfer_continuation(name: &str, notes: &str, level: u8, strain: Option<Strain>, when: fn(Suit) -> Pred) -> SuitedNode {
+fn transfer_continuation(
+    name: &str,
+    notes: &str,
+    level: u8,
+    strain: Option<Strain>,
+    when: impl Fn(Suit) -> Pred + Send + Sync + 'static,
+) -> SuitedNode {
     let node = GenericNode::new(name).notes(notes).available(after_completion()).for_each_suit(SuitRole::PartnerLast);
     match strain {
         Some(strain) => node.bid(level, strain),
@@ -234,28 +300,37 @@ fn transfer_continuation(name: &str, notes: &str, level: u8, strain: Option<Stra
 
 /// 2NT: five cards, 8-9, inviting
 #[must_use]
-pub fn transfer_notrump_invite() -> SuitedNode {
+pub fn transfer_notrump_invite(params: &Params) -> SuitedNode {
+    let invite = params.invite();
     transfer_continuation(
         "transfer: 2NT",
-        "8-9 HCP with five cards: invites. Opener picks 4M, 3NT, 3M or pass.",
+        &format!("{invite} HCP with five cards: invites. Opener picks 4M, 3NT, 3M or pass."),
         2,
         Some(Strain::Notrump),
-        |suit| all(vec![invite(), exactly(suit, 5)]),
+        move |suit| all(vec![invite.hands(), exactly(suit, 5)]),
     )
     .invites(MAJOR)
 }
 
 /// 3M: six cards, 8-9, inviting
 #[must_use]
-pub fn transfer_raise_invite() -> SuitedNode {
-    transfer_continuation("transfer: 3M", "8-9 HCP with six or more: invites.", 3, None, |suit| {
-        all(vec![invite(), at_least(suit, 6)])
+pub fn transfer_raise_invite(params: &Params) -> SuitedNode {
+    let invite = params.invite();
+    transfer_continuation("transfer: 3M", &format!("{invite} HCP with six or more: invites."), 3, None, move |suit| {
+        all(vec![invite.hands(), at_least(suit, 6)])
     })
     .invites(MAJOR)
 }
 
 /// Over 2NT, 3M, or 3NT: 4M with a fit and enough
-fn opener_after_transfer(name: &str, notes: &str, nodes: &[&str], level: u8, strain: Option<Strain>, when: fn(Suit) -> Pred) -> SuitedNode {
+fn opener_after_transfer(
+    name: &str,
+    notes: &str,
+    nodes: &[&str],
+    level: u8,
+    strain: Option<Strain>,
+    when: impl Fn(Suit) -> Pred + Send + Sync + 'static,
+) -> SuitedNode {
     let node = GenericNode::new(name)
         .notes(notes)
         .available(over_one(Role::Opener, nodes))
@@ -270,9 +345,11 @@ fn opener_after_transfer(name: &str, notes: &str, nodes: &[&str], level: u8, str
 
 /// Over the transfer's 2NT: 3M with three and 15
 #[must_use]
-pub fn transfer_invite_decline() -> SuitedNode {
-    opener_after_transfer("transfer 2NT: 3M", "15 HCP with three: declines, in the fit. With two, pass.", &["transfer: 2NT"], 3, None, |suit| {
-        all(vec![decline(), at_least(suit, 3)])
+pub fn transfer_invite_decline(params: &Params) -> SuitedNode {
+    let decline = params.decline();
+    let notes = format!("{} HCP with three: declines, in the fit. With two, pass.", params.one().0);
+    opener_after_transfer("transfer 2NT: 3M", &notes, &["transfer: 2NT"], 3, None, move |suit| {
+        all(vec![decline.hands(), at_least(suit, 3)])
     })
     .declines(MAJOR)
 }
@@ -284,22 +361,22 @@ pub fn transfer_invite_decline() -> SuitedNode {
 
 /// Every node in these lines
 #[must_use]
-pub fn nodes() -> Vec<GenericNode> {
+pub fn nodes(params: &Params) -> Vec<GenericNode> {
     vec![
-        hearts_raise_invite().into(),
-        hearts_spades_invite().into(),
-        hearts_no_major_invite().into(),
-        decline_in_spades().into(),
-        decline_no_major().into(),
-        spades_raise_invite().into(),
-        stayman_notrump_invite().into(),
-        diamonds_spades_invite().into(),
-        diamonds_hearts_invite().into(),
-        decline_diamonds_major().into(),
-        super_accept().into(),
-        transfer_notrump_invite().into(),
-        transfer_raise_invite().into(),
-        transfer_invite_decline().into(),
+        hearts_raise_invite(params).into(),
+        hearts_spades_invite(params).into(),
+        hearts_no_major_invite(params).into(),
+        decline_in_spades(params).into(),
+        decline_no_major(params).into(),
+        spades_raise_invite(params).into(),
+        stayman_notrump_invite(params).into(),
+        diamonds_spades_invite(params).into(),
+        diamonds_hearts_invite(params).into(),
+        decline_diamonds_major(params).into(),
+        super_accept(params).into(),
+        transfer_notrump_invite(params).into(),
+        transfer_raise_invite(params).into(),
+        transfer_invite_decline(params).into(),
     ]
 }
 
@@ -318,6 +395,6 @@ pub fn discriminators() -> Vec<Discriminator> {
 
 /// This block's nodes and discriminators, as a package
 #[must_use]
-pub fn package() -> crate::system::author::Authored {
-    crate::system::author::Authored::new(nodes(), discriminators())
+pub fn package(params: &Params) -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(params), discriminators())
 }

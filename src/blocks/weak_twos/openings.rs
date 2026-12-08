@@ -20,7 +20,7 @@
 //! TODO: 3NT to play, which might unify with other paths' to-play game rules.
 
 use crate::abstractions::private::ShapeClass;
-use crate::abstractions::vocabulary::{at_least, exactly, hcp, shape};
+use crate::abstractions::vocabulary::{Points, at_least, exactly, shape};
 use crate::constraint::{Pred, all, always, any, named};
 use crate::system::author::{
     Authored, Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
@@ -38,27 +38,56 @@ pub const WEAK_FIVE_FOUR: &str = "weak five-four";
 
 /// Natural weak twos: 2♦, 2♥ and 2♠
 #[must_use]
-pub fn natural() -> Authored {
-    Authored::new(vec![natural_weak_two().into()], Vec::new())
+pub fn natural(params: &Params) -> Authored {
+    Authored::new(vec![natural_weak_two(params).into()], Vec::new())
 }
 
 /// The multi 2♦, with 5-4 weak twos in the majors
 #[must_use]
-pub fn multi() -> Authored {
-    let mut nodes: Vec<GenericNode> = vec![multi_opening().into(), weak_five_four().into()];
-    nodes.extend(multi_responses());
+pub fn multi(params: &Params) -> Authored {
+    let mut nodes: Vec<GenericNode> = vec![multi_opening(params).into(), weak_five_four(params).into()];
+    nodes.extend(multi_responses(params));
     Authored::new(nodes, multi_discriminators())
+}
+
+/// The weak twos' HCP: this block's parameters
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Params {
+    /// A weak two
+    pub weak: Points,
+    /// The multi's strong arm, balanced
+    pub strong: Points,
+    /// Responder's 2NT ask over the multi
+    pub ask: Points,
+    /// Answering the ask: a minimum, then a maximum
+    pub minimum: Points,
+    /// Answering the ask: a maximum
+    pub maximum: Points,
+}
+
+impl Default for Params {
+    /// Leo's: 6-11, the strong arm 22-23, the ask 15+, minimum 6-8, maximum 9-11
+    fn default() -> Self {
+        Self {
+            weak: Points::range(6, 11),
+            strong: Points::range(22, 23),
+            ask: Points::from(15),
+            minimum: Points::range(6, 8),
+            maximum: Points::range(9, 11),
+        }
+    }
 }
 
 /// A natural weak two: 6-11, and 6+ in the suit, in any suit but clubs
 #[must_use]
-pub fn natural_weak_two() -> SuitedNode {
+pub fn natural_weak_two(params: &Params) -> SuitedNode {
+    let weak = params.weak;
     GenericNode::new("weak opening")
-        .notes("6-11 HCP and 6+ cards in the suit.")
+        .notes(format!("{weak} HCP and 6+ cards in the suit."))
         .available(role(Role::Unopened))
         .for_each_suit(SuitRole::Except(Suit::Clubs))
         .bid(2, SUIT)
-        .when(weak_in)
+        .when(move |suit| weak_in(weak, suit))
         .discriminate_suits(longest_then_higher())
 }
 
@@ -66,39 +95,44 @@ pub fn natural_weak_two() -> SuitedNode {
 ///
 /// Weak hands with 6+ in a major open the multi 2♦ instead.
 #[must_use]
-pub fn weak_five_four() -> SuitedNode {
+pub fn weak_five_four(params: &Params) -> SuitedNode {
+    let weak = params.weak;
     GenericNode::new(WEAK_FIVE_FOUR)
-        .notes("6-11 HCP, exactly 5 cards in the major, and 4+ cards in another suit.")
+        .notes(format!("{weak} HCP, exactly 5 cards in the major, and 4+ cards in another suit."))
         .available(role(Role::Unopened))
         .for_each_suit(SuitRole::Major)
         .bid(2, SUIT)
-        .when(|suit| {
+        .when(move |suit| {
             let side = Suit::ASC.into_iter().filter(|other| *other != suit).map(|other| at_least(other, 4)).collect();
-            all(vec![hcp(6..=11), exactly(suit, 5), any(side)])
+            all(vec![weak.hands(), exactly(suit, 5), any(side)])
         })
         // 5-5 in the majors: hearts.  TODO: perhaps upgrade this hand; to discuss.
         .discriminate_suits(vec![SuitDiscriminator::lower_ranking()])
         .preemptive()
 }
 
-fn strong_balanced() -> Pred {
-    named("22-23 balanced", all(vec![hcp(22..=23), shape(ShapeClass::Balanced)]))
+fn strong_balanced(params: &Params) -> Pred {
+    named(format!("{} balanced", params.strong), all(vec![params.strong.hands(), shape(ShapeClass::Balanced)]))
 }
 
-fn weak_in(suit: Suit) -> Pred {
-    all(vec![hcp(6..=11), at_least(suit, 6)])
+fn weak_in(weak: Points, suit: Suit) -> Pred {
+    all(vec![weak.hands(), at_least(suit, 6)])
 }
 
 /// 2♦: 6-11 with 6+ hearts, or 6-11 with 6+ spades, or 22-23 balanced
 #[must_use]
-pub fn multi_opening() -> FixedNode {
-    let weak_major = named("a weak two in a major", any(vec![weak_in(Suit::Hearts), weak_in(Suit::Spades)]));
+pub fn multi_opening(params: &Params) -> FixedNode {
+    let weak = params.weak;
+    let weak_major = named("a weak two in a major", any(vec![weak_in(weak, Suit::Hearts), weak_in(weak, Suit::Spades)]));
 
     GenericNode::new(MULTI)
-        .notes("6-11 HCP with 6+ hearts, or 6-11 HCP with 6+ spades, or 22-23 HCP balanced.")
+        .notes(format!(
+            "{weak} HCP with 6+ hearts, or {weak} HCP with 6+ spades, or {} HCP balanced.",
+            params.strong
+        ))
         .available(role(Role::Unopened))
         .bid(2, Strain::Diamonds)
-        .when(any(vec![weak_major, strong_balanced()]))
+        .when(any(vec![weak_major, strong_balanced(params)]))
         .artificial()
 }
 
@@ -120,12 +154,12 @@ pub fn pass_or_correct() -> FixedNode {
 
 /// 2NT over the multi: 15+, asking
 #[must_use]
-pub fn ask() -> FixedNode {
+pub fn ask(params: &Params) -> FixedNode {
     GenericNode::new("multi ask")
-        .notes("15+ HCP: asks opener which major, and how strong.")
+        .notes(format!("{} HCP: asks opener which major, and how strong.", params.ask))
         .available(first_response())
         .bid(2, Strain::Notrump)
-        .when(hcp(15..))
+        .when(params.ask.hands())
         .forcing(Forcing::OneRound)
         .artificial()
 }
@@ -148,43 +182,44 @@ pub fn correct_to_spades() -> FixedNode {
 
 /// Over 2♥, 2NT: the strong balanced hand
 #[must_use]
-pub fn strong_rebid() -> FixedNode {
+pub fn strong_rebid(params: &Params) -> FixedNode {
     GenericNode::new(MULTI_STRONG_REBID)
-        .notes("22-23 HCP balanced.")
+        .notes(format!("{} HCP balanced.", params.strong))
         .available(opener_after("multi pass or correct"))
         .bid(2, Strain::Notrump)
-        .when(strong_balanced())
+        .when(strong_balanced(params))
 }
 
 /// One answer to the 2NT ask: this suit, in this range
-fn answer(name: &str, strain: Strain, suit: Suit, range: core::ops::RangeInclusive<u8>) -> FixedNode {
+fn answer(name: &str, strain: Strain, suit: Suit, range: Points) -> FixedNode {
     GenericNode::new(name)
-        .notes(format!("6+ {suit}, {}-{} HCP.", range.start(), range.end()))
+        .notes(format!("6+ {suit}, {range} HCP."))
         .available(opener_after("multi ask"))
         .bid(3, strain)
-        .when(all(vec![hcp(range), at_least(suit, 6)]))
+        .when(all(vec![range.hands(), at_least(suit, 6)]))
 }
 
 /// Opener's answers to the 2NT ask
 #[must_use]
-pub fn answers() -> Vec<FixedNode> {
+pub fn answers(params: &Params) -> Vec<FixedNode> {
+    let (minimum, maximum) = (params.minimum, params.maximum);
     vec![
-        answer("multi ask: minimum hearts", Strain::Clubs, Suit::Hearts, 6..=8).artificial(),
-        answer("multi ask: minimum spades", Strain::Diamonds, Suit::Spades, 6..=8).artificial(),
-        answer("multi ask: maximum hearts", Strain::Hearts, Suit::Hearts, 9..=11),
-        answer("multi ask: maximum spades", Strain::Spades, Suit::Spades, 9..=11),
+        answer("multi ask: minimum hearts", Strain::Clubs, Suit::Hearts, minimum).artificial(),
+        answer("multi ask: minimum spades", Strain::Diamonds, Suit::Spades, minimum).artificial(),
+        answer("multi ask: maximum hearts", Strain::Hearts, Suit::Hearts, maximum),
+        answer("multi ask: maximum spades", Strain::Spades, Suit::Spades, maximum),
     ]
 }
 
 /// Every multi node after the opening
-fn multi_responses() -> Vec<GenericNode> {
+fn multi_responses(params: &Params) -> Vec<GenericNode> {
     let mut nodes: Vec<GenericNode> = vec![
         pass_or_correct().into(),
-        ask().into(),
+        ask(params).into(),
         correct_to_spades().into(),
-        strong_rebid().into(),
+        strong_rebid(params).into(),
     ];
-    nodes.extend(answers().into_iter().map(GenericNode::from));
+    nodes.extend(answers(params).into_iter().map(GenericNode::from));
     nodes
 }
 

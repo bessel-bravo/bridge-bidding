@@ -6,6 +6,7 @@ use super::private::{ShapeClass, is_second_suited};
 use super::state::{MAX_HCP, STOPPER_SUITS};
 use crate::constraint::{Pred, any, named};
 use contract_bridge::Suit;
+use core::fmt;
 use core::ops::{Bound, RangeBounds};
 use std::sync::Arc;
 
@@ -142,6 +143,66 @@ pub fn hcp(range: impl RangeBounds<u8>) -> Pred {
         (low, high) => format!("{low}-{high} HCP"),
     };
     Pred::classes(hcp_abstraction(), (low..=high).map(usize::from).collect(), label)
+}
+
+/// An HCP range, as a block's parameter: from a minimum, up to a maximum
+/// or open-ended
+///
+/// It's `Copy`, so nodes' `when` closures can keep it, and it's a range
+/// ([`RangeBounds`]), so it goes wherever a range does: [`hcp`], or a
+/// node's strength.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Points {
+    /// The fewest HCP
+    pub min: u8,
+    /// The most HCP, if there's a limit
+    pub max: Option<u8>,
+}
+
+impl Points {
+    /// From `min` to `max`, both included
+    #[must_use]
+    pub const fn range(min: u8, max: u8) -> Self {
+        Self { min, max: Some(max) }
+    }
+
+    /// From `min` up, with no limit
+    #[must_use]
+    pub const fn from(min: u8) -> Self {
+        Self { min, max: None }
+    }
+
+    /// Up to `max`, from nothing
+    #[must_use]
+    pub const fn up_to(max: u8) -> Self {
+        Self { min: 0, max: Some(max) }
+    }
+
+    /// The hands holding this many HCP
+    #[must_use]
+    pub fn hands(self) -> Pred {
+        hcp(self)
+    }
+}
+
+impl RangeBounds<u8> for Points {
+    fn start_bound(&self) -> Bound<&u8> {
+        Bound::Included(&self.min)
+    }
+
+    fn end_bound(&self) -> Bound<&u8> {
+        self.max.as_ref().map_or(Bound::Unbounded, Bound::Included)
+    }
+}
+
+impl fmt::Display for Points {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.max {
+            None => write!(f, "{}+", self.min),
+            Some(max) if max == self.min => write!(f, "{max}"),
+            Some(max) => write!(f, "{}-{max}", self.min),
+        }
+    }
 }
 
 /// A shape kind

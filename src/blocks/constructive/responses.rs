@@ -11,8 +11,9 @@ use crate::system::author::{
 };
 use crate::system::available::{Available, has_bid, opening_bid, opening_was, role};
 use super::openings::has_opening_length;
+use super::strength::Bands;
 use crate::system::view::{Role, Who};
-use crate::abstractions::vocabulary::{at_least, exactly, hcp};
+use crate::abstractions::vocabulary::{at_least, exactly};
 use crate::constraint::{all, never};
 use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::openings::{MAJOR_OPENING, MINOR_OPENING};
@@ -45,23 +46,26 @@ pub fn four_up_five_down() -> SuitDiscriminator {
     })
 }
 
-fn one_over_one(name: &str, notes: &str, suits: SuitRole) -> SuitedNode {
+fn one_over_one(bands: Bands, name: &str, notes: &str, suits: SuitRole) -> SuitedNode {
+    let response = bands.response();
     GenericNode::new(name)
-        .notes(notes)
+        .notes(format!("{response} HCP {notes}"))
         .available(first_response_to_one_of_a_suit())
         .for_each_suit(SuitRole::AboveOpening)
         .within(suits)
         .bid(1, SUIT)
-        .when(|suit| all(vec![hcp(6..), at_least(suit, 4)]))
+        .when(move |suit| all(vec![response.hands(), at_least(suit, 4)]))
         .forcing(Forcing::OneRound)
 }
 
 /// 1 of a major ranking above the opening suit: 6+, 4+ cards
 #[must_use]
-pub fn major_one_over_one() -> SuitedNode {
+pub fn major_one_over_one(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     one_over_one(
+        bands,
         "major 1-over-1",
-        "6+ HCP and 4+ cards in a major ranking above the opening suit, bid at the 1 level. \
+        "and 4+ cards in a major ranking above the opening suit, bid at the 1 level. \
          The longest major first; with 4-4, hearts; with 5-5, spades.",
         SuitRole::Major,
     )
@@ -70,23 +74,29 @@ pub fn major_one_over_one() -> SuitedNode {
 
 /// 1 of a minor ranking above the opening suit, which is only 1♦ over 1♣: 6+, 4+ cards
 #[must_use]
-pub fn minor_one_over_one() -> SuitedNode {
+pub fn minor_one_over_one(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     one_over_one(
+        bands,
         "minor 1-over-1",
-        "6+ HCP and 4+ cards in a minor ranking above the opening suit, bid at the 1 level: only 1♦ over 1♣.",
+        "and 4+ cards in a minor ranking above the opening suit, bid at the 1 level: only 1♦ over 1♣.",
         SuitRole::Minor,
     )
 }
 
 /// 2 of a new suit ranking below the opening suit: 13+, opening length
 #[must_use]
-pub fn two_over_one() -> SuitedNode {
+pub fn two_over_one(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new(TWO_OVER_ONE_RESPONSE)
-        .notes("13+ HCP and opening length in a suit ranking below the opening suit, bid at the 2 level.")
+        .notes(format!(
+            "{} HCP and opening length in a suit ranking below the opening suit, bid at the 2 level.",
+            bands.responder_game_force
+        ))
         .available(first_response_to_one_of_a_suit())
         .for_each_suit(SuitRole::BelowOpening)
         .bid(2, SUIT)
-        .when(|suit| all(vec![hcp(13..), has_opening_length(suit)]))
+        .when(move |suit| all(vec![bands.responder_game_force.hands(), has_opening_length(suit)]))
         // Longest suit, then higher-ranking.  An alternative is the opening
         // preference: a major before a minor, then higher-ranking before longer.
         // They only differ on 6-5 hands with a long minor and five hearts, which
@@ -97,28 +107,34 @@ pub fn two_over_one() -> SuitedNode {
 
 /// 2♦ over 1♣: the 2-over-1 when nothing ranks below the opening suit
 #[must_use]
-pub fn two_diamonds_over_one_club() -> FixedNode {
+pub fn two_diamonds_over_one_club(bands: &Bands) -> FixedNode {
+    let bands = *bands;
     GenericNode::new(TWO_DIAMONDS_OVER_CLUBS)
-        .notes("13+ HCP and opening length in diamonds. Plays the part of a 2-over-1, which 1♣ has no room for.")
+        .notes(format!(
+            "{} HCP and opening length in diamonds. Plays the part of a 2-over-1, which 1♣ has no room for.",
+            bands.responder_game_force
+        ))
         .available(first_response_to_one_of_a_suit().and(opening_bid("1C")))
         .bid(2, Strain::Diamonds)
-        .when(all(vec![hcp(13..), has_opening_length(Suit::Diamonds)]))
+        .when(all(vec![bands.responder_game_force.hands(), has_opening_length(Suit::Diamonds)]))
         .forcing(Forcing::Game)
 }
 
 /// A jump to 2 of a major ranking above the opening suit: 5-7, 6+ cards
 #[must_use]
-pub fn preemptive_major() -> SuitedNode {
+pub fn preemptive_major(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new(PREEMPTIVE_MAJOR)
-        .notes(
-            "5-7 HCP and 6+ cards in a major ranking above the opening suit, as a jump to the 2 level. \
+        .notes(format!(
+            "{} HCP and 6+ cards in a major ranking above the opening suit, as a jump to the 2 level. \
              Over 1♣, 2♦ is taken by the 2♦ over 1♣ response, so only majors pre-empt.",
-        )
+            bands.preemptive_major
+        ))
         .available(first_response_to_one_of_a_suit())
         .for_each_suit(SuitRole::AboveOpening)
         .within(SuitRole::Major)
         .bid(2, SUIT)
-        .when(|suit| all(vec![hcp(5..=7), at_least(suit, 6)]))
+        .when(move |suit| all(vec![bands.preemptive_major.hands(), at_least(suit, 6)]))
         .discriminate_suits(longest_then_higher())
         .preemptive()
 }
@@ -128,27 +144,32 @@ pub fn preemptive_major() -> SuitedNode {
 /// 1♥-3♦/3♣, 1♠-3♥/3♦/3♣ and 1♦-3♣.  An alternative would be to show these
 /// hands with 2NT; to be refined.
 #[must_use]
-pub fn invitational_jump() -> SuitedNode {
+pub fn invitational_jump(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("invitational jump")
-        .notes("11-12 HCP and 6+ cards in a suit ranking below the opening suit, as a jump to 3. With 6-6, the lower.")
+        .notes(format!(
+            "{} HCP and 6+ cards in a suit ranking below the opening suit, as a jump to 3. With 6-6, the lower.",
+            bands.responder_invite
+        ))
         .available(first_response_to_one_of_a_suit())
         .for_each_suit(SuitRole::BelowOpening)
         .bid(3, SUIT)
-        .when(|suit| all(vec![hcp(11..=12), at_least(suit, 6)]))
+        .when(move |suit| all(vec![bands.responder_invite.hands(), at_least(suit, 6)]))
         .discriminate_suits(vec![SuitDiscriminator::longest(), SuitDiscriminator::lower_ranking()])
         .invites(crate::system::goal::Goal::NotrumpGame)
 }
 
 /// Every response node shared by major and minor openings
 #[must_use]
-pub fn nodes() -> Vec<GenericNode> {
+pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
+    let bands = *bands;
     vec![
-        major_one_over_one().into(),
-        minor_one_over_one().into(),
-        two_over_one().into(),
-        two_diamonds_over_one_club().into(),
-        preemptive_major().into(),
-        invitational_jump().into(),
+        major_one_over_one(&bands).into(),
+        minor_one_over_one(&bands).into(),
+        two_over_one(&bands).into(),
+        two_diamonds_over_one_club(&bands).into(),
+        preemptive_major(&bands).into(),
+        invitational_jump(&bands).into(),
     ]
 }
 
@@ -232,6 +253,6 @@ pub fn discriminators() -> Vec<Discriminator> {
 
 /// This block's nodes and discriminators, as a package
 #[must_use]
-pub fn package() -> crate::system::author::Authored {
-    crate::system::author::Authored::new(nodes(), discriminators())
+pub fn package(bands: &Bands) -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(bands), discriminators())
 }

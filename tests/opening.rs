@@ -15,7 +15,7 @@ use contract_bridge::auction::Call;
 
 /// Leo's openings, with natural weak twos
 fn authored() -> bridge_bidding::system::author::Authored {
-    opening::package().with(bridge_bidding::blocks::weak_twos::openings::natural())
+    opening::package(&opening::Params::default()).with(bridge_bidding::blocks::weak_twos::openings::natural(&bridge_bidding::blocks::weak_twos::openings::Params::default()))
 }
 
 
@@ -210,4 +210,17 @@ fn typical_hands_open_as_expected() {
     assert_eq!(open("AK3.Q32.Q2.K5432"), "1♣"); // 5 clubs beat 2 diamonds
     assert_eq!(open("KQJ432.32.32.432"), "2♠");
     assert_eq!(open("KQJ432.2.QJ5432."), "2♠"); // 6-6: higher-ranking
+}
+
+/// A block's numbers are its parameters: a weak notrump opens 1NT with
+/// 12-14 instead of a one-level suit
+#[test]
+fn a_weak_notrump_is_a_parameter() {
+    let universe = Universe::new();
+    let weak = opening::Params { one_notrump: bridge_bidding::abstractions::vocabulary::Points::range(12, 14), ..opening::Params::default() };
+    let system = compile(&opening::package(&weak), &universe).system;
+    let state = HandState::of("KQ2.Q32.KJ32.Q32".parse().unwrap()).unwrap(); // 13, balanced
+    assert_eq!(system.choose(&[], &state).unwrap().call.to_string(), "1NT");
+    let standard = compile(&opening::package(&opening::Params::default()), &universe).system;
+    assert_eq!(standard.choose(&[], &state).unwrap().call.to_string(), "1♦");
 }
