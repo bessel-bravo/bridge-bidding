@@ -58,7 +58,8 @@ fn ambiguity_lists_the_discriminators_the_openings_need() {
     // Counts move whenever hand states widen, so only the findings are pinned.
     assert!(text.contains("major opening  1♠ vs 1♥: "), "{text}");
     assert!(text.contains("1NT opening vs major opening: "), "{text}");
-    assert!(text.contains("Never contested: no discriminator needed\n  1NT opening vs 2NT opening"), "{text}");
+    let never = &text[text.find("Never contested: no discriminator needed\n").expect("never contested")..];
+    assert!(never.contains("\n  1NT opening vs 2NT opening\n"), "{text}");
 }
 
 #[test]
@@ -104,7 +105,8 @@ fn bid_picks_a_call_and_says_why() {
 #[test]
 fn tree_says_which_nodes_are_available_and_why() {
     let text = stdout(&run(&["tree"]));
-    assert!(text.contains("  nodes available here:\n    1NT opening (when nobody has bid)"), "{text}");
+    assert!(text.contains("  nodes available here:\n"), "{text}");
+    assert!(text.contains("\n    1NT opening (when nobody has bid)\n"), "{text}");
 }
 
 #[test]

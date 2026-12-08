@@ -43,7 +43,7 @@ use crate::system::adjust::Cost;
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
 use crate::abstractions::vocabulary::{Points, at_least, longer};
 use crate::constraint::{Pred, all, always, any, never, not, partnership};
-use crate::system::author::{
+use crate::system::author::{PassKind, 
     Bound, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
     longest_then_higher,
 };
@@ -239,7 +239,7 @@ impl Answers {
             .available((self.available)())
             .for_each_suit(SuitRole::Opponent)
             .within(SuitRole::Contract)
-            .pass()
+            .pass(PassKind::Punitive)
             .when(move |theirs| all(vec![combined(between), at_least(theirs, 5)]))
             .contested()
     }

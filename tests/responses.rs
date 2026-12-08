@@ -31,8 +31,16 @@ fn offered(auction: &str) -> BTreeSet<(String, String)> {
         .rules
         .iter()
         .filter_map(|rule| Some((rule.origin.clone()?, rule.call.to_string())))
-        .filter(|(origin, _)| origin != "default pass")
+        // The generic passes (to play, say) aren't responses.
+        .filter(|(origin, _)| !origin.split(" / ").all(generic_pass))
         .collect()
+}
+
+/// A pass every position may have: one of the generic passes, or none named
+fn generic_pass(node: &str) -> bool {
+    use bridge_bidding::blocks::passes;
+    use bridge_bidding::system::compile::{NO_PASS, UNAUTHORED_PASS};
+    passes::nodes().iter().any(|pass| pass.name == node) || [NO_PASS, UNAUTHORED_PASS].contains(&node)
 }
 
 fn calls_from(auction: &str, node: &str) -> BTreeSet<String> {

@@ -12,6 +12,7 @@ use crate::abstractions::knowledge::Status;
 use crate::abstractions::vocabulary::at_least;
 use crate::constraint::Pred;
 use contract_bridge::Bid;
+use contract_bridge::auction::Call;
 use core::fmt;
 use core::ops::Not;
 
@@ -68,6 +69,12 @@ pub enum Available {
     OurGame,
     /// The latest bid was declared artificial: not a contract to play
     LastBidArtificial,
+    /// The latest bid forces partner to bid on, for a round or to game
+    LastBidForcing,
+    /// The latest call other than pass was partner's bid
+    PartnerBidLast,
+    /// The latest call other than pass was the opponents'
+    TheyCalledLast,
     /// A seat's calls give this status to a fact about its hand
     Shows {
         /// The seat
@@ -264,6 +271,24 @@ pub const fn last_bid_artificial() -> Available {
     Available::LastBidArtificial
 }
 
+/// The latest bid forces partner to bid on, for a round or to game
+#[must_use]
+pub const fn last_bid_forcing() -> Available {
+    Available::LastBidForcing
+}
+
+/// The latest call other than pass was partner's bid
+#[must_use]
+pub const fn partner_bid_last() -> Available {
+    Available::PartnerBidLast
+}
+
+/// The latest call other than pass was the opponents' (a bid, double or redouble)
+#[must_use]
+pub const fn they_called_last() -> Available {
+    Available::TheyCalledLast
+}
+
 /// A seat's calls give this status to a fact about its hand
 #[must_use]
 pub const fn shows_status(who: Who, fact: Pred, status: Status) -> Available {
@@ -314,6 +339,9 @@ impl Available {
                 mine.1 + partners.0 >= *hcp
             }
             Self::LastBidArtificial => view.last_bid_artificial(),
+            Self::LastBidForcing => view.last_bid_forcing(),
+            Self::PartnerBidLast => matches!(view.last_call(), Some((Who::Partner, Call::Bid(_)))),
+            Self::TheyCalledLast => matches!(view.last_call(), Some((Who::Lho | Who::Rho, _))),
             Self::Shows { who, fact, status } => view.status(*who, fact) == *status,
             Self::All(parts) => parts.iter().all(|part| part.holds(view)),
             Self::Any(parts) => parts.iter().any(|part| part.holds(view)),
@@ -423,6 +451,9 @@ impl fmt::Display for Available {
             Self::AgreedMajor => f.write_str("we've agreed a major"),
             Self::OurGame => f.write_str("we've bid game"),
             Self::LastBidArtificial => f.write_str("the latest bid was artificial"),
+            Self::LastBidForcing => f.write_str("the latest bid forces"),
+            Self::PartnerBidLast => f.write_str("partner bid last"),
+            Self::TheyCalledLast => f.write_str("the opponents called last"),
             Self::Shows { who, fact, status: Status::Proven } => write!(f, "{who} showed {fact}"),
             Self::Shows { who, fact, status } => write!(f, "{who}'s {fact} is {status}"),
             Self::All(parts) => join(f, parts, " and "),

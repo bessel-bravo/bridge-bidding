@@ -37,6 +37,7 @@ Usage: bridge-bidding [--system NAME] <COMMAND>
   bridge-bidding ambiguity        Show which discriminators the openings need
   bridge-bidding check            Prove the system consistent, and test its discriminators
   bridge-bidding findings         Prove the system consistent: the fast part of check
+  bridge-bidding passes           Report what names each pass, and where a pass is unauthored
   bridge-bidding tree [CALL...]   Print a position as an if/else list
   bridge-bidding proofs [CALL...] Print what each call at a position proves
   bridge-bidding games            Report how the bidding reaches or misses major, notrump and forced games (indicative)
@@ -81,6 +82,7 @@ fn main() -> ExitCode {
         ["ambiguity"] => print_ambiguity(),
         ["games"] => print_games(),
         ["findings"] => print_findings(),
+        ["passes"] => print_passes(),
         ["bid", hand, ref calls @ ..] => print_bid(hand, calls),
         ["deals", count] => print_deals(count, None),
         ["deals", count, seed] => print_deals(count, Some(seed)),
@@ -207,6 +209,56 @@ fn print_findings() -> Result<ExitCode, Box<dyn Error>> {
         loaded.analysis.proofs.len()
     );
     Ok(if first.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+/// What names each pass (first seat only), then the unauthored passes by
+/// situation, the most common first
+fn print_passes() -> Result<ExitCode, Box<dyn Error>> {
+    use bridge_bidding::system::compile::{PassRecord, compile};
+    use std::collections::BTreeMap;
+
+    let universe = Universe::new();
+    let authored = systems::by_name(system_name()).expect("the system name was checked");
+    let compiled = compile(&authored, &universe);
+    let passes: Vec<&PassRecord> =
+        compiled.passes.iter().filter(|record| record.auction.first() != Some(&Call::Pass)).collect();
+    let show = |calls: &[Call]| {
+        let mut shown: Vec<String> = calls.iter().map(ToString::to_string).collect();
+        shown.push("?".to_owned());
+        shown.join(" ")
+    };
+
+    let mut by_origin: BTreeMap<&str, [usize; 2]> = BTreeMap::new();
+    for record in &passes {
+        by_origin.entry(&record.origin).or_default()[usize::from(record.implicit)] += 1;
+    }
+    println!("What names each pass: points beside bids, and implicit points (nothing on offer)");
+    for (origin, [beside, implicit]) in &by_origin {
+        println!("  {beside:>6} {implicit:>6}  {origin}");
+    }
+
+    let mut groups: BTreeMap<(&str, bool), (usize, usize, Vec<&PassRecord>)> = BTreeMap::new();
+    for record in passes.iter().filter(|record| record.unauthored > 0) {
+        let group = groups.entry((&record.situation, record.implicit)).or_default();
+        group.0 += 1;
+        group.1 += record.unauthored;
+        if group.2.len() < 5 {
+            group.2.push(record);
+        }
+    }
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by_key(|(_, (points, _, _))| core::cmp::Reverse(*points));
+    let total: usize = groups.iter().map(|(_, (points, _, _))| points).sum();
+    println!("\nUnauthored passes: {total} points");
+    for ((situation, implicit), (points, hands, examples)) in &groups {
+        let kind = if *implicit { "nothing on offer" } else { "beside bids" };
+        println!("  {points} points ({hands} hand states): {situation}, {kind}");
+        for record in examples {
+            let example = record.example.map(|state| format!("  e.g. {state}")).unwrap_or_default();
+            println!("      {}  ({} states){example}", show(&record.auction), record.unauthored);
+        }
+    }
+    Ok(if total == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 fn print_check() -> Result<ExitCode, Box<dyn Error>> {

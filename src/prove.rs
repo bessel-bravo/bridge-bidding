@@ -14,7 +14,7 @@ use crate::constraint::{Pred, all};
 use crate::abstractions::knowledge::combined_hcp;
 use crate::system::author::{Authored, Forcing, GenericNode};
 use crate::system::goal::Goal;
-use crate::system::compile::{DEFAULT_PASS, compile};
+use crate::system::compile::{UNAUTHORED_PASS, compile};
 use crate::system::calls;
 use crate::system::System;
 use contract_bridge::auction::{Auction, Call};
@@ -229,7 +229,7 @@ pub struct ForcingCheck {
 }
 
 /// Whether a final bid is game
-fn is_game(bid: Bid) -> bool {
+pub(crate) fn is_game(bid: Bid) -> bool {
     match bid.strain {
         Strain::Notrump => bid.level.get() >= 3,
         Strain::Spades | Strain::Hearts => bid.level.get() >= 4,
@@ -496,11 +496,11 @@ pub fn check_artificial(authored: &Authored, universe: &Universe) -> Vec<Artific
         .collect()
 }
 
-/// Where these nodes are available, the hands left with the default pass
+/// Where these nodes are available, the hands left to an unauthored pass
 ///
 /// Wherever a named node has a rule, every hand should have a call authored
-/// for it; any falling back to the compiler's default pass are returned, by
-/// position.  Empty means the nodes answer every hand that reaches them.
+/// for it; any left to a pass no node names are returned, by position.
+/// Empty means the nodes answer every hand that reaches them.
 #[must_use]
 pub fn falls_back_to_pass(authored: &Authored, universe: &Universe, nodes: &[&str]) -> Vec<(Vec<Call>, StateSet)> {
     let system = compile(authored, universe).system;
@@ -511,7 +511,7 @@ pub fn falls_back_to_pass(authored: &Authored, universe: &Universe, nodes: &[&st
         .positions
         .iter()
         .filter(|position| position.rules.iter().any(|rule| nodes.contains(&origin(rule).as_str())))
-        .filter(|position| position.rules.iter().any(|rule| rule.call == Call::Pass && crate::system::origin_includes(&origin(rule), DEFAULT_PASS)))
+        .filter(|position| position.rules.iter().any(|rule| rule.call == Call::Pass && crate::system::origin_includes(&origin(rule), UNAUTHORED_PASS)))
         .filter_map(|position| {
             let passes = analysis
                 .proofs

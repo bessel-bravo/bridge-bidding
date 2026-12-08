@@ -10,11 +10,11 @@
 //! a discriminator, which discriminators do nothing or conflict, and which
 //! generic nodes are never available or can never fire.
 
-use super::author::{Authored, Bound, FitAction, FitEffect, GenericNode};
+use super::author::{Authored, Bound, FitAction, FitEffect, GenericNode, PassKind};
 use crate::abstractions::fit::SIDED_FITS;
 use crate::abstractions::knowledge::Status;
 use contract_bridge::Suit;
-use super::view::AuctionView;
+use super::view::{AuctionView, Who};
 use super::{Position, Rule, System};
 use crate::abstractions::state::{Layer, StateSet, Universe};
 use crate::check::{Finding, node_name};
@@ -22,8 +22,13 @@ use crate::constraint::{Pred, all, any, never, not};
 use contract_bridge::auction::{Auction, Call};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The origin of the pass compiled wherever no generic node's bid is chosen
-pub const DEFAULT_PASS: &str = "default pass";
+/// The origin of a pass no node names: every pass should say what it means
+/// ([`PassKind`](super::author::PassKind)), so these are reported
+pub const UNAUTHORED_PASS: &str = "unauthored pass";
+
+/// The origin of a pass no hand makes, where no node names one: a forced
+/// answer, say
+pub const NO_PASS: &str = "no hand passes";
 
 /// The output of compiling
 #[derive(Debug, Clone, Default)]
@@ -32,6 +37,27 @@ pub struct Compiled {
     pub system: System,
     /// Problems only visible before compiling
     pub findings: Vec<Finding>,
+    /// Every pass, compiled or implicit, and which nodes name it
+    pub passes: Vec<PassRecord>,
+}
+
+/// A pass at one point in the auction, and what names it
+#[derive(Debug, Clone)]
+pub struct PassRecord {
+    /// The calls before the pass
+    pub auction: Vec<Call>,
+    /// Whether no bid was on offer, so the point isn't compiled: an
+    /// implicit pass
+    pub implicit: bool,
+    /// The nodes naming the pass, joined, or [`UNAUTHORED_PASS`]
+    pub origin: String,
+    /// The hands passing that no node names
+    pub unauthored: usize,
+    /// One of them
+    pub example: Option<crate::abstractions::state::HandState>,
+    /// Where it is, for grouping: who called last and what kind of call,
+    /// filled in only where some pass is unauthored
+    pub situation: String,
 }
 
 /// Compile an authored system
@@ -182,10 +208,12 @@ fn view_of<'u>(
 ) -> AuctionView<'u> {
     let forced = game_forced(authored, calls, &history);
     let artificial = last_bid_artificial(authored, calls, &history);
+    let forcing = last_bid_forcing(authored, calls, &history);
     AuctionView::new(calls, universe, shown)
         .with_history(history)
         .with_game_forced(forced)
         .with_last_bid_artificial(artificial)
+        .with_last_bid_forcing(forcing)
 }
 
 /// Whether the latest bid came from a node declared artificial
@@ -193,6 +221,31 @@ fn last_bid_artificial(authored: &Authored, calls: &[Call], history: &[Option<St
     let Some(index) = calls.iter().rposition(|call| matches!(call, Call::Bid(_))) else { return false };
     history.get(index).and_then(Option::as_deref).is_some_and(|origin| {
         authored.nodes.iter().any(|node| node.is_artificial() && super::origin_includes(origin, &node.name))
+    })
+}
+
+/// Where a pass is, for grouping unauthored passes: who called last, and
+/// what kind of call
+fn pass_situation(view: &AuctionView<'_>) -> String {
+    let level = if view.contract.is_some_and(crate::prove::is_game) { "game or higher" } else { "below game" };
+    match view.last_call() {
+        None => "nobody has opened".to_owned(),
+        Some((Who::Partner, Call::Bid(_))) if view.last_bid_forcing() => "partner's forcing bid".to_owned(),
+        Some((Who::Partner, Call::Bid(_))) if view.game_forced() => "partner's bid, game forced".to_owned(),
+        Some((Who::Partner, Call::Bid(_))) if view.last_bid_artificial() => "partner's artificial bid".to_owned(),
+        Some((Who::Partner, Call::Bid(_))) => format!("partner's natural bid, {level}"),
+        Some((Who::Partner, _)) => "partner's double".to_owned(),
+        Some((Who::Me, _)) => "my own call, passed round".to_owned(),
+        Some((_, Call::Bid(_))) => format!("their bid, {level}"),
+        Some(_) => "their double".to_owned(),
+    }
+}
+
+/// Whether the latest bid came from a node that forces
+fn last_bid_forcing(authored: &Authored, calls: &[Call], history: &[Option<String>]) -> bool {
+    let Some(index) = calls.iter().rposition(|call| matches!(call, Call::Bid(_))) else { return false };
+    history.get(index).and_then(Option::as_deref).is_some_and(|origin| {
+        authored.nodes.iter().any(|node| node.forcing().is_some() && super::origin_includes(origin, &node.name))
     })
 }
 
@@ -336,13 +389,6 @@ impl Compiler<'_> {
                 live.push(bid);
             }
         }
-        // Labels never make a position on their own.
-        if live.iter().all(|bid| bid.label) {
-            for bid in &live {
-                self.live.entry((bid.node.clone(), bid.call.to_string())).or_insert((bid.call, false)).1 = true;
-            }
-            live.clear();
-        }
         live
     }
 
@@ -356,12 +402,14 @@ impl Compiler<'_> {
     /// `layer` is the universe layer `knowledge` is in.  A point where a node
     /// reading key cards is on offer is compiled in the key-card layer.
     fn descend(&mut self, calls: &[Call], knowledge: [StateSet; 4], layer: Layer, quiet: bool) {
+        // Labels never make a position on their own.
         let (knowledge, layer) = self.enter(calls, knowledge, layer);
         let bids = self.live_bids(calls, &knowledge, layer);
-        if !bids.is_empty() {
+        if bids.iter().any(|bid| !bid.label) {
             self.compile_position(calls, knowledge, bids, quiet, layer);
             return;
         }
+        self.implicit_pass(calls, &knowledge, &bids, layer);
         if quiet {
             return;
         }
@@ -370,9 +418,64 @@ impl Compiler<'_> {
         next.push(Call::Pass);
         let (knowledge, layer) = self.enter(&next, knowledge, layer);
         let bids = self.live_bids(&next, &knowledge, layer);
-        if !bids.is_empty() {
+        if bids.iter().any(|bid| !bid.label) {
             self.compile_position(&next, knowledge, bids, true, layer);
+        } else {
+            self.implicit_pass(&next, &knowledge, &bids, layer);
         }
+    }
+
+    /// Name a pass where no bid is on offer: only authored and punitive
+    /// passes can (a pass to play or not competing declines bids on offer),
+    /// and any hands they don't take are unauthored
+    fn implicit_pass(&mut self, calls: &[Call], knowledge: &[StateSet; 4], bids: &[Bound], layer: Layer) {
+        let universe = self.universe.layer(layer);
+        let reach = &knowledge[calls.len() % 4];
+        let ended = calls.len() >= 4 && calls[calls.len() - 3..].iter().all(|call| *call == Call::Pass);
+        if reach.is_empty() || ended {
+            return;
+        }
+        let naming: Vec<&Bound> =
+            bids.iter().filter(|bid| bid.call == Call::Pass && bid.pass_kind.is_some_and(|kind| !kind.declines())).collect();
+        // A pass naming only what's left stands aside where another names it.
+        let others = naming.iter().any(|bid| !bid.nothing_else);
+        let mut covered = universe.none();
+        let mut names: Vec<&str> = Vec::new();
+        for bid in naming.into_iter().filter(|bid| !(others && bid.nothing_else)) {
+            self.live.entry((bid.node.clone(), bid.call.to_string())).or_insert((bid.call, false)).1 = true;
+            covered = covered.or(&bid.eligible.set(universe).and(reach));
+            if !names.contains(&bid.node.as_str()) {
+                names.push(&bid.node);
+            }
+        }
+        let origin = names.join(super::ORIGIN_SEPARATOR);
+        let left = reach.minus(&covered);
+        self.record_pass(calls, knowledge, layer, true, origin, &left);
+    }
+
+    /// Record a pass, and what's unauthored about it
+    fn record_pass(&mut self, calls: &[Call], knowledge: &[StateSet; 4], layer: Layer, implicit: bool, origin: String, left: &StateSet) {
+        let universe = self.universe.layer(layer);
+        let situation = if left.is_empty() {
+            String::new()
+        } else {
+            let history = self.history(calls);
+            pass_situation(&view_of(self.authored, calls, universe, knowledge, history))
+        };
+        let origin = match (origin.is_empty(), left.is_empty()) {
+            (true, true) => NO_PASS.to_owned(),
+            (true, false) => UNAUTHORED_PASS.to_owned(),
+            (false, true) => origin,
+            (false, false) => format!("{origin}{}{UNAUTHORED_PASS}", super::ORIGIN_SEPARATOR),
+        };
+        self.compiled.passes.push(PassRecord {
+            auction: calls.to_vec(),
+            implicit,
+            origin,
+            unauthored: left.count(),
+            example: universe.example(left).map(|state| state.base()),
+            situation,
+        });
     }
 
     /// The knowledge and layer to compile this point in: lifted to the
@@ -443,7 +546,14 @@ impl Compiler<'_> {
     }
 
     fn compile_position(&mut self, calls: &[Call], knowledge: [StateSet; 4], mut bids: Vec<Bound>, quiet_before: bool, layer: Layer) {
-        let quiet = bids.iter().all(|bid| bid.call == Call::Pass);
+        // A pass to play or not competing declines the bids on offer, and a
+        // pass naming only what's left with nothing on offer stands aside
+        // where something is.
+        let developing = bids.iter().any(|bid| bid.call != Call::Pass);
+        bids.retain(|bid| developing || !bid.pass_kind.is_some_and(PassKind::declines));
+        let others = bids.iter().any(|bid| !bid.nothing_else);
+        bids.retain(|bid| !(others && bid.nothing_else));
+        let quiet = !developing;
         let universe = self.universe.layer(layer);
         let name = node_name(calls);
         let position = calls.len() % 4;
@@ -522,18 +632,20 @@ impl Compiler<'_> {
             });
         }
 
-        // The default: never authored, so never a mistake if nothing reaches
-        // it.  A pass made on purpose (a penalty pass) joins it: its hands
-        // are already beaten nowhere else, so the default takes them too.
-        let mut origin = DEFAULT_PASS.to_owned();
+        // The pass takes every hand no bid takes.  The pass nodes name it
+        // (to play, say); hands none of them takes are unauthored.
+        let mut origin = String::new();
+        let mut named = universe.none();
         if let Some(index) = rules.iter().position(|rule| rule.call == Call::Pass) {
-            let chosen = rules.remove(index);
-            sets.remove(index);
-            origin = format!("{}{}{DEFAULT_PASS}", chosen.origin.unwrap_or_default(), super::ORIGIN_SEPARATOR);
+            origin = rules.remove(index).origin.unwrap_or_default();
+            named = sets.remove(index);
         }
         let won = sets.iter().fold(universe.none(), |so_far, set| so_far.or(set));
+        let passes = reach.minus(&won);
+        self.record_pass(calls, &knowledge, layer, false, origin, &passes.minus(&named));
+        let origin = self.compiled.passes.last().map(|record| record.origin.clone()).unwrap_or_default();
         rules.push(Rule::otherwise(Call::Pass).from_generic(origin));
-        sets.push(reach.minus(&won));
+        sets.push(passes);
 
         // In the key-card layer, only the calls of nodes reading key cards
         // keep the line there; the rest go back to the base, so ordinary

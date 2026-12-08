@@ -24,6 +24,15 @@
 //!
 //! Every node here reads the key-card layer (`key_cards()`): positions where
 //! the ask is on offer are compiled in it, and the line stays there.
+//!
+//! TODO: asking on private information.  Where the ask is on offer is public
+//! (a game force or our game, a major both of us have shown 8+ in), to keep
+//! the key-card layer small, so some hands that know slam is there can't
+//! ask.  For example, ♠AKJ ♥AK876 ♦Q8 ♣QJ7 (20) over partner's multi:
+//! 2♦ P 2NT P 3♠ (9-11, six spades) proves 29+ and a spade fit to this
+//! hand, but the auction isn't game forcing and its spades are unshown, so
+//! it signs off in 4♠; partner, seeing only 15+ opposite, can't ask either.
+//! Left for real slam bidding (2026-12-08).
 
 use crate::abstractions::knowledge::{PairFact, Status};
 use crate::abstractions::vocabulary::{key_cards, trump_queen};

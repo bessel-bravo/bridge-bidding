@@ -128,6 +128,8 @@ pub struct AuctionView<'a> {
     game_forced: bool,
     /// The latest bid was declared artificial (a transfer, say)
     last_bid_artificial: bool,
+    /// The latest bid's node forces (one round or game)
+    last_bid_forcing: bool,
 }
 
 impl<'a> AuctionView<'a> {
@@ -161,6 +163,7 @@ impl<'a> AuctionView<'a> {
             weak_two_by_agreement: false,
             game_forced: false,
             last_bid_artificial: false,
+            last_bid_forcing: false,
         };
 
         // Which side has acted first, from the caller's: our side or theirs
@@ -285,6 +288,32 @@ impl<'a> AuctionView<'a> {
     #[must_use]
     pub const fn last_bid_artificial(&self) -> bool {
         self.last_bid_artificial
+    }
+
+    /// Record whether the latest bid forces (the compiler knows which nodes do)
+    #[must_use]
+    pub const fn with_last_bid_forcing(mut self, forcing: bool) -> Self {
+        self.last_bid_forcing = forcing;
+        self
+    }
+
+    /// Whether the latest bid forces partner to bid on, for a round or to game
+    #[must_use]
+    pub const fn last_bid_forcing(&self) -> bool {
+        self.last_bid_forcing
+    }
+
+    /// The latest call other than pass, and who made it
+    #[must_use]
+    pub fn last_call(&self) -> Option<(Who, Call)> {
+        let index = self.auction.iter().rposition(|call| *call != Call::Pass)?;
+        let who = match (index % 4 + 4 - self.calls % 4) % 4 {
+            0 => Who::Me,
+            1 => Who::Lho,
+            2 => Who::Partner,
+            _ => Who::Rho,
+        };
+        Some((who, self.auction[index]))
     }
 
     /// Whether the opening is the multi's weak two, read by the defenders

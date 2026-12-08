@@ -13,7 +13,7 @@ use crate::blocks::constructive::{
 };
 use crate::blocks::constructive::strength::Bands;
 use crate::blocks::notrump::{continuations, stayman_transfers};
-use crate::blocks::{games, slam, weak_twos};
+use crate::blocks::{games, passes, slam, weak_twos};
 use crate::system::author::Authored;
 use crate::system::goal::Margin;
 
@@ -30,6 +30,8 @@ pub fn authored() -> Authored {
         margin: games::margin(Margin::default().wider_for_passing(responses::first_response_to_one_of_a_suit(), 2)),
         ..Authored::default()
     }
+    // First, so its discriminator puts every bid before a plain pass.
+    .with(passes::package())
     .with(openings::package(&openings::Params::default()))
     .with(responses::package(&bands))
     .with(major_responses::package(&bands))

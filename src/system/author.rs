@@ -416,6 +416,49 @@ struct Extra {
     /// Reads the key-card layer: compiled there, and its calls keep the
     /// line there
     key_cards: bool,
+    /// What a pass node's pass means
+    pass_kind: Option<PassKind>,
+    /// Only names the pass where no bid is on offer
+    nothing_else: bool,
+}
+
+/// What a pass means (agreed 2026-12-08).  Every pass is one of these: a
+/// pass no node names is unauthored, and reported
+/// ([`crate::system::compile::Compiled::passes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PassKind {
+    /// Passed on purpose where the system has nothing better yet, and the
+    /// node says why: no defence to notrump yet, no development coded
+    Authored,
+    /// Partner's natural, non-forcing bid, or nobody has opened: we'd rather
+    /// play it than pay for the development on offer.  Only where some bid
+    /// is on offer.
+    ToPlay,
+    /// The opponents made the last call, and we can't afford the competing
+    /// bids on offer.  Only where some bid is on offer.
+    CantCompete,
+    /// Partner has doubled their contract, and we defend it
+    Punitive,
+}
+
+impl PassKind {
+    /// Whether this kind names a pass only where some bid is on offer: a
+    /// pass to play or not competing declines something
+    #[must_use]
+    pub const fn declines(self) -> bool {
+        matches!(self, Self::ToPlay | Self::CantCompete)
+    }
+}
+
+impl core::fmt::Display for PassKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Authored => "authored",
+            Self::ToPlay => "to play",
+            Self::CantCompete => "can't compete",
+            Self::Punitive => "punitive",
+        })
+    }
 }
 
 /// A generic node before its bid is chosen
@@ -519,6 +562,12 @@ impl GenericNode {
         self.extra.key_cards
     }
 
+    /// What this node's pass means, if it passes
+    #[must_use]
+    pub const fn pass_kind(&self) -> Option<PassKind> {
+        self.extra.pass_kind
+    }
+
     /// Where this node is available
     #[must_use]
     pub const fn availability(&self) -> &Available {
@@ -600,6 +649,8 @@ impl GenericNode {
             Bound {
                 node: self.name.clone(),
                 label: self.extra.label,
+                pass_kind: self.extra.pass_kind,
+                nothing_else: self.extra.nothing_else,
                 suits,
                 call,
                 forcing: self.forcing,
@@ -697,10 +748,12 @@ impl NodeStart {
         self.make(Level::At(0), Target::Double)
     }
 
-    /// Pass, on purpose: it shares the position's default pass
+    /// Pass, on purpose, meaning this: it shares the position's pass
     #[must_use]
-    pub fn pass(self) -> FixedNode {
-        self.make(Level::At(0), Target::Pass)
+    pub fn pass(self, kind: PassKind) -> FixedNode {
+        let mut node = self.make(Level::At(0), Target::Pass);
+        node.extra.pass_kind = Some(kind);
+        node
     }
 
     fn bid_at(self, level: Level, strain: Strain) -> FixedNode {
@@ -774,10 +827,13 @@ impl<B: Binding> GenericStart<B> {
         self.bid_at(Level::At(0), Target::Double)
     }
 
-    /// Pass on purpose, once per binding: a penalty pass binding their suit, say
+    /// Pass on purpose, once per binding, meaning this: a penalty pass
+    /// binding their suit, say
     #[must_use]
-    pub fn pass(self) -> SuitedNode<B> {
-        self.bid_at(Level::At(0), Target::Pass)
+    pub fn pass(self, kind: PassKind) -> SuitedNode<B> {
+        let mut node = self.bid_at(Level::At(0), Target::Pass);
+        node.extra.pass_kind = Some(kind);
+        node
     }
 
     fn bid_at(self, level: Level, target: Target) -> SuitedNode<B> {
@@ -1114,6 +1170,16 @@ impl FixedNode {
         self.extra.label = true;
         self
     }
+
+    /// A deliberate pass that names the pass only where no bid is on offer
+    /// and no other node names it (no development coded, say): a label that
+    /// never names a pass beside other bids or passes
+    #[must_use]
+    pub const fn nothing_else(mut self) -> Self {
+        self.extra.label = true;
+        self.extra.nothing_else = true;
+        self
+    }
 }
 
 impl<B: Binding> From<SuitedNode<B>> for GenericNode {
@@ -1189,6 +1255,10 @@ pub struct Bound {
     pub node: String,
     /// Whether its node only names the pass where other bids are on offer
     pub label: bool,
+    /// What its pass means, for a pass node
+    pub pass_kind: Option<PassKind>,
+    /// Whether it names the pass only where no bid is on offer
+    pub nothing_else: bool,
     /// The suits it was bound to, in order; none for a fixed bid
     pub suits: Vec<Suit>,
     /// The call
