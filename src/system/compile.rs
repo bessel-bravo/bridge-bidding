@@ -316,6 +316,7 @@ pub fn fit_actions(hands: &StateSet, partner: &StateSet, lengths: &[(Suit, u8, S
 }
 
 /// One discriminator's opinion on a pair of bids
+#[derive(Clone)]
 struct Step {
     name: String,
     x_wins: Pred,
@@ -589,15 +590,26 @@ impl Compiler<'_> {
         let mut sets: Vec<StateSet> = Vec::new();
         for (index, x) in bids.iter().enumerate() {
             let mut parts = vec![x.eligible.clone()];
+            let mut rivals = Vec::new();
 
             for (offset, y) in bids.iter().enumerate().filter(|(_, y)| y.call != x.call) {
-                let beaten = if index < offset {
-                    beats(&swapped(&steps[&(index, offset)]))
-                } else {
-                    beats(&steps[&(offset, index)])
-                };
+                // From Y's side: the hands where Y wins.
+                let theirs = if index < offset { swapped(&steps[&(index, offset)]) } else { steps[&(offset, index)].clone() };
+                let beaten = beats(&theirs);
                 parts.push(any(vec![not(y.eligible.clone()), not(beaten)]));
+                rivals.push(super::Rival {
+                    node: y.node.clone(),
+                    call: y.call,
+                    eligible: y.eligible.resolve(partner, universe),
+                    steps: theirs
+                        .iter()
+                        .map(|step| {
+                            (step.name.clone(), step.y_wins.resolve(partner, universe), step.x_wins.resolve(partner, universe))
+                        })
+                        .collect(),
+                });
             }
+            let why = super::Why { node: x.node.clone(), eligible: x.eligible.resolve(partner, universe), rivals };
 
             let pred = all(parts).resolve(partner, universe);
             let hands = pred.set(universe).and(&reach);
@@ -613,11 +625,14 @@ impl Compiler<'_> {
                 }
                 let origin = rule.origin.take().unwrap_or_default();
                 rule.origin = Some(format!("{origin}{}{}", super::ORIGIN_SEPARATOR, x.node));
+                rule.why.push(why);
                 sets[same] = sets[same].or(&hands);
                 continue;
             }
             sets.push(hands);
-            rules.push(Rule::new(x.call, pred).from_generic(x.node.clone()));
+            let mut rule = Rule::new(x.call, pred).from_generic(x.node.clone());
+            rule.why.push(why);
+            rules.push(rule);
         }
 
         let won = sets.iter().fold(universe.none(), |so_far, set| so_far.or(set));

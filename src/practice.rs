@@ -176,45 +176,59 @@ impl Deal<'_> {
     /// Redraw the whole screen, ending with the prompt
     ///
     /// The tables sit like a bridge diagram, about 80 columns wide: North
-    /// on top, West and East either side of the auction, South below, each
-    /// hand under its table (mine always, everyone's once the bidding ends).
+    /// on top, West and East side by side, South below, then the auction.
+    /// Each hand sits to the right of its table (mine always, everyone's
+    /// once the bidding ends), its HCP and shape level with TP|HCP and each
+    /// suit level with that suit's row.
     fn draw(&self, prompt: &str) -> Result<(), Box<dyn Error>> {
         let calls = &self.board.auction.to_vec()[..self.shown];
         let block = |seat: Seat| -> Result<Vec<String>, Box<dyn Error>> {
-            let mut lines = self.table(seat, calls)?;
-            if self.revealed || seat == Seat::South {
-                // "18 HCP  3=4=3=3", without the pattern and class, to fit a column
-                let brief = crate::brief(self.board.deal[seat])?;
-                lines.push(brief.split(" (").next().unwrap_or_default().trim().to_owned());
-                lines.extend(newspaper(self.board.deal[seat]));
+            let table = self.table(seat, calls)?;
+            if !(self.revealed || seat == Seat::South) {
+                return Ok(table);
             }
-            Ok(lines)
+            let hand = self.board.deal[seat];
+            let state = HandState::of(hand)?;
+            let shape = SUITS.iter().map(|suit| state.len(*suit).to_string()).collect::<Vec<_>>().join("-");
+            let mut beside = vec![String::new(); TABLE_HEAD];
+            beside.push(format!("{} HCP  {shape}", state.hcp));
+            beside.extend(newspaper(hand));
+            Ok(table
+                .iter()
+                .enumerate()
+                .map(|(row, line)| match beside.get(row).filter(|text| !text.is_empty()) {
+                    Some(text) => format!("{line}  {text}"),
+                    None => line.clone(),
+                })
+                .collect())
         };
         let mut shown = self.board.clone();
         shown.auction = contract_bridge::auction::Auction::new();
         for call in calls {
             shown.auction.try_push(*call)?;
         }
-        let auction: Vec<String> = auction_table(&shown, !self.revealed).lines().map(ToOwned::to_owned).collect();
+        let auction = auction_table(&shown, !self.revealed);
 
         let mut out = String::from(CLEAR);
         out.push_str(&self.header);
         out.push_str("\n\n");
-        let indent = " ".repeat(COLUMN);
+        let indent = " ".repeat(COLUMN / 2);
         for line in block(Seat::North)? {
             out.push_str(&format!("{indent}{line}\n"));
         }
-        out.push('\n');
         let (west, east) = (block(Seat::West)?, block(Seat::East)?);
         let cell = |lines: &[String], row: usize| lines.get(row).cloned().unwrap_or_default();
-        for row in 0..west.len().max(east.len()).max(auction.len()) {
-            let line = format!("{}{}{}", pad(&cell(&west, row)), pad(&cell(&auction, row)), cell(&east, row));
+        for row in 0..west.len().max(east.len()) {
+            let line = format!("{}{}", pad(&cell(&west, row)), cell(&east, row));
             out.push_str(line.trim_end());
             out.push('\n');
         }
-        out.push('\n');
         for line in block(Seat::South)? {
             out.push_str(&format!("{indent}{line}\n"));
+        }
+        out.push('\n');
+        for line in auction.lines() {
+            out.push_str(&format!("  {line}\n"));
         }
         out.push('\n');
         for line in &self.feedback {
@@ -227,56 +241,48 @@ impl Deal<'_> {
         Ok(())
     }
 
-    /// One player's table: a header, then TP|HCP and the four suits, each
-    /// with what's proved and (once shown) the true value
+    /// One player's table, boxed: a header, then TP|HCP and the four suits
+    /// with what's proved, the informative bounds (not 0, 10 or 37) in bold
     fn table(&self, seat: Seat, calls: &[Call]) -> Result<Vec<String>, Box<dyn Error>> {
         let proved = proved(self.loaded, self.board.dealer, seat, calls);
-        let truth = (self.revealed || seat == Seat::South)
-            .then(|| HandState::of(self.board.deal[seat]))
-            .transpose()?;
-        let made = seat_calls(self.board.dealer, seat, calls);
-        let bid = made.iter().any(|call| matches!(call, Call::Bid(_)));
-        let bid_suit = |suit: Suit| made.iter().any(|call| matches!(call, Call::Bid(bid) if bid.strain.suit() == Some(suit)));
-
-        let cell = |label: &str, range: String, true_value: Option<String>, bold: bool| {
-            let text = format!("{label:<6} {range:<11} {:>2}", true_value.unwrap_or_default());
-            if bold { format!("{BOLD}{text}{PLAIN}") } else { text }
+        let row = |label: &str, value: &str| {
+            let width = value.replace(BOLD, "").replace(PLAIN, "").chars().count();
+            format!("│ {label:<6} │ {value}{} │", " ".repeat(VALUE.saturating_sub(width)))
         };
-        let mut rows = vec![format!("{:<6} {:<11} {:>2}", seat.to_string(), "proved", if truth.is_some() { "is" } else { "" })];
-        let hcp = proved.as_ref().map_or_else(|| "0-37/0-37".to_owned(), |summary| {
-            let (low, high) = summary.hcp;
-            let range = if low == high { low.to_string() } else { format!("{low}-{high}") };
-            format!("{range}/{range}")
-        });
-        rows.push(cell("TP|HCP", hcp, truth.map(|state| state.hcp.to_string()), bid));
+        let rule = |left: &str, middle: &str, right: &str| {
+            format!("{left}{}{middle}{}{right}", "─".repeat(8), "─".repeat(VALUE + 2))
+        };
+        let mut rows = vec![rule("┌", "┬", "┐"), row(&seat.to_string(), "proved"), rule("├", "┼", "┤")];
+        let hcp = proved.as_ref().map_or((0, 37), |summary| summary.hcp);
+        let hcp = range(hcp, 37);
+        rows.push(row("TP|HCP", &format!("{hcp}/{hcp}")));
         for suit in SUITS {
-            let range = proved.as_ref().map_or((0, 13), |summary| summary.length(suit));
-            rows.push(cell(&suit.to_string(), length(range), truth.map(|state| state.len(suit).to_string()), bid_suit(suit)));
+            let length = proved.as_ref().map_or((0, 13), |summary| summary.length(suit));
+            rows.push(row(&suit.to_string(), &range((length.0, length.1.min(10)), 10)));
         }
+        rows.push(rule("└", "┴", "┘"));
         Ok(rows)
     }
 }
 
-/// A suit's length range: "4" exactly, "8-" from none, "5+" up to ten or
-/// more, "any", else "3-5"
-fn length((low, high): (u8, u8)) -> String {
-    match (low, high) {
-        (low, high) if low == high => low.to_string(),
-        (0, high) if high >= 10 => "any".to_owned(),
-        (0, high) => format!("{high}-"),
-        (low, high) if high >= 10 => format!("{low}+"),
-        (low, high) => format!("{low}-{high}"),
-    }
+/// Rows above TP|HCP in a table: the top rule, the header and its rule
+const TABLE_HEAD: usize = 3;
+
+/// The width of a table's value column
+const VALUE: usize = 11;
+
+/// A range as "low-high", or one number when exact; the bounds other than
+/// 0 and the top are in bold
+fn range((low, high): (u8, u8), top: u8) -> String {
+    let show = |value: u8| {
+        if value == 0 || value == top { value.to_string() } else { format!("{BOLD}{value}{PLAIN}") }
+    };
+    if low == high { show(low) } else { format!("{}-{}", show(low), show(high)) }
 }
 
 /// Who made the call at this index
 fn seat_of(dealer: Seat, index: usize) -> Seat {
     (0..index).fold(dealer, |seat, _| seat.lho())
-}
-
-/// This player's calls among these
-fn seat_calls(dealer: Seat, seat: Seat, calls: &[Call]) -> Vec<Call> {
-    calls.iter().enumerate().filter(|(index, _)| seat_of(dealer, *index) == seat).map(|(_, call)| *call).collect()
 }
 
 /// What this player's calls so far prove: the hands of its latest call the
@@ -300,8 +306,8 @@ fn newspaper(hand: Hand) -> Vec<String> {
         .collect()
 }
 
-/// The width of each of the diagram's three columns
-const COLUMN: usize = 27;
+/// The width of each of the diagram's two columns
+const COLUMN: usize = 42;
 
 /// A cell padded to a column's width, ignoring bold's escape codes
 fn pad(text: &str) -> String {
@@ -363,7 +369,30 @@ fn advise(loaded: &Loaded, calls: &[Call], state: &HandState) -> Advice {
         .iter()
         .find(|position| position.auction == calls)
         .and_then(|position| position.rules.iter().find(|rule| rule.call == branch.call));
-    let reason = branch.condition.as_ref().map_or_else(|| "no earlier call applies".to_owned(), ToString::to_string);
+    let reason = rule.map_or_else(|| "no bid on offer suits this hand".to_owned(), |rule| reason(rule, state));
     let node = rule.and_then(|rule| rule.origin.clone());
     Advice { call: branch.call, notes: node.as_deref().map(notes_of).unwrap_or_default(), node, reason }
+}
+
+/// Why this hand makes this rule's call: the condition of the node that
+/// makes it, then, for each other bid the hand could make, the
+/// discriminator that decided between them
+fn reason(rule: &bridge_bidding::system::Rule, state: &HandState) -> String {
+    let Some(why) = rule.why.iter().find(|why| why.eligible.holds(state) && beats_all(why, state)) else {
+        return "no bid on offer suits this hand".to_owned();
+    };
+    let mut lines = vec![why.eligible.to_string()];
+    for rival in why.rivals.iter().filter(|rival| rival.eligible.holds(state)) {
+        let decided = rival.steps.iter().find(|(_, ours, theirs)| ours.holds(state) || theirs.holds(state));
+        let step = decided.map_or("no preference", |(name, _, _)| name.as_str());
+        lines.push(format!("rather than {} ({}): {step}", rival.call, rival.node));
+    }
+    lines.join("\n    ")
+}
+
+/// Whether no rival this hand could make beats this node here
+fn beats_all(why: &bridge_bidding::system::Why, state: &HandState) -> bool {
+    why.rivals.iter().filter(|rival| rival.eligible.holds(state)).all(|rival| {
+        rival.steps.iter().find(|(_, ours, theirs)| ours.holds(state) || theirs.holds(state)).is_none_or(|(_, ours, _)| ours.holds(state))
+    })
 }

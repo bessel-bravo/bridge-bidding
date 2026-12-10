@@ -183,7 +183,7 @@ fn practice_marks_misses_and_shows_proofs() {
     let text = stdout(&output);
     assert!(text.contains("✗ you bid 1♥; the system bids 2♦"), "{text}");
     assert!(text.contains("node: multi 2♦"), "{text}");
-    assert!(text.contains("because (6-11 HCP, ♥ 6+)"), "{text}");
+    assert!(text.contains("because a weak two in a major or 22-23 balanced"), "{text}");
     assert!(text.contains("explain"), "{text}"); // help, and the end-of-deal prompt
     assert!(text.contains("✓ 2♠"), "{text}");
     assert!(text.contains("Contract: 2♠ by S"), "{text}");

@@ -553,15 +553,6 @@ fn parse_typed_call(text: &str) -> Option<Call> {
     parse_calls(&[text.as_str()]).ok()?.first().copied()
 }
 
-/// A hand's HCP and shape, without the losing-trick counts
-fn brief(hand: Hand) -> Result<String, Box<dyn Error>> {
-    let facts = HandFacts::new(hand)?;
-    let full = facts.to_string();
-    // "12 HCP  LTC 7  NLTC 7.5  4=3=3=3 (...)": keep HCP and the shape.
-    let shape = full.split("  ").skip(3).collect::<Vec<_>>().join("  ");
-    Ok(format!("{:>2} HCP  {shape}", facts.hcp))
-}
-
 /// The auction as a table, a column per seat and the first call under the
 /// dealer, with "?" where the next call goes when `waiting`
 fn auction_table(board: &Board, waiting: bool) -> String {
