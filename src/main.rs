@@ -3,7 +3,7 @@
 use bridge_bidding::abstractions::fit::{SIDED_FITS, sided_status};
 use bridge_bidding::abstractions::knowledge::Status;
 use bridge_bidding::abstractions::private::HandFacts;
-use bridge_bidding::abstractions::state::{HandState, StateSet, Summary, Universe};
+use bridge_bidding::abstractions::state::{HandState, StateSet, Universe};
 use bridge_bidding::abstractions::vocabulary;
 use bridge_bidding::board::Board;
 use bridge_bidding::check::{Analysis, Finding, Proof, check, node_name};
@@ -24,8 +24,9 @@ use contract_bridge::{AbsoluteVulnerability, FullDeal, Hand, Seat, Suit};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use std::error::Error;
-use std::io::{BufRead, Write};
 use std::process::ExitCode;
+
+mod practice;
 
 const USAGE: &str = "\
 Usage: bridge-bidding [--system NAME] <COMMAND>
@@ -86,10 +87,10 @@ fn main() -> ExitCode {
         ["bid", hand, ref calls @ ..] => print_bid(hand, calls),
         ["deals", count] => print_deals(count, None),
         ["deals", count, seed] => print_deals(count, Some(seed)),
-        ["practice"] => practice(None, false),
-        ["practice", "--silent"] => practice(None, true),
-        ["practice", seed] => practice(Some(seed), false),
-        ["practice", seed, "--silent"] | ["practice", "--silent", seed] => practice(Some(seed), true),
+        ["practice"] => practice::practice(None, false),
+        ["practice", "--silent"] => practice::practice(None, true),
+        ["practice", seed] => practice::practice(Some(seed), false),
+        ["practice", seed, "--silent"] | ["practice", "--silent", seed] => practice::practice(Some(seed), true),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -131,6 +132,8 @@ struct Loaded {
     system: System,
     findings: Vec<Finding>,
     analysis: Analysis,
+    /// Every pass, by the auction before it, and what names it
+    passes: std::collections::HashMap<Vec<Call>, bridge_bidding::system::compile::PassRecord>,
     /// Positions flattened so far: flattening is only done where asked
     flat: std::cell::RefCell<std::collections::HashMap<Vec<Call>, Option<FlatPosition>>>,
 }
@@ -140,6 +143,7 @@ impl Loaded {
         let universe = Universe::new();
         let compiled = compile(authored, &universe);
         let analysis = check(&compiled.system, &vocabulary::all(), &universe);
+        let passes = compiled.passes.into_iter().map(|record| (record.auction.clone(), record)).collect();
         let findings = compiled.findings.into_iter().chain(analysis.findings.clone()).collect();
 
         Self {
@@ -148,6 +152,7 @@ impl Loaded {
             system: compiled.system,
             findings,
             analysis,
+            passes,
             flat: std::cell::RefCell::default(),
         }
     }
@@ -407,7 +412,7 @@ fn print_proof(loaded: &Loaded, proof: &Proof, branch: Option<&Branch>) {
         .map_or_else(|| "otherwise".to_owned(), ToString::to_string);
     println!("  {:<4} when {when}", proof.call.to_string());
 
-    if let Some(summary) = public_summary(loaded, &proof.auction, &proof.hands) {
+    if let Some(summary) = loaded.universe.summary(&proof.hands) {
         println!("       proves {summary}");
     }
 
@@ -546,152 +551,6 @@ fn parse_typed_call(text: &str) -> Option<Call> {
         _ => text.replace("NT", "N"),
     };
     parse_calls(&[text.as_str()]).ok()?.first().copied()
-}
-
-/// The system's call for a hand here, with the node that makes it and why
-struct Advice {
-    call: Call,
-    node: Option<String>,
-    reason: String,
-}
-
-fn advise(loaded: &Loaded, calls: &[Call], state: &HandState) -> Advice {
-    let position = loaded.flat_at(calls);
-    let branch = position.as_ref().and_then(|position| position.choose(state));
-    let Some(branch) = branch else {
-        return Advice { call: Call::Pass, node: None, reason: "nothing is authored here: pass".to_owned() };
-    };
-    let rule = loaded
-        .system
-        .positions
-        .iter()
-        .find(|position| position.auction == calls)
-        .and_then(|position| position.rules.iter().find(|rule| rule.call == branch.call));
-    let reason = branch
-        .condition
-        .as_ref()
-        .map_or_else(|| "no earlier call applies".to_owned(), ToString::to_string);
-    Advice { call: branch.call, node: rule.and_then(|rule| rule.origin.clone()), reason }
-}
-
-/// What a call at this point proves, in one line
-fn proves(loaded: &Loaded, calls: &[Call], call: Call) -> String {
-    loaded
-        .analysis
-        .proofs
-        .iter()
-        .find(|proof| proof.auction == calls && proof.call == call)
-        .and_then(|proof| loaded.universe.layer(proof.layer).summary(&proof.hands))
-        .map_or_else(|| "isn't authored here, so it shows nothing new".to_owned(), |summary| format!("proves {summary}"))
-}
-
-/// What these hands, calling after `calls`, are known to hold: the engine
-/// already bounds each seat by the deal (40 HCP, 13 cards a suit)
-fn public_summary(loaded: &Loaded, _calls: &[Call], hands: &StateSet) -> Option<Summary> {
-    loaded.universe.summary(hands)
-}
-
-fn describe_node(loaded: &Loaded, node: Option<&str>) -> String {
-    let Some(name) = node else { return "no node".to_owned() };
-    let notes = loaded.authored.nodes.iter().find(|node| node.name == name).map(|node| node.notes().to_owned());
-    match notes {
-        Some(notes) if !notes.is_empty() => format!("node \"{name}\": {notes}"),
-        _ => format!("node \"{name}\""),
-    }
-}
-
-/// Bid as South against the system: North follows it, East and West pass
-fn practice(seed: Option<&str>, silent: bool) -> Result<ExitCode, Box<dyn Error>> {
-    let seed: u64 = match seed {
-        Some(seed) => seed.parse()?,
-        None => rand::random(),
-    };
-    let mut rng = StdRng::seed_from_u64(seed);
-    let loaded = Loaded::mine();
-    let mut input = std::io::stdin().lock().lines();
-    let (mut asked, mut matched) = (0, 0);
-
-    let opponents = if silent { "East and West pass" } else { "East and West bid it too" };
-    println!("Practice as South (seed {seed}). Partner North bids the system; {opponents}.");
-    println!("Type calls like 1H, 2NT or P. q quits.");
-    for number in 1.. {
-        let dealer = Seat::ALL[(number - 1) % 4];
-        let mut board = Board::new(dealer, AbsoluteVulnerability::NONE, full_deal(&mut rng));
-        let hand = board.deal[Seat::South];
-        let state = HandState::of(hand)?;
-        println!("\nDeal {number}, {dealer} deals");
-        println!("South  {hand}  {}", brief(hand)?);
-
-        while let Some(seat) = board.to_act() {
-            let calls = board.auction.to_vec();
-            let call = match seat {
-                Seat::East | Seat::West if silent => Call::Pass,
-                Seat::North | Seat::East | Seat::West => advise(&loaded, &calls, &HandState::of(board.deal[seat])?).call,
-                Seat::South => {
-                    let advice = advise(&loaded, &calls, &state);
-                    let typed = loop {
-                        print!("{}South? ", auction_table(&board, true));
-                        std::io::stdout().flush()?;
-                        let Some(line) = input.next().transpose()? else {
-                            println!();
-                            return Ok(summary(asked, matched));
-                        };
-                        if line.trim().eq_ignore_ascii_case("q") {
-                            return Ok(summary(asked, matched));
-                        }
-                        match parse_typed_call(&line) {
-                            Some(call) if board.auction.clone().try_push(call).is_ok() => break call,
-                            Some(call) => println!("{call} isn't legal here"),
-                            None => println!("didn't understand {:?}: try 1H, 2NT or P", line.trim()),
-                        }
-                    };
-                    asked += 1;
-                    if typed == advice.call {
-                        matched += 1;
-                        println!("  ✓ {typed}: {}", describe_node(&loaded, advice.node.as_deref()));
-                    } else {
-                        println!("  ✗ you bid {typed}; the system bids {}", advice.call);
-                        println!("    because {}", advice.reason);
-                        println!("    {}", describe_node(&loaded, advice.node.as_deref()));
-                        println!("    {} {}", advice.call, proves(&loaded, &calls, advice.call));
-                        println!("    {typed} {}", proves(&loaded, &calls, typed));
-                        println!("    (the auction goes on with {})", advice.call);
-                    }
-                    advice.call
-                }
-            };
-            board.auction.try_push(call)?;
-        }
-
-        println!();
-        for seat in Seat::ALL {
-            println!("{seat}  {:<19} {}", board.deal[seat].to_string(), brief(board.deal[seat])?);
-        }
-        println!();
-        print!("{}", auction_table(&board, false));
-        println!("{}", outcome(&board));
-        println!("What each call proved:");
-        let calls = board.auction.to_vec();
-        let mut seat = dealer;
-        for (index, call) in calls.iter().enumerate() {
-            if matches!(seat, Seat::North | Seat::South) {
-                println!("  {seat} {call} {}", proves(&loaded, &calls[..index], *call));
-            }
-            seat = seat.lho();
-        }
-        print!("Enter for the next deal, q to quit: ");
-        std::io::stdout().flush()?;
-        match input.next().transpose()? {
-            Some(line) if !line.trim().eq_ignore_ascii_case("q") => {}
-            _ => return Ok(summary(asked, matched)),
-        }
-    }
-    Ok(summary(asked, matched))
-}
-
-fn summary(asked: usize, matched: usize) -> ExitCode {
-    println!("\n{matched} of {asked} calls matched the system.");
-    ExitCode::SUCCESS
 }
 
 /// A hand's HCP and shape, without the losing-trick counts
