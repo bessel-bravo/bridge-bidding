@@ -161,8 +161,8 @@ fn games_lists_games_reached_and_missed() {
     assert!(text.contains("1♠ P 3♠ P P: missed game"), "{text}");
 }
 
-/// Practice: a miss names the system's call, its node and what each proves;
-/// the end of the auction shows the deal and what each call proved
+/// Practice: a miss names the system's call, its node and the logic; the end
+/// of the auction shows the deal, and `explain` walks through the calls
 #[test]
 fn practice_marks_misses_and_shows_proofs() {
     use std::io::Write;
@@ -176,15 +176,18 @@ fn practice_marks_misses_and_shows_proofs() {
         .unwrap();
     // Seed 7, deal 1, East-West silent: South holds a weak two in spades and
     // opens the multi.
-    child.stdin.take().unwrap().write_all(b"1h\n2s\n\nq\n").unwrap();
+    child.stdin.take().unwrap().write_all(b"1h\nhelp\n2s\nexplain\nq\n\nq\n").unwrap();
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success());
 
     let text = stdout(&output);
     assert!(text.contains("✗ you bid 1♥; the system bids 2♦"), "{text}");
-    assert!(text.contains("node \"multi 2♦\""), "{text}");
+    assert!(text.contains("node: multi 2♦"), "{text}");
+    assert!(text.contains("because (6-11 HCP, ♥ 6+)"), "{text}");
+    assert!(text.contains("explain"), "{text}"); // help, and the end-of-deal prompt
     assert!(text.contains("✓ 2♠"), "{text}");
     assert!(text.contains("Contract: 2♠ by S"), "{text}");
-    assert!(text.contains("What each call proved:"), "{text}");
+    assert!(text.contains("Call 1 of 10: N P"), "{text}");
+    assert!(text.contains("Enter for the next deal, explain to walk through the bidding, q to quit"), "{text}");
     assert!(text.contains("1 of 2 calls matched the system."), "{text}");
 }
