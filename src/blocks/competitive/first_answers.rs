@@ -419,11 +419,13 @@ pub fn cue_raise(params: &Params) -> SuitedNode<[Suit; 2]> {
         .for_each_suit(SuitRole::Opponent)
         .with_suit(SuitRole::PartnerLast)
         .bid_cheapest(SUIT)
-        .when(|[_, ours]| fit(ours))
+        // An invitation (2026-12-10): game possible between us, and not
+        // proven, from my hand and partner's shown range.
+        .when(|[_, ours]| all(vec![fit(ours), inviting(GAME_HCP)]))
         // At most 15: with more, a proven game comes first, so a cue raise
         // above the three level is never made.
         .strength_priced(params.cue_raise, Cost::Above(2))
-        .invites(Goal::MajorGame)
+        .invites(Goal::AnyGame)
         .artificial()
         .contested()
 }
@@ -583,6 +585,16 @@ fn after_cue_raise() -> Available {
     last_bid_was(Who::Partner, "cue raise")
 }
 
+/// Combined HCP for game
+const GAME_HCP: u8 = 25;
+
+/// An invitation's hands: game possible between us, from my hand and
+/// partner's most, and not proven, from partner's least
+fn inviting(hcp: u8) -> Pred {
+    let between = |status| partnership(PairFact::CombinedHcp(hcp), status);
+    all(vec![not(between(Status::Denied)), not(between(Status::Proven))])
+}
+
 /// 3 of our suit: no game values
 ///
 /// TODO(fix): declining should probably be the cheapest bid in our suit
@@ -600,20 +612,37 @@ pub fn cue_raise_decline() -> SuitedNode {
         .for_each_suit(SuitRole::OwnLast)
         .bid(3, SUIT)
         .when(|_| not(game_values()))
-        .declines(Goal::MajorGame)
+        .declines(Goal::AnyGame)
         .contested()
 }
 
-/// 4 of our suit: game values
+/// 4 of our major: game values
 #[must_use]
 pub fn cue_raise_accept() -> SuitedNode {
     GenericNode::new("cue raise: accept")
-        .notes("Game values: 4 of the suit partner raised.")
+        .notes("Game values: 4 of the major partner raised.")
         .available(after_cue_raise())
         .for_each_suit(SuitRole::OwnLast)
+        .within(SuitRole::Major)
         .bid(4, SUIT)
         .when(|_| game_values())
         .accepts(Goal::MajorGame)
+        .contested()
+}
+
+/// 3NT: game values, in a minor partner raised
+///
+/// TODO: minor games (5m), with the work on them.
+#[must_use]
+pub fn cue_raise_accept_minor() -> SuitedNode {
+    GenericNode::new("cue raise: accept in a minor")
+        .notes("Game values, in a minor partner raised: 3NT. TODO: 5 of the minor.")
+        .available(after_cue_raise())
+        .for_each_suit(SuitRole::OwnLast)
+        .within(SuitRole::Minor)
+        .bid(3, Strain::Notrump)
+        .when(|_| game_values())
+        .accepts(Goal::NotrumpGame)
         .contested()
 }
 
@@ -714,6 +743,7 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
         negative_double(params).into(),
         cue_raise_decline().into(),
         cue_raise_accept().into(),
+        cue_raise_accept_minor().into(),
         takeout_cue_major().into(),
         takeout_cue_notrump().into(),
         reopening_double(params).into(),
