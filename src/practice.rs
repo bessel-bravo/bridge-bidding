@@ -174,27 +174,48 @@ impl Deal<'_> {
     }
 
     /// Redraw the whole screen, ending with the prompt
+    ///
+    /// The tables sit like a bridge diagram, about 80 columns wide: North
+    /// on top, West and East either side of the auction, South below, each
+    /// hand under its table (mine always, everyone's once the bidding ends).
     fn draw(&self, prompt: &str) -> Result<(), Box<dyn Error>> {
+        let calls = &self.board.auction.to_vec()[..self.shown];
+        let block = |seat: Seat| -> Result<Vec<String>, Box<dyn Error>> {
+            let mut lines = self.table(seat, calls)?;
+            if self.revealed || seat == Seat::South {
+                // "18 HCP  3=4=3=3", without the pattern and class, to fit a column
+                let brief = crate::brief(self.board.deal[seat])?;
+                lines.push(brief.split(" (").next().unwrap_or_default().trim().to_owned());
+                lines.extend(newspaper(self.board.deal[seat]));
+            }
+            Ok(lines)
+        };
+        let mut shown = self.board.clone();
+        shown.auction = contract_bridge::auction::Auction::new();
+        for call in calls {
+            shown.auction.try_push(*call)?;
+        }
+        let auction: Vec<String> = auction_table(&shown, !self.revealed).lines().map(ToOwned::to_owned).collect();
+
         let mut out = String::from(CLEAR);
         out.push_str(&self.header);
         out.push_str("\n\n");
-        if self.revealed {
-            out.push_str(&diagram(&self.board));
-        } else {
-            out.push_str(&format!("South  {}\n", crate::brief(self.board.deal[Seat::South])?));
-            for line in newspaper(self.board.deal[Seat::South]) {
-                out.push_str(&format!("  {line}\n"));
-            }
+        let indent = " ".repeat(COLUMN);
+        for line in block(Seat::North)? {
+            out.push_str(&format!("{indent}{line}\n"));
         }
         out.push('\n');
-        out.push_str(&self.tables()?);
-        out.push('\n');
-        let mut shown = self.board.clone();
-        shown.auction = contract_bridge::auction::Auction::new();
-        for call in &self.board.auction.to_vec()[..self.shown] {
-            shown.auction.try_push(*call)?;
+        let (west, east) = (block(Seat::West)?, block(Seat::East)?);
+        let cell = |lines: &[String], row: usize| lines.get(row).cloned().unwrap_or_default();
+        for row in 0..west.len().max(east.len()).max(auction.len()) {
+            let line = format!("{}{}{}", pad(&cell(&west, row)), pad(&cell(&auction, row)), cell(&east, row));
+            out.push_str(line.trim_end());
+            out.push('\n');
         }
-        out.push_str(&auction_table(&shown, !self.revealed));
+        out.push('\n');
+        for line in block(Seat::South)? {
+            out.push_str(&format!("{indent}{line}\n"));
+        }
         out.push('\n');
         for line in &self.feedback {
             out.push_str(&format!("  {line}\n"));
@@ -204,22 +225,6 @@ impl Deal<'_> {
         print!("{out}");
         std::io::stdout().flush()?;
         Ok(())
-    }
-
-    /// The four tables side by side: what each player's calls so far prove
-    fn tables(&self) -> Result<String, Box<dyn Error>> {
-        let calls = &self.board.auction.to_vec()[..self.shown];
-        let columns: Vec<Vec<String>> = Seat::ALL
-            .iter()
-            .map(|seat| self.table(*seat, calls))
-            .collect::<Result<_, _>>()?;
-        let mut out = String::new();
-        for row in 0..columns[0].len() {
-            let line: Vec<&str> = columns.iter().map(|column| column[row].as_str()).collect();
-            out.push_str(line.join("   ").trim_end());
-            out.push('\n');
-        }
-        Ok(out)
     }
 
     /// One player's table: a header, then TP|HCP and the four suits, each
@@ -295,25 +300,13 @@ fn newspaper(hand: Hand) -> Vec<String> {
         .collect()
 }
 
-/// All four hands, North on top, West and East either side, South below
-fn diagram(board: &Board) -> String {
-    let hand = |seat: Seat| -> Vec<String> {
-        let mut lines = vec![format!("{seat}  {}", crate::brief(board.deal[seat]).unwrap_or_default().trim())];
-        lines.extend(newspaper(board.deal[seat]));
-        lines
-    };
-    let indent = " ".repeat(24);
-    let mut out = String::new();
-    for line in hand(Seat::North) {
-        out.push_str(&format!("{indent}{line}\n"));
-    }
-    for (west, east) in hand(Seat::West).iter().zip(hand(Seat::East)) {
-        out.push_str(&format!("{west:<48}{east}\n"));
-    }
-    for line in hand(Seat::South) {
-        out.push_str(&format!("{indent}{line}\n"));
-    }
-    out
+/// The width of each of the diagram's three columns
+const COLUMN: usize = 27;
+
+/// A cell padded to a column's width, ignoring bold's escape codes
+fn pad(text: &str) -> String {
+    let visible = text.replace(BOLD, "").replace(PLAIN, "").chars().count();
+    format!("{text}{}", " ".repeat(COLUMN.saturating_sub(visible)))
 }
 
 /// The system's call for a hand here, the nodes that make it, and why
