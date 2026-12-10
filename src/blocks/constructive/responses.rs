@@ -239,8 +239,6 @@ pub fn discriminators() -> Vec<Discriminator> {
         // Agreed 2026-11-13: 11-12 with six clubs and four diamonds over 1♦
         // shows the six-card suit and invites, rather than raising.
         Discriminator::prefer("invitational jump before the inverted minor", &["invitational jump"], &[INVERTED_MINOR]),
-        // 2NT over a minor is a catch-all now (2026-12-10).
-        Discriminator::prefer("invitational jump before 2NT over a minor", &["invitational jump"], &["2NT over a minor"]),
         Discriminator::in_order(&[
             TWO_OVER_ONE_RESPONSE,
             TWO_DIAMONDS_OVER_CLUBS,

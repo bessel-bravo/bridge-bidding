@@ -7,7 +7,8 @@ use crate::system::author::{FixedNode, Forcing, GenericNode, SUIT, SuitRole, Sui
 use crate::system::available::{Available, has_bid, opening_was, role};
 use crate::system::view::{Role, Who};
 use super::strength::Bands;
-use crate::abstractions::vocabulary::at_least;
+use crate::abstractions::private::ShapeClass;
+use crate::abstractions::vocabulary::{at_least, shape};
 use crate::constraint::all;
 use contract_bridge::Strain;
 use crate::blocks::constructive::openings::MINOR_OPENING;
@@ -29,16 +30,16 @@ fn first_response_to_a_minor() -> Available {
         .and(!has_bid(Who::Me))
 }
 
-/// 2 of opener's minor: 11+, 5+ support (agreed 2026-12-10: the minor may be three)
+/// 2 of opener's minor: 11+, 4+ support
 #[must_use]
 pub fn inverted_minor(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(INVERTED_MINOR)
-        .notes(format!("{} HCP with 5+ cards in opener's minor.", bands.invitational()))
+        .notes(format!("{} HCP with 4+ cards in opener's minor.", bands.invitational()))
         .available(first_response_to_a_minor())
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(2, SUIT)
-        .when(move |suit| all(vec![bands.invitational().hands(), at_least(suit, 5)]))
+        .when(move |suit| all(vec![bands.invitational().hands(), at_least(suit, 4)]))
         .forcing(Forcing::OneRound)
 }
 
@@ -69,18 +70,15 @@ pub fn one_notrump(bands: &Bands) -> FixedNode {
         .when(bands.weak_response().hands())
 }
 
-/// 2NT over a minor: 11-12, any shape
-///
-/// A catch-all like 1NT: with the inverted raise at five cards (2026-12-10),
-/// 11 with 3=1=4=5 over 1♦ has nothing else.
+/// 2NT over a minor: balanced, 11-12
 #[must_use]
 pub fn two_notrump(bands: &Bands) -> FixedNode {
     let bands = *bands;
     GenericNode::new("2NT over a minor")
-        .notes(format!("{} HCP, any shape: whatever has no other response.", bands.responder_invite))
+        .notes(format!("Balanced, {} HCP.", bands.responder_invite))
         .available(first_response_to_a_minor())
         .bid(2, Strain::Notrump)
-        .when(bands.responder_invite())
+        .when(all(vec![bands.responder_invite(), shape(ShapeClass::Balanced)]))
         .invites(crate::system::goal::Goal::NotrumpGame)
 }
 
