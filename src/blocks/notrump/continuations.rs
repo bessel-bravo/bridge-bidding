@@ -108,8 +108,18 @@ pub fn stayman(params: &Params) -> Vec<(&'static str, &'static str, Pred)> {
     ]
 }
 
+///
+/// System on over our 1NT overcall too (agreed 2026-12-10): there opener is
+/// the overcaller and responder the advancer.  TODO: the overcall's range
+/// moves with the situation (weaker balancing), which these continuations
+/// don't read yet.
 fn over_one(me: Role, nodes: &[&str]) -> Available {
-    after(me, nodes).and(opening_was(ONE_NOTRUMP))
+    let overcall = match me {
+        Role::Opener => Role::Overcaller,
+        Role::Responder => Role::Advancer,
+        other => other,
+    };
+    after(me, nodes).and(opening_was(ONE_NOTRUMP)).or(after(overcall, nodes))
 }
 
 // ---------------------------------------------------------------------------

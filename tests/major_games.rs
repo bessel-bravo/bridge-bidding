@@ -108,24 +108,26 @@ fn new_minor_forcing_finds_the_major_game() {
     assert!(reached("1C P 1H P 1NT P 2D P 2H P 3NT P 4S P"));
 }
 
-/// After 1M-1NT, every minimum rebid limits opener to 12-14, so responder's
-/// 2NT invitation and 3-level fit leave opener a clear choice
+/// After 1M-1NT, the second suits are 12-17 (agreed 2026-12-10: mostly
+/// 12-14), so responder's 2NT invitation and 3-level fit leave opener a
+/// clear choice, and the only misses are the accepted ones: a responder
+/// short of an invitation passing a 15-17 opener
 #[test]
 fn after_one_notrump_forcing_the_minimum_rebids_are_judged() {
     for rebid in ["1H P 1NT P 2C", "1S P 1NT P 2D", "1S P 1NT P 2H"] {
-        assert_eq!(failures(rebid), Vec::<String>::new(), "{rebid}");
+        for failure in failures(rebid) {
+            assert!(failure.contains(" P P: missed game"), "{rebid}: {failure}");
+        }
     }
 }
 
-/// 3M shows 5-4 or 6+, so responder with a doubleton can't count on the
-/// sixth card: accepting, it bids 3NT, which the check flags when opener has six
+/// 3M shows six (2026-12-10), so responder with a doubleton has the fit:
+/// accepting, it bids 4M, never 3NT
 #[test]
-fn the_three_level_invite_hides_the_sixth_card() {
+fn the_three_level_invite_shows_the_sixth_card() {
     use bridge_bidding::abstractions::state::HandState;
     use bridge_bidding::system::compile::compile;
     let system = compile(&mine::authored(), &UNIVERSE).system;
     let doubleton = HandState::of("32.K32.QJ32.K432".parse().unwrap()).unwrap(); // 9
-    assert_eq!(system.choose(&calls("1S P 1NT P 3S P"), &doubleton).unwrap().call.to_string(), "3NT");
-    let checks = bridge_bidding::prove::goals::check_games(&mine::authored(), &UNIVERSE);
-    assert!(checks.iter().any(|check| check.verdict == Verdict::NotrumpWithMajorFit && check.auction == calls("1S P 1NT P 3S P 3N P")));
+    assert_eq!(system.choose(&calls("1S P 1NT P 3S P"), &doubleton).unwrap().call.to_string(), "4♠");
 }

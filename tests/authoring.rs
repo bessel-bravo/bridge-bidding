@@ -283,9 +283,9 @@ fn a_generic_node_binds_one_bid_per_suit() {
 
 #[test]
 fn availability_reads_what_partner_has_proved() {
-    // Public: partner proved 4+ diamonds.  Private: this hand's strength and support.
+    // Public: partner proved 3+ diamonds.  Private: this hand's strength and support.
     let raise: GenericNode = GenericNode::new("diamond raise")
-        .available(role(Role::Responder).and(shows(Who::Partner, at_least(Suit::Diamonds, 4))))
+        .available(role(Role::Responder).and(shows(Who::Partner, at_least(Suit::Diamonds, 3))))
         .bid(3, Strain::Diamonds)
         .when(all(vec![hcp(10..=12), at_least(Suit::Diamonds, 4)]))
         .into();
@@ -301,7 +301,7 @@ fn availability_reads_what_partner_has_proved() {
     };
 
     assert_eq!(calls_at("1D P"), Some(vec!["3♦".to_owned(), "P".to_owned()]));
-    assert_eq!(calls_at("1C P"), None, "1♣ shows 3+ clubs, and nothing about diamonds");
+    assert_eq!(calls_at("1C P"), None, "1♣ shows 3+ clubs, and doesn't prove 3+ diamonds");
     assert_eq!(calls_at("1H P"), None);
     assert_eq!(compiled.findings, []);
 }

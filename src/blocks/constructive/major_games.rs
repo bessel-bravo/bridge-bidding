@@ -18,7 +18,7 @@
 use super::strength::Bands;
 use crate::abstractions::knowledge::{fit, game_values};
 use crate::abstractions::private::ShapeClass;
-use crate::abstractions::vocabulary::{at_least, exactly, shape};
+use crate::abstractions::vocabulary::{Points, at_least, exactly, shape};
 use crate::constraint::{Pred, all, always, any, never, not};
 use crate::system::author::{
     Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
@@ -44,8 +44,19 @@ pub const MINOR_NOTRUMP_REBID: &str = "1m-1y: 1NT";
 pub const MINOR_REBID: &str = "1m-1y: rebid the minor";
 /// The node '1m-1y: second suit', for other blocks to follow
 pub const MINOR_SECOND_SUIT: &str = "1m-1y: second suit";
+/// The node '1♣-1♦: raise to 3♦', for other blocks to follow
+pub const DIAMOND_RAISE_INVITE: &str = "1♣-1♦: raise to 3♦";
+/// The node '1m-1y: reverse', for other blocks to follow
+pub const MINOR_REVERSE: &str = "1m-1y: reverse";
+/// The node '1m-1M: opener splinter', for other blocks to follow
+pub const OPENER_SPLINTER: &str = "1m-1M: opener splinter";
 
 const GAME: Goal = Goal::MajorGame;
+
+/// From the first band's minimum to the second's maximum
+const fn span(low: Points, high: Points) -> Points {
+    Points { min: low.min, max: high.max }
+}
 
 /// The other major
 const fn the_other_major(major: Suit) -> Suit {
@@ -91,14 +102,16 @@ pub fn opener_invites(bands: &Bands) -> SuitedNode {
 // ---------------------------------------------------------------------------
 // Responder, once opener has limited their hand
 
-/// Opener's 2-level rebids after 1M-1NT: all 12-14
-const AFTER_FORCING_NOTRUMP: [&str; 3] = ["1M-1NT: balanced minimum", "1M-1NT: second suit", "1M-1NT: rebid the major"];
+/// Opener's 2-level rebids after 1M-1NT that aren't the reverse: 12-14,
+/// or 12-17 (mostly 12-14) for a second suit
+const AFTER_FORCING_NOTRUMP: [&str; 3] = [OTHER_MAJOR, BETTER_MINOR, "1M-1NT: rebid the major"];
 
-/// Opener's rebids that limit the hand to 14 or less
+/// Opener's rebids that limit the hand: to 14, or to 17 for the second
+/// suits after 1M-1NT, which responder invites over all the same
 const LIMITED: [&str; 7] = [
     "raise to two in a fit",
-    "1M-1NT: balanced minimum",
-    "1M-1NT: second suit",
+    OTHER_MAJOR,
+    BETTER_MINOR,
     "1M-1NT: rebid the major",
     MINOR_NOTRUMP_REBID,
     MINOR_SECOND_SUIT,
@@ -135,74 +148,118 @@ fn after_forcing_notrump() -> Available {
     after(Role::Opener, &[FORCING_NOTRUMP])
 }
 
-/// 2♣: 12-14 balanced, so 5-3-3-2
+/// 1♠-1NT-2♥: 12-17 with 4+ hearts; with six spades, only 12-14
+pub const OTHER_MAJOR: &str = "1M-1NT: hearts";
+/// 1M-1NT-2m: the better minor, 12-17
+pub const BETTER_MINOR: &str = "1M-1NT: better minor";
+/// 1♥-1NT-2♠: the reverse, 15-17 with five hearts and 4+ spades
+pub const REVERSE: &str = "1M-1NT: reverse";
+/// 1M-1NT-2m-3m: 9-10 with 5+ of opener's minor
+pub const MINOR_RAISE: &str = "1M-1NT-2m: raise the minor";
+
+/// 2♥ over 1♠-1NT: 12-17 with 4+ hearts, five spades (six only at 12-14)
+///
+/// The second suit is always 4+ (agreed 2026-12-10).  Below the reverse
+/// range nothing outranks it, so it's 12-17, though mostly 12-14.
 #[must_use]
-pub fn balanced_minimum(bands: &Bands) -> FixedNode {
+pub fn other_major(bands: &Bands) -> FixedNode {
     let bands = *bands;
-    GenericNode::new("1M-1NT: balanced minimum")
-        .notes(format!("{} HCP balanced: 5-3-3-2. Says nothing about clubs.", bands.minimum()))
-        .available(after_forcing_notrump())
-        .bid(2, Strain::Clubs)
-        .when(all(vec![bands.opener_minimum(), shape(ShapeClass::Balanced)]))
-        .artificial()
+    let range = span(bands.opener_min, bands.opener_invite);
+    GenericNode::new(OTHER_MAJOR)
+        .notes(format!(
+            "{range} HCP (mostly {}) with five spades and 4+ hearts; with six spades only {}.",
+            bands.minimum(),
+            bands.minimum()
+        ))
+        .available(after_forcing_notrump().and(opening_bid("1S")))
+        .bid(2, Strain::Hearts)
+        .when(all(vec![
+            at_least(Suit::Hearts, 4),
+            any(vec![all(vec![range.hands(), exactly(Suit::Spades, 5)]), all(vec![bands.opener_minimum(), exactly(Suit::Spades, 6)])]),
+        ]))
 }
 
-/// 2 of a second suit, 4+: 12-14, 5-4; with 6-4, only the other major
+/// 2 of the better minor: 12-17 with five in the major, whatever the minors
 ///
-/// Only a [second suit](SuitRole::SecondSuit) partner can return from at
-/// the 2 level, and not clubs, which 2♣ uses: so 1♥-1NT-2♦, 1♠-1NT-2♦ and
-/// 1♠-1NT-2♥.  Any other 5-4 folds into rebidding the major.
+/// The longer minor; with equal length, diamonds at four or more, else
+/// clubs (as when opening).  So a 5-3-3-2 bids its three-card minor, and
+/// 4=5=2=2 after 1♥ bids 2♣ on two (agreed 2026-12-10).  12-17, mostly
+/// 12-14: the 15-17 hands here are 5-4 or 5-5 with a minor (and 1♥ with
+/// four spades reverses instead).
 #[must_use]
-pub fn second_suit(bands: &Bands) -> SuitedNode<[Suit; 2]> {
+pub fn better_minor(bands: &Bands) -> SuitedNode<[Suit; 2]> {
     let bands = *bands;
-    GenericNode::new("1M-1NT: second suit")
+    let range = span(bands.opener_min, bands.opener_invite);
+    GenericNode::new(BETTER_MINOR)
         .notes(format!(
-            "{} HCP with five in the major and 4+ in the suit bid, when partner can return to the major at the 2 level. \
-             With six in the major, only the other major; with seven, rebid the major.",
+            "{range} HCP (mostly {}) with five in the major: the longer minor, with equal length diamonds at 4+, else \
+             clubs. May be three cards, or rarely two (4=5=2=2).",
             bands.minimum()
         ))
         .available(after_forcing_notrump())
-        .for_each_suit(SuitRole::SecondSuit)
-        .within(SuitRole::Except(Suit::Clubs))
+        .for_each_suit(SuitRole::Minor)
         .with_suit(SuitRole::Own)
         .bid(2, SUIT)
-        .when(move |[suit, mine]| {
-            let length = if suit == the_other_major(mine) {
-                any(vec![exactly(mine, 5), exactly(mine, 6)])
-            } else {
-                exactly(mine, 5)
-            };
-            all(vec![bands.opener_minimum(), at_least(suit, 4), length])
-        })
-        .discriminate_suits(vec![SuitDiscriminator::higher_ranking()])
+        .when(move |[_, mine]| all(vec![range.hands(), exactly(mine, 5)]))
+        .discriminate_suits(vec![SuitDiscriminator::longest(), SuitDiscriminator::better_minor()])
 }
 
-/// 2 of the opened major: 12-14, 6+ or a 5-4 that can't show its second suit
+/// 2♠ over 1♥-1NT: the reverse, 15-17 with five hearts and 4+ spades, inviting
+///
+/// Not forcing: responder declines as over 1♦-1♥-2♠, by passing or
+/// correcting (TODO: corrections, with the continuation work).
+#[must_use]
+pub fn reverse(bands: &Bands) -> FixedNode {
+    let bands = *bands;
+    GenericNode::new(REVERSE)
+        .notes(format!("{} HCP with five hearts and 4+ spades: invites game. Not forcing.", bands.opener_invite))
+        .available(after_forcing_notrump().and(opening_bid("1H")))
+        .bid(2, Strain::Spades)
+        .when(all(vec![bands.opener_invite(), exactly(Suit::Hearts, 5), at_least(Suit::Spades, 4)]))
+        .invites(GAME)
+}
+
+/// 2 of the opened major: 12-14 with 6+
 #[must_use]
 pub fn rebid_the_major(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new("1M-1NT: rebid the major")
-        .notes(format!("{} HCP, unbalanced: six or more, or five with a second suit that can't be shown.", bands.minimum()))
+        .notes(format!("{} HCP with six or more in the major.", bands.minimum()))
         .available(after_forcing_notrump())
         .for_each_suit(SuitRole::Own)
         .bid(2, SUIT)
-        .when(move |_| all(vec![bands.opener_minimum(), not(shape(ShapeClass::Balanced))]))
+        .when(move |suit| all(vec![bands.opener_minimum(), at_least(suit, 6)]))
 }
 
-/// 3 of the opened major: 15-17, 5-4 or 6+, inviting
+/// 3 of the opened major: 15-17 with 6+, inviting
 ///
-/// 15-17 with 5-3-3-2 opened 1NT, so every hand here has a second suit or a
-/// long major.  New suits at the 3 level are the 5-5 game force instead.
+/// New suits at the 3 level are the 5-5 game force instead.
 #[must_use]
 pub fn invite(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(FORCING_NOTRUMP_INVITE)
-        .notes(format!("{} HCP, 5-4 or 6+ in the opened major: invites game.", bands.opener_invite))
+        .notes(format!("{} HCP with six or more in the opened major: invites game.", bands.opener_invite))
         .available(after_forcing_notrump())
         .for_each_suit(SuitRole::Own)
         .bid(3, SUIT)
-        .when(move |_| bands.opener_invite())
+        .when(move |suit| all(vec![bands.opener_invite(), at_least(suit, 6)]))
         .invites(GAME)
+}
+
+/// 3 of opener's minor over 1M-1NT-2m: 9-10 with 5+ of it, inviting 3NT
+///
+/// Opener accepts with 15+, by 3NT for now (TODO: minor games, and
+/// choosing between 3NT and 5m, with the work on both).
+#[must_use]
+pub fn minor_raise(bands: &Bands) -> SuitedNode {
+    let range = Points::range(bands.responder_accept.min + 1, bands.responder_accept.max.unwrap_or(10));
+    GenericNode::new(MINOR_RAISE)
+        .notes(format!("{range} HCP with 5+ of opener's minor: invites 3NT, which opener bids with 15+."))
+        .available(after(Role::Responder, &[BETTER_MINOR]))
+        .for_each_suit(SuitRole::PartnerLast)
+        .bid(3, SUIT)
+        .when(move |suit| all(vec![range.hands(), at_least(suit, 5)]))
+        .invites(Goal::NotrumpGame)
 }
 
 /// A jump in a new suit: 18-21, 5-5, game forcing
@@ -236,6 +293,8 @@ pub fn notrump_invite(bands: &Bands) -> FixedNode {
 }
 
 /// 2NT: 18-21, any shape, game forcing
+///
+/// TODO: 18-19 with a six-card major (agreed 2026-12-10: think about it).
 #[must_use]
 pub fn strong_notrump_rebid(bands: &Bands) -> FixedNode {
     let bands = *bands;
@@ -359,24 +418,33 @@ pub fn minor_two_notrump_rebid(bands: &Bands) -> FixedNode {
         .artificial()
 }
 
-/// A second suit, 4+, as cheaply as possible: 12-14
+/// A second suit, 4+, as cheaply as possible: 12-14 at the 1 level, 12-17
+/// at the 2 level
 ///
 /// Only a [second suit](SuitRole::SecondSuit): 1♦-1M-2♣, 1m-1♥-1♠, and
-/// anything over 1♣-1♦.  Any other 5-4 folds into rebidding the minor.
+/// anything over 1♣-1♦.  A higher suit at the 2 level is a reverse.  At the
+/// 1 level 15-17 jumps in the major; at the 2 level there's no jump below
+/// the 5-5 game force, so 15-17 joins 12-14 (agreed 2026-12-10: 1♦-1♠-2♣
+/// with 3=1=5=4, say).  TODO: 15-17 hands that can't invite here.
 #[must_use]
 pub fn minor_second_suit(bands: &Bands) -> SuitedNode<[Suit; 2]> {
     let bands = *bands;
     GenericNode::new(MINOR_SECOND_SUIT)
         .notes(format!(
-            "{} HCP with 4+ in the suit bid, when partner can return to my minor no higher than I could rebid it.",
-            bands.minimum()
+            "{} HCP ({} at the 2 level) with 4+ in the suit bid, when partner can return to my suit no higher than I \
+             could rebid it.",
+            bands.minimum(),
+            span(bands.opener_min, bands.opener_invite)
         ))
         .available(after_minor_one_over_one())
         .for_each_suit(SuitRole::SecondSuit)
         .within(SuitRole::Unbid)
         .with_suit(SuitRole::Own)
         .bid_cheapest(SUIT)
-        .when(move |[suit, mine]| all(vec![bands.opener_minimum(), at_least(suit, 4), not(at_least(mine, 6))]))
+        .when(move |[suit, mine]| {
+            let strength = if suit < mine { span(bands.opener_min, bands.opener_invite).hands() } else { bands.opener_minimum() };
+            all(vec![strength, at_least(suit, 4), not(at_least(mine, 6))])
+        })
         .discriminate_suits(vec![SuitDiscriminator::higher_ranking()])
 }
 
@@ -399,28 +467,93 @@ pub fn minor_second_suit_jump(bands: &Bands) -> SuitedNode<[Suit; 2]> {
         .invites(GAME)
 }
 
-/// 2 of the minor: 12-14 unbalanced, 6+ or a 5-4 that can't show its second suit
+/// The reverse: a new suit at the 2 level ranking above mine, 15-17, five
+/// of mine (not six) and 4+ of it, inviting
+///
+/// 1♣-1M-2♦, 1♦-1♠-2♥, 1♣-1♠-2♥ (agreed 2026-12-10).  Not forcing:
+/// responder declines by passing or correcting (TODO: corrections, with
+/// the continuation work).
+#[must_use]
+pub fn minor_reverse(bands: &Bands) -> SuitedNode<[Suit; 2]> {
+    let bands = *bands;
+    GenericNode::new(MINOR_REVERSE)
+        .notes(format!(
+            "{} HCP with five of my suit and 4+ of a higher one, at the 2 level: invites game. Not forcing.",
+            bands.opener_invite
+        ))
+        .available(after_minor_one_over_one())
+        .for_each_suit(SuitRole::Unbid)
+        .within(SuitRole::AboveOpening)
+        .within(SuitRole::CheapestAt(2))
+        .with_suit(SuitRole::Own)
+        .bid_cheapest(SUIT)
+        .when(move |[suit, mine]| all(vec![bands.opener_invite(), at_least(suit, 4), exactly(mine, 5)]))
+        .discriminate_suits(vec![SuitDiscriminator::higher_ranking()])
+        .invites(GAME)
+}
+
+/// A splinter by opener: 18-19, 4+ of responder's major, a singleton or
+/// void in the suit bid, as a double jump (1♦-1♥-3♠, 1♦-1♥-4♣), game forcing
+#[must_use]
+pub fn opener_splinter(bands: &Bands) -> SuitedNode<[Suit; 2]> {
+    let bands = *bands;
+    GenericNode::new(OPENER_SPLINTER)
+        .notes(format!(
+            "{} HCP with 4+ of partner's major and a singleton or void in the suit bid, as a double jump: game forcing.",
+            bands.opener_game_force
+        ))
+        .available(after(Role::Opener, &["major 1-over-1"]).and(opening_was(MINOR_OPENING)))
+        .for_each_suit(SuitRole::Unbid)
+        .with_suit(SuitRole::PartnerLast)
+        .bid_jump(2, SUIT)
+        .when(move |[short, major]| all(vec![bands.opener_game_force(), at_least(major, 4), not(at_least(short, 2))]))
+        .artificial()
+        .forcing(Forcing::Game)
+        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
+}
+
+/// 1♣-1♦-3♦: 15-17 with 4+ diamonds, inviting
+///
+/// The fit, confirmed: 3♣ needs six clubs (2026-12-10), so 15 with 3=1=4=5
+/// raises instead.
+#[must_use]
+pub fn diamond_raise_invite(bands: &Bands) -> FixedNode {
+    let bands = *bands;
+    GenericNode::new(DIAMOND_RAISE_INVITE)
+        .notes(format!("{} HCP with 4+ diamonds: invites.", bands.opener_invite))
+        .available(after(Role::Opener, &["minor 1-over-1"]).and(opening_bid("1C")))
+        .bid(3, Strain::Diamonds)
+        .when(all(vec![bands.opener_invite(), at_least(Suit::Diamonds, 4)]))
+        .invites(Goal::NotrumpGame)
+}
+
+/// 2 of the minor: 12-14 unbalanced, without a second suit to show
+///
+/// Mostly six or more; a 5-4 only where the four can't be shown (a higher
+/// suit would be a reverse): 1♣-1M-2♣ with five clubs and four diamonds,
+/// and 1♦-1♠ or 1♣-1♠ with four hearts (2=4=5=2, 1=4=5=3, 2=4=2=5,
+/// 1=4=3=5).  These mix 5-4 with 6+ (agreed 2026-12-10).
 #[must_use]
 pub fn minor_rebid(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(MINOR_REBID)
-        .notes(format!("{} HCP, unbalanced, without a second suit to show.", bands.minimum()))
+        .notes(format!("{} HCP, unbalanced, without a second suit to show: six, or five with a higher four.", bands.minimum()))
         .available(after_minor_one_over_one())
         .for_each_suit(SuitRole::Own)
         .bid_cheapest(SUIT)
         .when(move |_| all(vec![bands.opener_minimum(), not(shape(ShapeClass::Balanced))]))
 }
 
-/// 3 of the minor: 15-17, without a second suit to show
+/// 3 of the minor: 15-17 with six or more
 #[must_use]
 pub fn minor_jump_rebid(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(MINOR_JUMP_REBID)
-        .notes(format!("{} HCP without a second suit to show.", bands.opener_invite))
+        .notes(format!("{} HCP with six or more.", bands.opener_invite))
         .available(after_minor_one_over_one())
         .for_each_suit(SuitRole::Own)
         .bid_jump(1, SUIT)
-        .when(move |_| bands.opener_invite())
+        .when(move |suit| all(vec![bands.opener_invite(), at_least(suit, 6)]))
         .invites(Goal::NotrumpGame)
 }
 
@@ -497,10 +630,12 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         raise_to_two(&bands).into(),
         opener_invites(&bands).into(),
         responder_invites(&bands).into(),
-        balanced_minimum(&bands).into(),
-        second_suit(&bands).into(),
+        other_major(&bands).into(),
+        better_minor(&bands).into(),
+        reverse(&bands).into(),
         rebid_the_major(&bands).into(),
         invite(&bands).into(),
+        minor_raise(&bands).into(),
         five_five(&bands).into(),
         notrump_invite(&bands).into(),
         strong_notrump_rebid(&bands).into(),
@@ -513,6 +648,9 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         minor_two_notrump_rebid(&bands).into(),
         minor_second_suit(&bands).into(),
         minor_second_suit_jump(&bands).into(),
+        minor_reverse(&bands).into(),
+        opener_splinter(&bands).into(),
+        diamond_raise_invite(&bands).into(),
         minor_rebid(&bands).into(),
         minor_jump_rebid(&bands).into(),
         new_minor_forcing().into(),
@@ -526,19 +664,23 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::prefer("a second suit before rebidding the major", &["1M-1NT: second suit"], &["1M-1NT: rebid the major"]),
+        Discriminator::prefer("hearts before rebidding six spades", &[OTHER_MAJOR], &["1M-1NT: rebid the major"]),
+        Discriminator::prefer("hearts or the reverse before the better minor", &[OTHER_MAJOR, REVERSE], &[BETTER_MINOR]),
         Discriminator::prefer("five-five before 2NT", &["1M-1NT: five-five game force"], &["1M-1NT: 2NT"]),
         Discriminator::prefer("support before the relay", &["2NT: three-card support"], &["2NT: relay"]),
         Discriminator::in_order(&["relay: six-card major", "relay: second suit", "relay: 3NT"])
             .named("relay: six cards, then a second suit, then 3NT"),
         Discriminator::in_order(&[
+            OPENER_SPLINTER,
             "raise to two in a fit",
             "opener invites in a fit",
             "opener bids game in a fit",
             MINOR_NOTRUMP_REBID,
             "1m-1y: 2NT",
+            MINOR_REVERSE,
             MINOR_SECOND_SUIT,
             MINOR_SECOND_SUIT_JUMP,
+            DIAMOND_RAISE_INVITE,
             MINOR_REBID,
             MINOR_JUMP_REBID,
         ])

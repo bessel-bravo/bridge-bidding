@@ -213,12 +213,30 @@ impl SuitDiscriminator {
     pub fn lower_ranking() -> Self {
         Self::new("lower-ranking suit", |x, y| if x < y { always() } else { never() })
     }
+
+    /// Between minors of equal length, the better minor: diamonds with
+    /// four or more, else clubs (agreed 2026-12-10)
+    #[must_use]
+    pub fn better_minor() -> Self {
+        Self::new("better minor", |x, y| match (x, y) {
+            (Suit::Diamonds, Suit::Clubs) => crate::abstractions::vocabulary::at_least(Suit::Diamonds, 4),
+            (Suit::Clubs, Suit::Diamonds) => not(crate::abstractions::vocabulary::at_least(Suit::Diamonds, 4)),
+            _ => never(),
+        })
+    }
 }
 
 /// Longest suit first; with equal length, the higher-ranking
 #[must_use]
 pub fn longest_then_higher() -> Vec<SuitDiscriminator> {
     vec![SuitDiscriminator::longest(), SuitDiscriminator::higher_ranking()]
+}
+
+/// Longest suit first; with equal minors, the better minor (diamonds at
+/// four or more, else clubs); otherwise the higher-ranking
+#[must_use]
+pub fn longest_then_better_minor() -> Vec<SuitDiscriminator> {
+    vec![SuitDiscriminator::longest(), SuitDiscriminator::better_minor(), SuitDiscriminator::higher_ranking()]
 }
 
 /// The suits a generic node binds, each from a role: a suit, or several

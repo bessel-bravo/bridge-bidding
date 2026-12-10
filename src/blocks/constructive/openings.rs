@@ -7,7 +7,8 @@
 //! ([`weak_twos::openings`](crate::blocks::weak_twos::openings)).
 
 use crate::system::author::{
-    Authored, Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher,
+    Authored, Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
+    longest_then_higher,
 };
 use crate::system::available::{Available, role};
 use crate::system::view::Role;
@@ -65,13 +66,16 @@ fn opening_strength(params: &Params) -> Pred {
     named("opening strength", params.suit.hands())
 }
 
-/// The length a suit needs to be opened: 5 in a major, 4 in diamonds, 2 in clubs
+/// The length a suit needs to be opened: 5 in a major, 3 in a minor
+///
+/// Between minors, the longer, and with equal length the better minor:
+/// diamonds at four or more, else clubs (agreed 2026-12-10).  So 1♦ holds
+/// three only with exactly 4=4=3=2, and 1♣ always three or more.
 #[must_use]
 pub const fn opening_length(suit: Suit) -> u8 {
     match suit {
         Suit::Spades | Suit::Hearts => 5,
-        Suit::Diamonds => 4,
-        Suit::Clubs => 2,
+        Suit::Diamonds | Suit::Clubs => 3,
     }
 }
 
@@ -129,7 +133,8 @@ pub fn major_opening(params: &Params) -> SuitedNode {
         .discriminate_suits(longest_then_higher())
 }
 
-/// 1 of a minor: 12+, and opening length (4+ diamonds, 2+ clubs)
+/// 1 of a minor: 12+, 3+, the longer minor (with equal length, diamonds
+/// at four or more, else clubs)
 #[must_use]
 pub fn minor_opening(params: &Params) -> SuitedNode {
     let strength = opening_strength(params);
@@ -138,7 +143,7 @@ pub fn minor_opening(params: &Params) -> SuitedNode {
         .for_each_suit(SuitRole::Minor)
         .bid(1, SUIT)
         .when(move |suit| all(vec![strength.clone(), has_opening_length(suit)]))
-        .discriminate_suits(longest_then_higher())
+        .discriminate_suits(vec![SuitDiscriminator::longest(), SuitDiscriminator::better_minor()])
 }
 
 /// Every opening node

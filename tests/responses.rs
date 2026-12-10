@@ -56,9 +56,9 @@ fn set(calls: &[&str]) -> BTreeSet<String> {
 }
 
 #[test]
-fn opening_length_is_five_in_a_major_four_in_diamonds_two_in_clubs() {
+fn opening_length_is_five_in_a_major_three_in_a_minor() {
     let lengths = [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs].map(opening_length);
-    assert_eq!(lengths, [5, 5, 4, 2]);
+    assert_eq!(lengths, [5, 5, 3, 3]);
 }
 
 #[test]

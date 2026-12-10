@@ -7,7 +7,7 @@
 
 use crate::system::author::{
     BidProperty, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitDiscriminator, SuitRole,
-    SuitedNode, confirms_fit, longest_then_higher, proposes_fit,
+    SuitedNode, confirms_fit, longest_then_better_minor, longest_then_higher, proposes_fit,
 };
 use crate::system::available::{Available, has_bid, opening_bid, opening_was, role};
 use super::openings::has_opening_length;
@@ -97,11 +97,12 @@ pub fn two_over_one(bands: &Bands) -> SuitedNode {
         .for_each_suit(SuitRole::BelowOpening)
         .bid(2, SUIT)
         .when(move |suit| all(vec![bands.responder_game_force.hands(), has_opening_length(suit)]))
-        // Longest suit, then higher-ranking.  An alternative is the opening
-        // preference: a major before a minor, then higher-ranking before longer.
-        // They only differ on 6-5 hands with a long minor and five hearts, which
-        // are already wow hands and need their own treatment.
-        .discriminate_suits(longest_then_higher())
+        // Longest suit, then the better minor as when opening (so 2♦ holds
+        // four and 2♣ three), then higher-ranking.  An alternative is the
+        // opening preference: a major before a minor, then higher-ranking
+        // before longer.  They only differ on 6-5 hands with a long minor and
+        // five hearts, which are already wow hands and need their own treatment.
+        .discriminate_suits(longest_then_better_minor())
         .forcing(Forcing::Game)
 }
 
@@ -116,7 +117,8 @@ pub fn two_diamonds_over_one_club(bands: &Bands) -> FixedNode {
         ))
         .available(first_response_to_one_of_a_suit().and(opening_bid("1C")))
         .bid(2, Strain::Diamonds)
-        .when(all(vec![bands.responder_game_force.hands(), has_opening_length(Suit::Diamonds)]))
+        // Four diamonds: nothing else to choose between here.
+        .when(all(vec![bands.responder_game_force.hands(), at_least(Suit::Diamonds, 4)]))
         .forcing(Forcing::Game)
 }
 
@@ -237,6 +239,8 @@ pub fn discriminators() -> Vec<Discriminator> {
         // Agreed 2026-11-13: 11-12 with six clubs and four diamonds over 1♦
         // shows the six-card suit and invites, rather than raising.
         Discriminator::prefer("invitational jump before the inverted minor", &["invitational jump"], &[INVERTED_MINOR]),
+        // 2NT over a minor is a catch-all now (2026-12-10).
+        Discriminator::prefer("invitational jump before 2NT over a minor", &["invitational jump"], &["2NT over a minor"]),
         Discriminator::in_order(&[
             TWO_OVER_ONE_RESPONSE,
             TWO_DIAMONDS_OVER_CLUBS,

@@ -33,7 +33,10 @@ use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
 use crate::blocks::constructive::openings::{STRONG_TWO_CLUBS, TWO_NOTRUMP};
 use crate::blocks::constructive::major_responses::SPLINTER;
-use crate::blocks::constructive::major_games::{FORCING_NOTRUMP_INVITE, MINOR_JUMP_REBID, MINOR_SECOND_SUIT_JUMP};
+use crate::blocks::constructive::major_games::{
+    FORCING_NOTRUMP_INVITE, MINOR_JUMP_REBID, MINOR_RAISE, MINOR_REVERSE, MINOR_SECOND_SUIT_JUMP, OPENER_SPLINTER,
+    REVERSE,
+};
 use crate::blocks::competitive::overcalls::STRONG_DOUBLE_NOTRUMP;
 use crate::blocks::weak_twos::responses::{FIVE_FOUR_MAXIMUM, FIVE_FOUR_MINIMUM};
 use crate::blocks::weak_twos::openings::MULTI_STRONG_REBID;
@@ -140,13 +143,14 @@ pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
 }
 
 /// Opener's 15-17 invitations
-const OPENER_INVITES: [&str; 4] =
-    ["opener invites in a fit", FORCING_NOTRUMP_INVITE, MINOR_SECOND_SUIT_JUMP, MINOR_JUMP_REBID];
+const OPENER_INVITES: [&str; 6] =
+    ["opener invites in a fit", FORCING_NOTRUMP_INVITE, MINOR_SECOND_SUIT_JUMP, MINOR_JUMP_REBID, REVERSE, MINOR_REVERSE];
 
 /// Where game values need less than the usual bars, as combined HCP proven
 ///
 /// - Accepting opener's 15-17 invitation with 8: 23, which shape will make
 ///   good (agreed 2026-11-11).
+/// - Accepting 1M-1NT-2m-3m (9-10) with 15: 24, by 3NT for now.
 /// - After a splinter: 22, since the shortness is worth the rest.
 /// - After strong 2♣: 22, so responder with anything bids 3NT.  TODO: work
 ///   on this later; 2♣ is where slam lives.
@@ -161,6 +165,9 @@ pub fn margin(margin: Margin) -> Margin {
     margin
         .wider_for_bidding(role(Role::Responder).and(invited), 23)
         .wider_for_bidding(last_bid_was(Who::Partner, SPLINTER), 22)
+        .wider_for_bidding(last_bid_was(Who::Partner, OPENER_SPLINTER), 22)
+        // 1M-1NT-2m-3m (9-10): opener bids 3NT with 15+ (agreed 2026-12-10).
+        .wider_for_bidding(role(Role::Opener).and(last_bid_was(Who::Partner, MINOR_RAISE)), 24)
         .wider_for_bidding(last_bid_was(Who::Partner, STRONG_TWO_CLUBS), 22)
         .wider_for_bidding(opening_was(TWO_NOTRUMP), 24)
         .wider_for_bidding(last_bid_was(Who::Partner, MULTI_STRONG_REBID), 24)

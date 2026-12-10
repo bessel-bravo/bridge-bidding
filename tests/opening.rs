@@ -60,8 +60,10 @@ fn each_node_allows_exactly_its_definition() {
 
     assert_eq!(*hands(&report, "1S"), length(Suit::Spades, 5));
     assert_eq!(*hands(&report, "1H"), length(Suit::Hearts, 5));
-    assert_eq!(*hands(&report, "1D"), length(Suit::Diamonds, 4));
-    assert_eq!(*hands(&report, "1C"), length(Suit::Clubs, 2));
+    // Every minor of three or more is eligible: the better minor is chosen
+    // between them by a suit discriminator.
+    assert_eq!(*hands(&report, "1D"), length(Suit::Diamonds, 3));
+    assert_eq!(*hands(&report, "1C"), length(Suit::Clubs, 3));
     assert_eq!(
         *hands(&report, "1N"),
         universe.set_where(|s| (15..=17).contains(&s.hcp) && s.shape() == ShapeClass::Balanced)
@@ -141,7 +143,8 @@ fn pass_proves_eleven_or_fewer() {
 
 #[test]
 fn every_hand_with_opening_strength_opens() {
-    // With 2+ clubs enough for 1♣, even 4=4=3=2 has an opening.  Natural weak
+    // Without a five-card major, a hand has a three-card minor (4=4=3=2 opens
+    // 1♦ on three).  Natural weak
     // twos are in diamonds, hearts and spades only.
     let universe = Universe::new();
     let report = report(&universe);
@@ -152,7 +155,7 @@ fn every_hand_with_opening_strength_opens() {
 fn the_tie_breakers_are_needed_for_determinism() {
     for name in [
         "major opening: higher-ranking suit",
-        "minor opening: higher-ranking suit",
+        "minor opening: better minor",
         "weak opening: higher-ranking suit",
         "1NT opening > 2NT opening > strong 2♣ > major opening > minor opening",
     ] {

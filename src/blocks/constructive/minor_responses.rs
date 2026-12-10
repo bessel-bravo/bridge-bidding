@@ -6,9 +6,8 @@
 use crate::system::author::{FixedNode, Forcing, GenericNode, SUIT, SuitRole, SuitedNode};
 use crate::system::available::{Available, has_bid, opening_was, role};
 use crate::system::view::{Role, Who};
-use crate::abstractions::private::ShapeClass;
 use super::strength::Bands;
-use crate::abstractions::vocabulary::{Points, at_least, shape};
+use crate::abstractions::vocabulary::at_least;
 use crate::constraint::all;
 use contract_bridge::Strain;
 use crate::blocks::constructive::openings::MINOR_OPENING;
@@ -30,16 +29,16 @@ fn first_response_to_a_minor() -> Available {
         .and(!has_bid(Who::Me))
 }
 
-/// 2 of opener's minor: 11+, 4+ support
+/// 2 of opener's minor: 11+, 5+ support (agreed 2026-12-10: the minor may be three)
 #[must_use]
 pub fn inverted_minor(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(INVERTED_MINOR)
-        .notes(format!("{} HCP with 4+ cards in opener's minor.", bands.invitational()))
+        .notes(format!("{} HCP with 5+ cards in opener's minor.", bands.invitational()))
         .available(first_response_to_a_minor())
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(2, SUIT)
-        .when(move |suit| all(vec![bands.invitational().hands(), at_least(suit, 4)]))
+        .when(move |suit| all(vec![bands.invitational().hands(), at_least(suit, 5)]))
         .forcing(Forcing::OneRound)
 }
 
@@ -53,14 +52,6 @@ pub fn minor_jump_raise(bands: &Bands) -> SuitedNode {
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(3, SUIT)
         .when(move |suit| all(vec![bands.weak_response().hands(), at_least(suit, 5)]))
-}
-
-fn notrump(name: &str, notes: &str, level: u8, range: Points) -> FixedNode {
-    GenericNode::new(name)
-        .notes(notes)
-        .available(first_response_to_a_minor())
-        .bid(level, Strain::Notrump)
-        .when(all(vec![range.hands(), shape(ShapeClass::Balanced)]))
 }
 
 /// 1NT over a minor: 6-10, any shape
@@ -78,11 +69,19 @@ pub fn one_notrump(bands: &Bands) -> FixedNode {
         .when(bands.weak_response().hands())
 }
 
-/// 2NT over a minor: balanced, 11-12
+/// 2NT over a minor: 11-12, any shape
+///
+/// A catch-all like 1NT: with the inverted raise at five cards (2026-12-10),
+/// 11 with 3=1=4=5 over 1♦ has nothing else.
 #[must_use]
 pub fn two_notrump(bands: &Bands) -> FixedNode {
     let bands = *bands;
-    notrump("2NT over a minor", &format!("Balanced, {} HCP.", bands.responder_invite), 2, bands.responder_invite).invites(crate::system::goal::Goal::NotrumpGame)
+    GenericNode::new("2NT over a minor")
+        .notes(format!("{} HCP, any shape: whatever has no other response.", bands.responder_invite))
+        .available(first_response_to_a_minor())
+        .bid(2, Strain::Notrump)
+        .when(bands.responder_invite())
+        .invites(crate::system::goal::Goal::NotrumpGame)
 }
 
 /// Every minor response node

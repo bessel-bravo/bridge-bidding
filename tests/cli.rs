@@ -89,7 +89,7 @@ fn tree_prints_a_position_as_an_if_else_list() {
 #[test]
 fn proofs_show_what_each_opening_proves() {
     let text = stdout(&run(&["proofs"]));
-    assert!(text.contains("proves 12-21 HCP  ♠ 0-4  ♥ 0-4  ♦ 4-12  ♣ 0-6"), "{text}");
+    assert!(text.contains("proves 12-21 HCP  ♠ 0-4  ♥ 0-4  ♦ 3-12  ♣ 0-6"), "{text}");
 }
 
 #[test]

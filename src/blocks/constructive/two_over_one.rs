@@ -81,18 +81,17 @@ pub fn six_card_rebid() -> SuitedNode {
         .when(|suit| all(vec![at_least(suit, 6), not(major_six_four(suit))]))
 }
 
-/// 3 of partner's minor, with four
-///
-/// Partner's minor may be four cards, so this doesn't prove a fit.
+/// 3 of partner's minor: proves an 8+ fit, from what partner's 2/1 showed
+/// (2♣ 3+, 2♦ 4+), so five over 2♣ and four over 2♦
 #[must_use]
 pub fn raise_minor() -> SuitedNode {
     GenericNode::new("2/1: raise a minor")
-        .notes("Four or more in partner's minor.")
+        .notes("Proves an 8+ fit in partner's minor, from what partner has shown (2♣ 3+, 2♦ 4+).")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::PartnerLast)
         .within(SuitRole::Minor)
         .bid_cheapest(SUIT)
-        .when(|suit| at_least(suit, 4))
+        .when(fit)
 }
 
 /// A jump to 3 in a new suit: 5-5

@@ -125,7 +125,8 @@ fn the_undeclared_artificial_bids_are_listed() {
     let checks = check_artificial(&mine::authored(), &Universe::new());
     let undeclared = |node: &str| checks.iter().any(|check| check.node == node && check.is_undeclared());
     assert!(undeclared("transfer completion")); // opener may hold 2
-    assert!(undeclared("minor opening")); // 1♣ on 2
+    assert!(!undeclared("minor opening")); // 3+ since 2026-12-10
+    assert!(undeclared("1M-1NT: better minor")); // 4=5=2=2 bids 2♣ on two
     assert!(!undeclared("major opening"));
 }
 
