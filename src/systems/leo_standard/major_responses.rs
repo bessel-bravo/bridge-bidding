@@ -7,7 +7,7 @@
 //! two suits: the short suit it bids, and opener's major it supports.
 
 use crate::system::author::{Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode};
-use crate::system::available::{Available, has_bid, opening_was, role};
+use crate::system::available::{Available, has_bid, opening_was, passed_hand, role};
 use crate::system::view::{Role, Who};
 use crate::abstractions::vocabulary::{at_least, exactly, hcp};
 use crate::constraint::{all, any, not};
@@ -21,12 +21,19 @@ pub fn first_response_to_a_major() -> Available {
         .and(!has_bid(Who::Me))
 }
 
+/// Responder's first bid after a major opening, not having passed before:
+/// a passed hand raises with [Drury](super::passed_hand) instead
+#[must_use]
+pub fn unpassed_response_to_a_major() -> Available {
+    first_response_to_a_major().and(!passed_hand(Who::Me))
+}
+
 /// 2 of opener's major: 6-10 with exactly 3 support
 #[must_use]
 pub fn single_raise() -> SuitedNode {
     GenericNode::new("single raise")
         .notes("6-10 HCP with exactly three-card support. With four, jump raise.")
-        .available(first_response_to_a_major())
+        .available(unpassed_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(2, SUIT)
         .when(|suit| all(vec![hcp(6..=10), exactly(suit, 3)]))
@@ -37,7 +44,7 @@ pub fn single_raise() -> SuitedNode {
 pub fn jump_raise() -> SuitedNode {
     GenericNode::new("jump raise")
         .notes("6-10 HCP with four-card or longer support.")
-        .available(first_response_to_a_major())
+        .available(unpassed_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(3, SUIT)
         .when(|suit| all(vec![hcp(6..=10), at_least(suit, 4)]))
@@ -67,7 +74,7 @@ pub fn notrump_response() -> SuitedNode {
 pub fn jacoby_two_notrump() -> SuitedNode {
     GenericNode::new("Jacoby 2NT")
         .notes("13+ HCP with four-card or longer support for opener's major. Game forcing.")
-        .available(first_response_to_a_major())
+        .available(unpassed_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(2, Strain::Notrump)
         .when(|suit| all(vec![hcp(13..), at_least(suit, 4)]))
@@ -86,7 +93,7 @@ pub fn splinter() -> SuitedNode<[Suit; 2]> {
             "10-12 HCP with 4+ support, and a singleton or void in the suit bid, as a double jump. \
              With two short suits, the cheapest splinter.",
         )
-        .available(first_response_to_a_major())
+        .available(unpassed_response_to_a_major())
         .for_each_suit(SuitRole::Unbid)
         .with_suit(SuitRole::OpeningSuit)
         .bid_jump(2, SUIT)

@@ -122,14 +122,16 @@ pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
 }
 
 /// Opener's 15-17 invitations
-const OPENER_INVITES: [&str; 4] =
-    ["opener invites in a fit", "1M-1NT: invite", "1m-1y: second suit jump", "1m-1y: jump in the minor"];
+const OPENER_INVITES: [&str; 5] =
+    ["opener invites in a fit", "Drury 2♦: invite", "1M-1NT: invite", "1m-1y: second suit jump", "1m-1y: jump in the minor"];
 
 /// Where game values need less than the usual bars, as combined HCP proven
 ///
 /// - Accepting opener's 15-17 invitation with 8: 23, which shape will make
 ///   good (agreed 2026-11-11).
 /// - After a splinter: 22, since the shortness is worth the rest.
+/// - After Drury 3M (10-11 with 4+): 24, so opener bids game with 14; there's
+///   no room to invite.
 /// - After strong 2♣: 22, so responder with anything bids 3NT.  TODO: work
 ///   on this later; 2♣ is where slam lives.
 /// - After a 2NT opening, and after the weak twos' 2NT asks are answered: 24,
@@ -143,6 +145,7 @@ pub fn margin(margin: Margin) -> Margin {
     margin
         .wider_for_bidding(role(Role::Responder).and(invited), 23)
         .wider_for_bidding(last_bid_was(Who::Partner, "splinter"), 22)
+        .wider_for_bidding(last_bid_was(Who::Partner, "Drury: 3M"), 24)
         .wider_for_bidding(last_bid_was(Who::Partner, "strong 2♣"), 22)
         .wider_for_bidding(opening_was("2NT opening"), 24)
         .wider_for_bidding(last_bid_was(Who::Partner, "multi strong rebid"), 24)

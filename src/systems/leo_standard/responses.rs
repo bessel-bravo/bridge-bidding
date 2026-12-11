@@ -9,7 +9,7 @@ use crate::system::author::{
     BidProperty, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitDiscriminator, SuitRole,
     SuitedNode, confirms_fit, longest_then_higher, proposes_fit,
 };
-use crate::system::available::{Available, has_bid, opening_bid, opening_was, role};
+use crate::system::available::{Available, has_bid, opening_bid, opening_was, passed_hand, role};
 use super::opening::has_opening_length;
 use crate::system::view::{Role, Who};
 use crate::abstractions::vocabulary::{at_least, exactly, hcp};
@@ -73,7 +73,8 @@ pub fn minor_one_over_one() -> SuitedNode {
 pub fn two_over_one() -> SuitedNode {
     GenericNode::new("2-over-1")
         .notes("13+ HCP and opening length in a suit ranking below the opening suit, bid at the 2 level.")
-        .available(first_response_to_one_of_a_suit())
+        // Game forcing, so never by a passed hand
+        .available(first_response_to_one_of_a_suit().and(!passed_hand(Who::Me)))
         .for_each_suit(SuitRole::BelowOpening)
         .bid(2, SUIT)
         .when(|suit| all(vec![hcp(13..), has_opening_length(suit)]))
@@ -90,7 +91,7 @@ pub fn two_over_one() -> SuitedNode {
 pub fn two_diamonds_over_one_club() -> FixedNode {
     GenericNode::new("2♦ over 1♣")
         .notes("13+ HCP and opening length in diamonds. Plays the part of a 2-over-1, which 1♣ has no room for.")
-        .available(first_response_to_one_of_a_suit().and(opening_bid("1C")))
+        .available(first_response_to_one_of_a_suit().and(opening_bid("1C")).and(!passed_hand(Who::Me)))
         .bid(2, Strain::Diamonds)
         .when(all(vec![hcp(13..), has_opening_length(Suit::Diamonds)]))
         .forcing(Forcing::Game)
@@ -143,7 +144,7 @@ pub fn nodes() -> Vec<GenericNode> {
 }
 
 /// Every first response to one of a suit, for discriminators spanning them all
-pub const FIRST_RESPONSES: [&str; 16] = [
+pub const FIRST_RESPONSES: [&str; 21] = [
     "major 1-over-1",
     "minor 1-over-1",
     "2-over-1",
@@ -160,6 +161,11 @@ pub const FIRST_RESPONSES: [&str; 16] = [
     "1NT over a minor",
     "2NT over a minor",
     "3NT over a minor",
+    "Drury: 2M",
+    "Drury: 2♣",
+    "Drury: 2♦",
+    "Drury: 3M",
+    "passed hand: 2NT",
 ];
 
 /// 1NT forcing with three or more cards in opener's major

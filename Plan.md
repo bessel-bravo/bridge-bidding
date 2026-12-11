@@ -303,6 +303,22 @@ Responder always responds with 6+ over every one-level suit opening (proved in e
 
 With the notrump lines at the bottom of Leo's order, 3NT over a minor can never be bid (every balanced 13+ hand has a 4-card suit), and 2NT over a minor is nearly unreachable. 1NT over a minor is Leo's catch-all: 6-10, any shape, taking whatever has no other response (6-10 with long clubs over 1♦, say). It might be refined later. Every response is decided: 11-12 with six clubs and four diamonds over 1♦ jumps to 3♣ rather than raising to an inverted 2♦ (agreed 2026-11-13).
 
+### Passed-hand responses (uncontested; `src/systems/leo_standard/passed_hand.rs`, `tests/passed_hand.rs`)
+
+`available::passed_hand(who)`: the seat called (passed) before the opening bid, so P-P-1♥-P-? or P-P-P-1♥-P-?. A passed hand holds 0-11 (every 12+ opens). The 2-over-1, 2♦ over 1♣, Jacoby 2NT, the splinter and the plain single and jump raises are available only to an unpassed responder. Over a major the raises are Drury:
+
+| Node | Hands | Bid |
+|---|---|---|
+| Drury: 2M | 6-9, exactly 3 support | 2M |
+| Drury: 2♣ | 10-12 (10-11 in practice), exactly 3 support; artificial, one-round forcing | 2♣ |
+| Drury: 2♦ | 6-9, 4+ support; artificial, one-round forcing | 2♦ |
+| Drury: 3M | 10-12, 4+ support | 3M |
+| passed hand: 2NT | 11-12 balanced, fewer than 3 support; invites 3NT; beats 1NT, loses to a major 1-over-1 | 2NT |
+
+Opener over 2♣: 2M signs off with 12, 3M invites with 13-14, game (the generic node) with 15+. Over 2♦: 2M with 12-14, 3M with 15-17, game with 18+. Over 2M: the single raise's lines (`opener invites in a fit`, 15-17). Over 3M: no room to invite, so the generic game with 14+ (a margin of 24 after Drury 3M). Responder accepts 3M through the generic game: 8-9 after 2M or 2♦ (the 23 margin, as opposite any 15-17 invitation), 11 after 2♣ (24). Everything else (1-over-1, 1NT, minor raises, pre-empts, invitational jumps, 2NT over a minor) keeps its meaning; 10-11 with a long suit uses the invitational jump or 1NT as before, so no new hole.
+
+Known, kept as agreed: the bands are the unpassed ones, cut for a responder who can hold 10 (single raise 6-10). Opposite a passed 6-9 a 15-count can't reach 25, and opposite a passed 10-11 a 13-count can't, so the checker flags those invitations (and the games they reach) as ruled out. Moving each band up one (16-17 over 2M/2♦, 14 over 2♣, game from 15) would clear it.
+
 ### Goals: working backwards from where the auction stops
 
 `src/system/goal.rs`, checked by `prove::goals::check_goal` and shown by `cargo run --release -- games`.

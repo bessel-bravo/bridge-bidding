@@ -32,6 +32,8 @@ pub enum Available {
     HasBid(Who),
     /// A seat has called other than pass: bid, doubled or redoubled
     HasActed(Who),
+    /// A seat passed before the opening bid: a passed hand
+    PassedHand(Who),
     /// Exactly this many bids have been made, by anyone
     BidCount(usize),
     /// A pass now would end the auction
@@ -117,6 +119,13 @@ pub const fn has_bid(who: Who) -> Available {
 #[must_use]
 pub const fn has_acted(who: Who) -> Available {
     Available::HasActed(who)
+}
+
+/// A seat passed before the opening bid: a passed hand, such as responder
+/// after P-1♥-P
+#[must_use]
+pub const fn passed_hand(who: Who) -> Available {
+    Available::PassedHand(who)
 }
 
 /// Exactly this many bids have been made, by anyone: `bid_count(1)` is
@@ -243,6 +252,7 @@ impl Available {
             Self::OpeningBid(bid) => view.opening == Some(*bid),
             Self::HasBid(who) => view.bids_by(*who) > 0,
             Self::HasActed(who) => view.acted_by(*who) > 0,
+            Self::PassedHand(who) => view.passed_before_opening(*who),
             Self::BidCount(bids) => view.bid_count() == *bids,
             Self::Balancing => view.pass_ends_auction(),
             Self::Competitive => view.competitive(),
@@ -357,6 +367,8 @@ impl fmt::Display for Available {
             Self::HasBid(who) => write!(f, "{who} has bid"),
             Self::HasActed(Who::Me) => f.write_str("I have acted"),
             Self::HasActed(who) => write!(f, "{who} has acted"),
+            Self::PassedHand(Who::Me) => f.write_str("I'm a passed hand"),
+            Self::PassedHand(who) => write!(f, "{who} is a passed hand"),
             Self::BidCount(1) => f.write_str("only the opening has been bid"),
             Self::BidCount(bids) => write!(f, "after {bids} bids"),
             Self::Balancing => f.write_str("in the balancing seat"),
