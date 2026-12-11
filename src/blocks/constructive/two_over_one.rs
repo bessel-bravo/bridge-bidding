@@ -57,6 +57,12 @@ pub const TWO_ONE_TWO_NT_SIX_CARDS: &str = "2/1 2NT: six cards";
 pub const TWO_ONE_TWO_NT_SUPPORT: &str = "2/1 2NT: support";
 /// The node 'Jacoby: extras'
 pub const JACOBY_EXTRAS: &str = "Jacoby: extras";
+/// The node 'Jacoby: shortness'
+pub const JACOBY_SHORTNESS: &str = "Jacoby: shortness";
+/// The node 'Jacoby: six cards'
+pub const JACOBY_SIX_CARDS: &str = "Jacoby: six cards";
+/// The node 'Jacoby: minimum'
+pub const JACOBY_MINIMUM: &str = "Jacoby: minimum";
 
 /// The other major, or `None` for a minor
 const fn other_major(suit: Suit) -> Option<Suit> {
@@ -218,15 +224,68 @@ pub fn waiting_support() -> SuitedNode {
 }
 
 // ---------------------------------------------------------------------------
-// Jacoby 2NT: opener's rebid, the simplest standard way
+// Jacoby 2NT: opener's rebid, the first that applies (agreed 2026-12-11)
+//
+// 1. A new suit at the 3 level: a singleton or void in it (with two, the
+//    cheapest).
+// 2. 3M: six or more in the major.
+// 3. 3NT: 12-14, no shortness, no sixth card.
+// 4. 3M: 15+ (no shortness, no sixth card): extras, as before.
+//
+// Responder then places the contract through the generic major game and the
+// key-card ask.  TODO: 4-level cue bids, once a controls (A/K) layer exists.
 
-/// 3 of the major: extras, slam interest
+fn after_jacoby() -> Available {
+    after(Role::Opener, &[JACOBY])
+}
+
+/// A new suit at the 3 level: a singleton or void in it
+#[must_use]
+pub fn jacoby_shortness() -> SuitedNode {
+    GenericNode::new(JACOBY_SHORTNESS)
+        .notes("A singleton or void in the suit bid, at the 3 level, whatever the strength. With two, the cheapest.")
+        .available(after_jacoby())
+        .for_each_suit(SuitRole::Unbid)
+        .bid(3, SUIT)
+        .when(|suit| not(at_least(suit, 2)))
+        .artificial()
+        .forcing(Forcing::Game)
+        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
+}
+
+/// 3 of the major: six or more, no shortness
+#[must_use]
+pub fn jacoby_six_cards() -> SuitedNode {
+    GenericNode::new(JACOBY_SIX_CARDS)
+        .notes("Six or more in the major, without a singleton or void to show.")
+        .available(after_jacoby())
+        .for_each_suit(SuitRole::Own)
+        .bid(3, SUIT)
+        .when(|suit| at_least(suit, 6))
+        .forcing(Forcing::Game)
+}
+
+/// 3NT: a minimum, without shortness or a sixth card
+#[must_use]
+pub fn jacoby_minimum(bands: &Bands) -> FixedNode {
+    let bands = *bands;
+    GenericNode::new(JACOBY_MINIMUM)
+        .notes(format!("{} HCP, without shortness or a sixth card.", bands.minimum()))
+        .available(after_jacoby())
+        .bid(3, Strain::Notrump)
+        .when(bands.minimum().hands())
+        // Shows a hand, not a wish to play 3NT: responder goes back to the major.
+        .artificial()
+        .forcing(Forcing::Game)
+}
+
+/// 3 of the major: extras, without shortness or a sixth card
 #[must_use]
 pub fn jacoby_extras(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(JACOBY_EXTRAS)
-        .notes(format!("{} HCP: slam interest. Slam bidding is to come; responder bids game.", bands.extras()))
-        .available(after(Role::Opener, &[JACOBY]))
+        .notes(format!("{} HCP, without shortness or a sixth card: slam interest.", bands.extras()))
+        .available(after_jacoby())
         .for_each_suit(SuitRole::Own)
         .bid(3, SUIT)
         .when(move |_| bands.extras().hands())
@@ -253,6 +312,9 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         waiting().into(),
         waiting_six_cards().into(),
         waiting_support().into(),
+        jacoby_shortness().into(),
+        jacoby_six_cards().into(),
+        jacoby_minimum(&bands).into(),
         jacoby_extras(&bands).into(),
     ]
 }
@@ -271,6 +333,8 @@ pub fn discriminators() -> Vec<Discriminator> {
         ])
         .named("2/1: a major fit, then shape, then notrump"),
         Discriminator::prefer("2/1: confirm a fit before waiting", &[TWO_ONE_CONFIRM_THE_FIT], &[TWO_ONE_WAITING_TWO_NT]),
+        Discriminator::in_order(&[JACOBY_SHORTNESS, JACOBY_SIX_CARDS, JACOBY_MINIMUM, JACOBY_EXTRAS])
+            .named("Jacoby: shortness, then six cards, then strength"),
         Discriminator::prefer("2/1 2NT: the sixth card before support", &[TWO_ONE_TWO_NT_SIX_CARDS], &[TWO_ONE_TWO_NT_SUPPORT]),
     ]
 }

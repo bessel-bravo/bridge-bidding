@@ -9,6 +9,7 @@ mod competition;
 mod consistency;
 mod escapes;
 mod game_lines;
+mod jacoby;
 mod major_games;
 mod major_responses;
 mod notrump;
