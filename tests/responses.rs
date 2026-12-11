@@ -210,7 +210,9 @@ fn over_a_minor_every_response_but_a_major_denies_a_four_four_major_fit() {
     let mut assertions = Vec::new();
     for auction in ["1C P", "1D P"] {
         let made: BTreeSet<String> = offered(auction).into_iter().map(|(_, call)| call).collect();
-        for call in made.iter().filter(|call| !call.contains('♠') && !call.contains('♥')) {
+        // Walsh: 1♣-1♦ may hold a four-card major (see the Walsh test).
+        let walsh = |call: &str| auction == "1C P" && call == "1♦";
+        for call in made.iter().filter(|call| !call.contains('♠') && !call.contains('♥') && !walsh(call)) {
             let call = calls(call.replace('♣', "C").replace('♦', "D").as_str())[0].to_string();
             let text = call.replace('♣', "C").replace('♦', "D");
             for suit in MAJORS {
@@ -218,7 +220,7 @@ fn over_a_minor_every_response_but_a_major_denies_a_four_four_major_fit() {
             }
         }
     }
-    assert!(assertions.len() >= 16, "{}", assertions.len());
+    assert!(assertions.len() >= 14, "{}", assertions.len());
     all_proved(&assertions);
 }
 
@@ -418,4 +420,31 @@ fn responder_always_responds_with_six_or_more_over_one_diamond() {
 #[test]
 fn six_clubs_and_four_diamonds_jump_over_one_diamond() {
     assert_eq!(choose("1D P", "A32..K432.KJ5432"), "3♣");
+}
+
+#[test]
+fn walsh_over_one_club_diamonds_and_a_major_bid_one_diamond() {
+    let universe = Universe::new();
+    let system = compile(&mine::authored(), &universe).system;
+    let choose = |auction: &str, hand: &str| {
+        let state = HandState::of(hand.parse().unwrap()).unwrap();
+        system.choose(&calls(auction), &state).unwrap().call.to_string()
+    };
+    // Weak, invitational and game forcing alike.
+    assert_eq!(choose("1C P", "32.KJ32.Q5432.32"), "1♦"); // 6
+    assert_eq!(choose("1C P", "K2.KJ32.Q5432.32"), "1♦"); // 9
+    assert_eq!(choose("1C P", "AK2.KJ32.AQ32.32"), "1♦"); // 17: not 2♦
+    assert_eq!(choose("1C P", "KJ32.32.Q432.432"), "1♦"); // four spades too
+    // Without four diamonds, the major.
+    assert_eq!(choose("1C P", "32.KJ32.Q32.5432"), "1♥");
+    // Six of a major, weak: still the pre-empt.
+    assert_eq!(choose("1C P", "2.KJ5432.Q432.32"), "2♥");
+    // Opener shows a four-card major, up the line, before 1NT.
+    assert_eq!(choose("1C P 1D P", "K32.KJ32.Q2.A432"), "1♥"); // 13 balanced
+    assert_eq!(choose("1C P 1D P", "KJ32.KJ32.2.A432"), "1♥"); // both: hearts
+    assert_eq!(choose("1C P 1D P", "K32.KJ2.Q32.A432"), "1NT"); // no major
+    // Responder: pass, or the game-forcing raise; then opener bids game.
+    assert_eq!(choose("1C P 1D P 1H P", "32.KJ32.Q5432.32"), "P"); // 6
+    assert_eq!(choose("1C P 1D P 1H P", "AK2.KJ32.AQ32.32"), "2♥"); // 17: GF
+    assert_eq!(choose("1C P 1D P 1H P 2H P", "K32.Q432.Q2.A432"), "4♥");
 }

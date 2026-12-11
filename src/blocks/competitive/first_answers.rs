@@ -250,7 +250,13 @@ impl Answers {
             .notes("Game values opposite the double, with a four-card unbid major: their suit, game forcing.")
             // The advancer in the messy auction passed before, so can't hold
             // game values: no cue bid there.
-            .available(if self.kind == TAKEOUT.kind { (self.available)().and(!complex()) } else { (self.available)() })
+            // Their contract at the 2 level at most: over a three-level
+            // pre-empt the cue bid is at 4, past the 3NT placeholder that
+            // answers it.  TODO: cue bids over 3-level pre-empts.
+            .available(
+                if self.kind == TAKEOUT.kind { (self.available)().and(!complex()) } else { (self.available)() }
+                    .and(contract_at_most(2)),
+            )
             .for_each_suit(SuitRole::Opponent)
             .bid_cheapest(SUIT)
             .when(|theirs| all(vec![game_values(), unbid_major(theirs)]))

@@ -107,6 +107,20 @@ fn without_discriminators_the_compiler_asks_for_exactly_the_expected_ones() {
         pair("1S", "1C"),
         pair("1H", "1D"),
         pair("1H", "1C"),
+        // A seven-card pre-empt against a weak two: in its suit, or (with
+        // seven and six) the other.
+        pair("3S", "2S"),
+        pair("3S", "2H"),
+        pair("3S", "2D"),
+        pair("3H", "2S"),
+        pair("3H", "2H"),
+        pair("3H", "2D"),
+        pair("3D", "2S"),
+        pair("3D", "2H"),
+        pair("3D", "2D"),
+        pair("3C", "2S"),
+        pair("3C", "2H"),
+        pair("3C", "2D"),
     ];
     let key = |(a, b): &(Call, Call)| (a.to_string(), b.to_string());
     asked.sort_by_key(key);
@@ -121,7 +135,12 @@ fn weak_openings_never_compete_with_the_others() {
 
     for (a, b, _) in &report.contests {
         let (a, b) = (&report.offers[*a].node, &report.offers[*b].node);
-        assert!(a == b || (a != "weak opening" && b != "weak opening"), "{a} vs {b}");
+        // Only the three-level pre-empt shares hands with them.
+        let preempt = opening::THREE_LEVEL_PREEMPT;
+        assert!(
+            a == b || (a != "weak opening" && b != "weak opening") || a == preempt || b == preempt,
+            "{a} vs {b}"
+        );
     }
 }
 
@@ -145,10 +164,11 @@ fn pass_proves_eleven_or_fewer() {
 fn every_hand_with_opening_strength_opens() {
     // Without a five-card major, a hand has a three-card minor (4=4=3=2 opens
     // 1♦ on three).  Natural weak
-    // twos are in diamonds, hearts and spades only.
+    // twos are in diamonds, hearts and spades only; seven clubs pre-empts
+    // from 8.
     let universe = Universe::new();
     let report = report(&universe);
-    assert_eq!(report.by_count[0], universe.set_where(|state| state.hcp < 6 || (6..=11).contains(&state.hcp) && [Suit::Spades, Suit::Hearts, Suit::Diamonds].iter().all(|&suit| state.len(suit) < 6)));
+    assert_eq!(report.by_count[0], universe.set_where(|state| state.hcp < 6 || (6..=11).contains(&state.hcp) && [Suit::Spades, Suit::Hearts, Suit::Diamonds].iter().all(|&suit| state.len(suit) < 6) && !(state.hcp >= 8 && state.len(Suit::Clubs) >= 7)));
 }
 
 #[test]
@@ -181,11 +201,11 @@ fn longest_suit_is_a_choice_not_a_necessity() {
 fn every_discriminator_name_can_be_dropped() {
     let authored = authored();
     let names = authored.discriminator_names();
-    assert_eq!(names.len(), 7);
+    assert_eq!(names.len(), 8);
 
     for name in &names {
         let without = authored.without_discriminator(name);
-        assert_eq!(without.discriminator_names().len(), 6, "{name}");
+        assert_eq!(without.discriminator_names().len(), 7, "{name}");
     }
     assert!(authored.without_discriminators().discriminator_names().is_empty());
 }
@@ -213,6 +233,7 @@ fn typical_hands_open_as_expected() {
     assert_eq!(open("AK3.Q32.Q2.K5432"), "1♣"); // 5 clubs beat 2 diamonds
     assert_eq!(open("KQJ432.32.32.432"), "2♠");
     assert_eq!(open("KQJ432.2.QJ5432."), "2♠"); // 6-6: higher-ranking
+    assert_eq!(open("KQJ5432.K2.32.32"), "3♠"); // 9 and seven: the three level
 }
 
 /// A block's numbers are its parameters: a weak notrump opens 1NT with

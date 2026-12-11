@@ -16,6 +16,7 @@
 //! - [`constructive`]: our side's auction while the opponents are silent.
 //! - [`notrump`]: responding to our notrump bids.
 //! - [`weak_twos`]: weak two openings (natural, or the multi) and the answers.
+//! - [`preempts`]: answering a three-level pre-empt.
 //! - [`competitive`]: overcalls, first answers once both sides have acted,
 //!   and part scores.
 //! - [`games`]: the generic game and notrump slam nodes that end every line.
@@ -27,5 +28,6 @@ pub mod constructive;
 pub mod games;
 pub mod notrump;
 pub mod passes;
+pub mod preempts;
 pub mod slam;
 pub mod weak_twos;

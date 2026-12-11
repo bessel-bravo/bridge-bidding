@@ -120,3 +120,21 @@ fn responder_never_passes_the_artificial_answers() {
     let state = HandState::of("Q76.982.AKQT.KQJ".parse().unwrap()).unwrap();
     assert_eq!(system.choose(&calls("2D P 2N P 3C P"), &state).unwrap().call.to_string(), "3♥"); // 17
 }
+
+#[test]
+fn seven_cards_and_eight_to_eleven_pre_empt_at_the_three_level() {
+    assert_eq!(open("2.KQJ5432.K32.32"), "3♥"); // 9, seven hearts: not the multi
+    assert_eq!(open("KQJ5432.2.K32.32"), "3♠"); // 9
+    assert_eq!(open("2.32.KQJ5432.K32"), "3♦"); // 9
+    assert_eq!(open("2.32.K32.KQJ5432"), "3♣"); // 9
+    assert_eq!(open("2.Q765432.432.32"), "P"); // 2: too weak
+}
+
+#[test]
+fn answering_a_three_level_pre_empt() {
+    // Game values opposite 8-11: 16.
+    assert_eq!(choose("3H P", "AK2.32.AK32.Q432"), "4♥"); // 16, two hearts
+    assert_eq!(choose("3H P", "AK32..AK32.Q5432"), "3NT"); // 16, void in hearts
+    assert_eq!(choose("3H P", "AK2.32.K432.Q432"), "P"); // 13
+    assert_eq!(choose("3C P", "AK2.KQ2.AK32.432"), "3NT"); // 19
+}
