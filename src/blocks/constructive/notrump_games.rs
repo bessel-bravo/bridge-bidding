@@ -334,38 +334,6 @@ pub fn minimum_rebid_invite(bands: &Bands) -> FixedNode {
         .invites(NOTRUMP)
 }
 
-// Escaping opener's second suit: 6-10 with a singleton or void in it, so 5
-// or fewer cards proven between the hands (opener has 4+).  Correct to my
-// major with six, else to opener's first suit with two, else pass.
-
-/// Escape to my major: six of them
-#[must_use]
-pub fn escape_to_my_major(bands: &Bands) -> SuitedNode<[Suit; 2]> {
-    let bands = *bands;
-    GenericNode::new("second suit: escape to my major")
-        .notes(format!("{} HCP, a singleton or void in opener's second suit, and six in my major.", bands.weak_response()))
-        .available(after(Role::Responder, &[MINOR_SECOND_SUIT]))
-        .for_each_suit(SuitRole::Own)
-        .with_suit(SuitRole::PartnerLast)
-        .bid_cheapest(SUIT)
-        .when(move |[mine, theirs]| all(vec![Points { min: 0, max: bands.responder_accept.max }.hands(), at_least(mine, 6), not(at_least(theirs, 2))]))
-        .escapes(MAJOR)
-}
-
-/// Escape to opener's first suit: two of them
-#[must_use]
-pub fn escape_to_partners_first(bands: &Bands) -> SuitedNode<[Suit; 2]> {
-    let bands = *bands;
-    GenericNode::new("second suit: escape to opener's first suit")
-        .notes(format!("{} HCP, a singleton or void in opener's second suit, and two in opener's first.", bands.weak_response()))
-        .available(after(Role::Responder, &[MINOR_SECOND_SUIT]))
-        .for_each_suit(SuitRole::PartnerFirst)
-        .with_suit(SuitRole::PartnerLast)
-        .bid_cheapest(SUIT)
-        .when(move |[first, theirs]| all(vec![Points { min: 0, max: bands.responder_accept.max }.hands(), at_least(first, 2), not(at_least(theirs, 2))]))
-        .escapes(MAJOR)
-}
-
 // ---------------------------------------------------------------------------
 // Opener's 16-17 invitation after 1m-1NT and 1m-3m (6-10): a major stopper
 
@@ -425,10 +393,8 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         fourth_suit_notrump(&bands).into(),
         fourth_suit_minor().into(),
         minimum_rebid_invite(&bands).into(),
-        escape_to_my_major(&bands).into(),
         limit_stopper_invite(&bands).into(),
         limit_stopper_decline().into(),
-        escape_to_partners_first(&bands).into(),
     ]
 }
 
@@ -456,11 +422,6 @@ pub fn discriminators() -> Vec<Discriminator> {
         .named("1m-1y-1NT invitations: the major, then the minor, then the 2NT catch-all"),
         Discriminator::in_order(&["FSF: three-card support", "FSF: notrump", "FSF: rebid the minor"])
             .named("FSF: support, then a stopper, then the minor"),
-        Discriminator::prefer(
-            "escape: my six-card major before opener's first suit",
-            &["second suit: escape to my major"],
-            &["second suit: escape to opener's first suit"],
-        ),
         Discriminator::prefer("11-12 over a minimum rebid: the fit first", &["responder invites in a fit"], &["1m-1y-rebid: 2NT"]),
     ]
 }

@@ -22,6 +22,7 @@ use contract_bridge::{Bid, Strain, Suit};
 use core::fmt;
 use std::collections::HashSet;
 
+pub mod fits;
 pub mod goals;
 
 /// A statement that a call, at a point in the auction, proves something

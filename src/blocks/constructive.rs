@@ -1,6 +1,7 @@
 //! Our side's auction while the opponents stay silent: openings, responses
 //! and the continuations toward game.
 
+pub mod escapes;
 pub mod jumps;
 pub mod major_games;
 pub mod major_responses;

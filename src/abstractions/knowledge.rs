@@ -96,6 +96,16 @@ pub fn no_major_fit() -> Pred {
     named("no major fit", all(vec![not(fit(Suit::Spades)), not(fit(Suit::Hearts))]))
 }
 
+/// The suit is an acceptable part score, given this hand and what partner
+/// has shown: 6-0, 5-2 or 4-4 or better
+#[must_use]
+pub fn acceptable(suit: Suit) -> Pred {
+    named(
+        format!("{suit} acceptable"),
+        crate::constraint::partnership(PairFact::Acceptable(suit), Status::Proven),
+    )
+}
+
 /// A fact about a partnership, which neither hand settles alone
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PairFact {
@@ -108,6 +118,9 @@ pub enum PairFact {
     /// The partnership holds game values: combined HCP at the position's bar
     /// (the mandatory one until the system sets it)
     GameValues,
+    /// The suit is an acceptable part score: 6-0, 5-2 or 4-4 or better
+    /// (see [`is_acceptable`](super::fit::is_acceptable))
+    Acceptable(Suit),
 }
 
 impl fmt::Display for PairFact {
@@ -117,6 +130,7 @@ impl fmt::Display for PairFact {
             Self::Fit(suit, kind) => write!(f, "{suit} {kind} fit"),
             Self::CombinedLength(suit, length) => write!(f, "combined {suit} {length}+"),
             Self::GameValues => f.write_str("game values"),
+            Self::Acceptable(suit) => write!(f, "{suit} acceptable"),
         }
     }
 }
@@ -159,6 +173,16 @@ impl PairFact {
                 let proven = if low >= kind.partner { at_least(suit, kind.me) } else { never() };
                 let denied = if high < kind.partner { always() } else { not(at_least(suit, kind.me)) };
                 (proven, denied)
+            }
+            Self::Acceptable(suit) => {
+                let (low, high) = partner.length(suit);
+                // Acceptability only grows with either length: the fewest cards needed here
+                let own = |partner: u8| match (0..=13).find(|own| super::fit::is_acceptable(*own, partner)) {
+                    Some(0) => always(),
+                    Some(own) => at_least(suit, own),
+                    None => never(),
+                };
+                (own(low), not(own(high)))
             }
             Self::CombinedLength(suit, needed) => {
                 let (low, high) = partner.length(suit);

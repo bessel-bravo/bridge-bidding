@@ -582,7 +582,9 @@ To play and can't compete decline something, so they only name a pass beside bid
 - **Game forced in competition: 3NT** (placeholder): our side made a game-forcing bid and they've bid into it; with nothing else written (a proven major game comes first), 3NT. TODO: the opening side's continuations after interference in a game-forcing auction.
 - **Balancing over their fit** (1M-P-2M-P-P, for now): the plain overcalls with the presumed-fit discount above. With the balancing seat's -3 alone, a hand that passed directly could never overcall here (the discount only pays for the extra level).
 
-**Non-competitive part scores** (TODO): keep them simple. After 1m-1M-1NT, escape a bad notrump hand to 2M (six, or perhaps a 5-4) or 2m: `don't escape` for now. Same over 1NT beyond the transfers. After 1a-1b-1c or 2c (opener's new suit): 2b with six (or a 5-4) and 2a (preference) are the natural to-play escapes, and 3b invites with 11-12. Two escapes exist after `1m-1y: second suit` (responder's six-card major, or opener's first suit with two).
+**Non-competitive part scores** (TODO): keep them simple. After 1m-1M-1NT, escape a bad notrump hand to 2M (six, or perhaps a 5-4) or 2m: `don't escape` for now. Same over 1NT beyond the transfers. After 1a-1b-1c or 2c (opener's new suit): 2b with six (or a 5-4) and 2a (preference) are the natural to-play escapes, and 3b invites with 11-12. Suit part scores have escapes (below); notrump ones don't yet.
+
+**Escapes from unacceptable suit part scores** (`blocks/constructive/escapes.rs`, `tests/escapes.rs`, agreed 2026-12-11). A suit contract is *acceptable* with 6-0, 5-2 or 4-4 or better in trumps (`fit::is_acceptable`; 4-3 and 5-1 are not), read against what partner has shown with `knowledge::acceptable(suit)` (`PairFact::Acceptable`). Where partner's natural, non-forcing, uncontested bid below 3NT can leave us unacceptable, and I've already bid (so never over an opening), the weak hand escapes, cheaper first: back to partner's first suit with 2+ where that's acceptable (1♥-1NT-2♦-2♥), or a six-card suit: one our side has bid (up to the 3 level, 1♦-1♥-2♣-2♥), or a new one that isn't the fourth suit (at the 2 level, or a minor at the 3; the fourth suit is forcing, and a new 3-level major is never made). Every other bid comes first, so invitations and raises keep their places; nobody escapes from partner's escape. These replace the two old `second suit: escape` nodes. `cargo run --release -- unacceptable` (`prove::fits::check_unacceptable`) lists the uncontested lines that can still stop in an unacceptable suit contract (openings passed out excepted), counting (bidder, passer) state pairs independently, so a pair needing 14 cards in a suit can count: 152 lines before the escapes, 120 after (the remaining ones are mostly 4-4-4-1 openers, 5-5 responders with no six-card suit, the fourth-suit case, and the 2♦/weak-two relay lines). TODO: escapes from notrump part scores.
 
 **Public facts the compiler adds to the view**, since only it knows the nodes' properties: whether our side is in a game-forcing auction (`game_forced()`), and whether the latest bid was declared artificial (`last_bid_artificial()`).
 
@@ -597,7 +599,7 @@ To play and can't compete decline something, so they only name a pass beside bid
 5. Responder over a weak two's interference.
 6. The penalty pass and correcting away from doubles, from the defence table and vulnerability.
 7. Vulnerability in the system, moving `compete_level` and sacrifices.
-8. Non-competitive part-score escapes (above), and named declines: passes that play partner's contract.
+8. Notrump part-score escapes (suit ones are done, above), and named declines: passes that play partner's contract.
 9. Slams: suited small and grand slams (tricks, key cards, controls), quantitative notrump invitations.
 10. The 2♣ lines' slam bidding (cue bids, controls), 5m games, generalising the 4m escape and the shapely major game.
 
