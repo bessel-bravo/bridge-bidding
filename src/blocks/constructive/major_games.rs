@@ -48,6 +48,10 @@ pub const MINOR_SECOND_SUIT: &str = "1m-1y: second suit";
 pub const DIAMOND_RAISE_INVITE: &str = "1♣-1♦: raise to 3♦";
 /// The node '1m-1y: reverse', for other blocks to follow
 pub const MINOR_REVERSE: &str = "1m-1y: reverse";
+/// The node 'Walsh: opener's major', for other blocks to follow
+pub const WALSH_MAJOR: &str = "Walsh: opener's major";
+/// The node 'Walsh: game-forcing raise', for other blocks to follow
+pub const WALSH_RAISE: &str = "Walsh: game-forcing raise";
 /// The node '1m-1M: opener splinter', for other blocks to follow
 pub const OPENER_SPLINTER: &str = "1m-1M: opener splinter";
 
@@ -108,7 +112,8 @@ const AFTER_FORCING_NOTRUMP: [&str; 3] = [OTHER_MAJOR, BETTER_MINOR, "1M-1NT: re
 
 /// Opener's rebids that limit the hand: to 14, or to 17 for the second
 /// suits after 1M-1NT, which responder invites over all the same
-const LIMITED: [&str; 7] = [
+const LIMITED: [&str; 8] = [
+    WALSH_MAJOR,
     "raise to two in a fit",
     OTHER_MAJOR,
     BETTER_MINOR,
@@ -557,6 +562,46 @@ pub fn minor_jump_rebid(bands: &Bands) -> SuitedNode {
         .invites(Goal::NotrumpGame)
 }
 
+// ---------------------------------------------------------------------------
+// Walsh: 1♣-1♦ may hide a four-card major (see `responses::walsh`)
+
+/// 1♣-1♦-1M: 12-14 with four or more in a major, up the line: before 1NT,
+/// a second suit or rebidding clubs
+///
+/// Responder's 1♦ may hold a four-card major, so opener shows one first.
+/// 15-17 still jumps ([`minor_second_suit_jump`]).
+#[must_use]
+pub fn walsh_major(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
+    GenericNode::new(WALSH_MAJOR)
+        .notes(format!(
+            "{} HCP with 4+ in the major, up the line: responder's 1♦ may hide a four-card major.",
+            bands.minimum()
+        ))
+        .available(after(Role::Opener, &["minor 1-over-1"]).and(opening_bid("1C")))
+        .for_each_suit(SuitRole::Major)
+        .bid(1, SUIT)
+        .when(move |suit| all(vec![bands.opener_minimum(), at_least(suit, 4)]))
+        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
+}
+
+/// 1♣-1♦-1M-2M: a fit and game values, game forcing
+///
+/// Returning to the major after Walsh's 1♦ is game forcing (the user's rule):
+/// responder had four of it and four or more diamonds, and now has game.
+/// Weaker hands in the fit pass 1M, or invite with 3M (11-12).  Opener then
+/// bids game in the fit (the generic major game).
+#[must_use]
+pub fn walsh_raise() -> SuitedNode {
+    GenericNode::new(WALSH_RAISE)
+        .notes("A fit in opener's major and game values, after Walsh's 1♦: game forcing, room to look for slam.")
+        .available(after(Role::Responder, &[WALSH_MAJOR]))
+        .for_each_suit(SuitRole::PartnerLast)
+        .bid(2, SUIT)
+        .when(|suit| all(vec![fit(suit), game_values()]))
+        .forcing(Forcing::Game)
+}
+
 // Responder over the game-forcing 2NT: the standard game, nothing finer yet
 
 // After 1m-1M-1NT
@@ -655,6 +700,8 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         minor_jump_rebid(&bands).into(),
         new_minor_forcing().into(),
         nmf_no_major().into(),
+        walsh_major(&bands).into(),
+        walsh_raise().into(),
     ];
     nodes.extend(nmf_answers().into_iter().map(GenericNode::from));
     nodes
@@ -690,6 +737,12 @@ pub fn discriminators() -> Vec<Discriminator> {
             _ => never(),
         }),
         Discriminator::prefer("a major before notrump", &NMF_ANSWERS, &["NMF: no major"]),
+        Discriminator::prefer(
+            "Walsh: opener's four-card major first",
+            &[WALSH_MAJOR],
+            &[MINOR_NOTRUMP_REBID, MINOR_SECOND_SUIT, MINOR_REBID],
+        ),
+        Discriminator::prefer("Walsh: the game-forcing raise before inviting", &[WALSH_RAISE], &["responder invites in a fit"]),
     ]
 }
 

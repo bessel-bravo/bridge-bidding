@@ -14,7 +14,7 @@ use super::openings::has_opening_length;
 use super::strength::Bands;
 use crate::system::view::{Role, Who};
 use crate::abstractions::vocabulary::{at_least, exactly};
-use crate::constraint::{all, never};
+use crate::constraint::{all, any, never};
 use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::openings::{MAJOR_OPENING, MINOR_OPENING};
 use crate::blocks::constructive::major_responses::{FORCING_NOTRUMP, JACOBY, JUMP_RAISE, SINGLE_RAISE, SPLINTER};
@@ -213,8 +213,37 @@ pub fn forcing_notrump_with_support() -> BidProperty {
     })
 }
 
+/// The node 'minor 1-over-1', for other blocks to follow (1♦ over 1♣)
+pub const MINOR_ONE_OVER_ONE: &str = "minor 1-over-1";
+
+/// Walsh: over 1♣, 4+ diamonds and a 4+ major bid 1♦, at any strength
+///
+/// The user's rule (agreed 2026-12-11): responder returning to the major
+/// later is game forcing (1♣-1♦-1♥-2♥), and opener bids a four-card major
+/// over 1♦ before 1NT ([`major_games::walsh_major`](super::major_games::walsh_major)).
+/// So 1♦ beats the major 1-over-1 and the game-forcing 2♦ (which now denies
+/// a major) — but not the pre-emptive jump with 6+ in the major, a weak hand
+/// with nothing to come back with.  Placed before "major fit first", which
+/// would otherwise bid the major.
+///
+/// The cost: a weak hand (6-10) with four diamonds and four of a major now
+/// finds a 4-4 major fit only when opener bids the major; over opener's 1NT
+/// or 2♣ it can't show the major below game force.
+#[must_use]
+pub fn walsh() -> Discriminator {
+    let others: Vec<&str> = FIRST_RESPONSES.iter().copied().filter(|node| *node != PREEMPTIVE_MAJOR).collect();
+    Discriminator::new("Walsh: 1♦ with diamonds and a major", &others, |x, _| {
+        if x.node == MINOR_ONE_OVER_ONE {
+            any(vec![at_least(Suit::Hearts, 4), at_least(Suit::Spades, 4)])
+        } else {
+            never()
+        }
+    })
+}
+
 /// Responder looks for a major fit first, then follows Leo's order over a minor
 ///
+/// - Walsh first ([`walsh`]): over 1♣, 4+♦ and a 4+ major bid 1♦.
 /// - A bid confirming a major fit beats 1NT forcing with support, which beats
 ///   one proposing a major fit, which beats any other.
 /// - Between proposals, the pre-empt's 6-2 beats a 1-over-1's 4-4.
@@ -229,6 +258,7 @@ pub fn forcing_notrump_with_support() -> BidProperty {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
+        walsh(),
         Discriminator::ranked(
             "major fit first",
             &FIRST_RESPONSES,

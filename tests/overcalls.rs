@@ -137,3 +137,13 @@ fn balancing_over_their_fit_presumes_ours() {
     assert_eq!(choose("1H P 2H P P", "K32.32.AJ32.Q432"), "X"); // 10: 12+3-5
     assert_eq!(choose("1H P 2H P P", "K32.32.QJ32.Q432"), "P"); // 8
 }
+
+#[test]
+fn over_a_three_level_pre_empt_the_same_discount() {
+    // 3♦ (7+, 8-11): -3 for a pre-emptive opening, +6 for a three-level
+    // overcall, so 11; takeout +6 -3, so 15.
+    assert_eq!(choose("3D", "KJ932.Q32.32.KJ2"), "P"); // 10
+    assert_eq!(choose("3D", "KJ932.A32.32.KJ2"), "3♠"); // 12
+    assert_eq!(choose("3D", "AQ32.KQ32.2.K432"), "P"); // 14: takeout needs 15
+    assert_eq!(choose("3D", "AQ32.KQ32.2.A432"), "X"); // 15
+}
