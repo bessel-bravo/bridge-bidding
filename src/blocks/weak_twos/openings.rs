@@ -33,6 +33,8 @@ use crate::blocks::constructive::openings::{MAJOR_OPENING, MINOR_OPENING};
 
 /// The node 'multi strong rebid', for other blocks to follow
 pub const MULTI_STRONG_REBID: &str = "multi strong rebid";
+/// The node 'weak opening' (a natural weak two), for other blocks to follow
+pub const WEAK_OPENING: &str = "weak opening";
 /// The node 'weak five-four', for other blocks to follow
 pub const WEAK_FIVE_FOUR: &str = "weak five-four";
 
@@ -82,7 +84,7 @@ impl Default for Params {
 #[must_use]
 pub fn natural_weak_two(params: &Params) -> SuitedNode {
     let weak = params.weak;
-    GenericNode::new("weak opening")
+    GenericNode::new(WEAK_OPENING)
         .notes(format!("{weak} HCP and 6+ cards in the suit."))
         .available(role(Role::Unopened))
         .for_each_suit(SuitRole::Except(Suit::Clubs))

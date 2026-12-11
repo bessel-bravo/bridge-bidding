@@ -226,6 +226,12 @@ The strong arm is system on (agreed 2026-11-13): after 2♦-P-2♥-P-2NT, the sa
 
 TODO: 3NT to play (perhaps unified with other paths' to-play game rules).
 
+### Three-level pre-empts (`openings::three_level_preempt`, 2026-12-11)
+
+3 of any suit: 8-11 HCP and 7+ cards, pre-emptive (so not in fourth seat). It beats a weak two in the same suit (the multi, or a natural 2♦/2♥/2♠): a 6-11 hand with seven in a major opens 3M from 8, and still the multi with 6-7. Responder (`blocks/preempts.rs`, kept small): 4M with a fit (2+) and game values (16+ opposite 8-11), else 3NT with game values (the generic notrump game), else pass. Not yet: 5 of a minor, raising further to pre-empt, new suits. The overcaller takes the same -3 over every 2- or 3-level natural opening ("over a pre-emptive opening"), so over 3♦ an overcall at three needs 11 (8 +6 -3), takeout 15-17 (12 +6 -3), and the strong double stays 18+; over 3♠ only the doubles, since generic overcalls stay below 3NT.
+
+**TODO: vulnerability-sensitive pre-empts** (weak twos and three-level openings alike): sounder vulnerable, lighter at favourable; waits on vulnerability in the system (side project 7).
+
 ### Notrump (`blocks/notrump/stayman_transfers.rs`), after 1NT and 2NT openings
 
 Everything is bid at the cheapest level, so one node serves every notrump level.
@@ -264,8 +270,9 @@ Availability can ask which node made a seat's latest bid (`last_bid_was`), which
 | 2NT opening | balanced, 20-21 | 2NT |
 | Major opening | 12+, opening length: 5+ | 1♠, 1♥ |
 | Minor opening | 12+, 3+: the longer minor; with equal length diamonds at 4+, else clubs (so 1♦ holds three only with 4=4=3=2; agreed 2026-12-10) | 1♦, 1♣ |
+| Three-level pre-empt | 8-11, 7+; pre-emptive | 3 of the suit |
 
-Discriminators: within each suited node, the longest suit, then the higher-ranking; between nodes, 1NT, then 2NT, then major, then minor. Weak twos are a package (above).
+Discriminators: within each suited node, the longest suit, then the higher-ranking; between nodes, 1NT, then 2NT, then major, then minor; a three-level pre-empt before a weak two. Weak twos are a package (above).
 
 `cargo run -- ambiguity` shows what's needed before discriminating. Every 12+ hand without a five-card major has a three-card minor, so every 12+ hand opens and Pass proves 11 or fewer.
 
@@ -294,9 +301,9 @@ The nodes never overlap, so no discriminator is needed: four-card support always
 | Node | Hands | Bid | Forcing |
 |---|---|---|---|
 | Major 1-over-1 | 6+, 4+ cards | 1 of a major ranking above the opening; longest, then hearts with 4-4 and spades with 5-5 | one round |
-| Minor 1-over-1 | 6+, 4+ cards | 1♦ over 1♣ | one round |
+| Minor 1-over-1 | 6+, 4+ cards; Walsh: with 4+♦ and a 4+ major, 1♦ at any strength | 1♦ over 1♣ | one round |
 | 2-over-1 | 13+, opening length | 2 of a suit ranking below the opening; longest, then higher-ranking | game |
-| 2♦ over 1♣ | 13+, opening length in ♦ | 2♦, only over 1♣ | game |
+| 2♦ over 1♣ | 13+, opening length in ♦, no 4-card major (Walsh) | 2♦, only over 1♣ | game |
 | Pre-emptive major | 5-7, 6+ cards | jump to 2 of a major ranking above the opening; longest, then higher | |
 | Invitational jump | 11-12, 6+ in a suit below the opening suit | A jump to 3: 1♥-3♦/3♣, 1♠-3♥/3♦/3♣, 1♦-3♣; with 6-6, the lower (2NT is an alternative) | |
 | Inverted minor | 11+, 4+ support | 2 of opener's minor | one round |
@@ -314,12 +321,13 @@ All points checks pass. Outcome checks fail everywhere except 3NT, which is alre
 
 **Responder's discriminators** (`responses::discriminators`), tried in order:
 
+0. **Walsh** (`responses::walsh`, the user's rule, 2026-12-11): over 1♣, 4+♦ and a 4+ major bid 1♦, weak, invitational or game forcing (so 2♦ GF denies a major). Not over the pre-emptive major (5-7, 6+ in the major). Opener then shows a four-card major up the line before 1NT, a second suit or rebidding clubs (`major_games::walsh_major`, 12-14; 15-17 still jumps), and responder's return to the major is game forcing: 1♣-1♦-1♥-2♥ is a fit and game values (`walsh_raise`), opener then bidding game. Weaker responders pass 1M (6-10) or invite with 3M (11-12). **Cost:** a weak or invitational responder with 4♦ and a 4-card major finds the 4-4 fit only when opener bids the major; over 1♣-1♦-1NT (opener now denies a major) nothing is lost, but over 1♣-1♦-2♣ or the 15-17 jumps in the other major it can't show it below game.
 1. **Major fit first** (`ranked`): confirming a major fit > 1NT forcing with 3+ support > proposing a major fit > anything else. 1NT forcing with support sits between because it's forcing, so the fit can be shown next turn; that property depends on the hand (`BidProperty::of_hands`).
 2. **Longer proposal first**: the pre-empt's 6-2 before a major 1-over-1's 4-4.
 3. **Splinter before a jump raise** (later, perhaps by a measure of shape interest), and **invitational jump before 1NT forcing**.
 4. **Leo's minor order**: 2-over-1 (and 2♦ over 1♣) > inverted minor > minor 1-over-1 > weak jump raise > the notrump lines. Room to do better, with less overlap.
 
-Tests prove what this should mean: over a minor, every response but a major bid denies the 4-4 major fits; over 1♥ a 2-over-1 denies both the spade fit and heart support. 2♣ proves 4+ clubs over 1♥ and 3+ over 1♠.
+Tests prove what this should mean: over 1♦, every response but a major bid denies the 4-4 major fits (over 1♣, Walsh's 1♦ doesn't); over 1♥ a 2-over-1 denies both the spade fit and heart support. 2♣ proves 4+ clubs over 1♥ and 3+ over 1♠.
 
 Responder always responds with 6+ over every one-level suit opening (proved in every seat).
 
@@ -422,7 +430,7 @@ The space gets complicated fast, so some exactness is traded away: in competitio
 
 The shifted range is a plain `hcp` predicate in the compiled rule, so what each bid proves stays exact at every position.
 
-**Pre-emptive bids** (`.preemptive()`: the jump overcall, the competitive jump raise, the pre-emptive major response, the weak five-four 2♥/2♠; not the multi, which holds 22-23 too) are only made while the opponents may hold 26+ between them, read from what their calls have shown (`Adjustments::preempt_needs`). So no weak two in fourth seat after three passes.
+**Pre-emptive bids** (`.preemptive()`: the jump overcall, the competitive jump raise, the pre-emptive major response, the weak five-four 2♥/2♠, the three-level pre-empts; not the multi, which holds 22-23 too) are only made while the opponents may hold 26+ between them, read from what their calls have shown (`Adjustments::preempt_needs`). So no weak two in fourth seat after three passes.
 
 **Overcaller** (`blocks/competitive/overcalls.rs`), over a natural opening (the opener showed 2+ in its suit, so not a strong 2♣ or notrump; the multi below), always available while only the opponents have bid and their contract is below 3NT (agreed 2026-11-13; generic overcalls never reach game level, and their suit bids stay below 3NT). The 1NT and jump overcalls are only over the opening bid itself (direct or balancing). Over their other openings (notrump, strong 2♣, the multi before its major shows) and their 2NT ask over a weak two (2♥-P-2NT; later the notrump defence), the deliberate passes below apply. Ties go in this order:
 

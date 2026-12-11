@@ -30,7 +30,7 @@
 //! | 1M P 2M P P | balancing over a single raise, presuming a fit | -5 (-3 balancing, -2 the presumed fit) |
 //! | 1m P 3M, or a pre-emptive jump | over a weak jump response | -1 |
 //! | 1♠ P P | the balancing seat | -3 |
-//! | 2♥, 2♥ P P | over a two-level opening | -3 |
+//! | 2♥, 2♥ P P, 3♣, 3♣ P P | over a pre-emptive opening (2 or 3 level) | -3 |
 //! | anything else they've bid | their auction shows more | +2 |
 //!
 //! Most of their auctions show more than a bare opening, so cost more;
@@ -327,7 +327,9 @@ pub fn adjustments() -> Vec<Adjustment> {
         PLAIN_LINES.iter().map(|(name, plain, shift)| Adjustment::new(*name, line(plain), *shift)).collect();
     adjustments.push(Adjustment::new("over a pre-emptive jump response", over_a_weak_jump(), -1));
     adjustments.push(Adjustment::new("balancing seat", balancing(), -3));
-    adjustments.push(Adjustment::new("over a two-level opening", opening_level(2), -3));
+    // Every natural opening at the 2 or 3 level is pre-emptive (weak twos,
+    // three-level pre-empts); the strong 2♣ has no defence yet.
+    adjustments.push(Adjustment::new("over a pre-emptive opening", opening_level(2).or(opening_level(3)), -3));
     adjustments.push(Adjustment::new("their auction shows more", !bid_count(1), 2));
     adjustments
 }

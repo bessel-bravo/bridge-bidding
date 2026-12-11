@@ -27,7 +27,7 @@ use crate::system::goal::Goal;
 use crate::system::view::{Role, Who};
 use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::minor_responses::{INVERTED_MINOR, MINOR_JUMP_RAISE, NOTRUMP_OVER_A_MINOR};
-use crate::blocks::constructive::major_games::{MINOR_NOTRUMP_REBID, MINOR_REBID, MINOR_SECOND_SUIT};
+use crate::blocks::constructive::major_games::{MINOR_NOTRUMP_REBID, MINOR_REBID, MINOR_SECOND_SUIT, WALSH_MAJOR};
 
 const MAJOR: Goal = Goal::MajorGame;
 const NOTRUMP: Goal = Goal::NotrumpGame;
@@ -265,7 +265,7 @@ pub fn notrump_invite(bands: &Bands) -> FixedNode {
 // ---------------------------------------------------------------------------
 // Responder after opener's other minimum rebids over a minor 1-over-1
 
-const MINIMUM_REBIDS: [&str; 2] = [MINOR_SECOND_SUIT, MINOR_REBID];
+const MINIMUM_REBIDS: [&str; 3] = [MINOR_SECOND_SUIT, MINOR_REBID, WALSH_MAJOR];
 
 /// The fourth suit, after 1m-1M and opener's second suit: 13+, game forcing
 ///

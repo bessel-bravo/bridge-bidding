@@ -3,7 +3,8 @@
 //! The opener makes the first bid, and an opening bid proves that.  Every node
 //! here is available only while nobody has bid.  Within a node, the longest
 //! suit wins, then the higher-ranking.  Between nodes, 1NT and 2NT beat the
-//! strong 2♣, which beats a major, which beats a minor.  Weak twos are a separate package
+//! strong 2♣, which beats a major, which beats a minor.  A three-level
+//! pre-empt (8-11, 7+) beats a weak two in the same suit.  Weak twos are a separate package
 //! ([`weak_twos::openings`](crate::blocks::weak_twos::openings)).
 
 use crate::system::author::{
@@ -11,7 +12,8 @@ use crate::system::author::{
     longest_then_higher,
 };
 use crate::system::available::{Available, role};
-use crate::system::view::Role;
+use crate::system::view::{MULTI, Role};
+use crate::blocks::weak_twos::openings::{WEAK_FIVE_FOUR, WEAK_OPENING};
 use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{Points, at_least, shape};
 use crate::constraint::{Pred, all, any, named, not};
@@ -27,6 +29,8 @@ pub const ONE_NOTRUMP: &str = "1NT opening";
 pub const TWO_NOTRUMP: &str = "2NT opening";
 /// The node 'strong 2♣', for other blocks to follow
 pub const STRONG_TWO_CLUBS: &str = "strong 2♣";
+/// The node 'three-level pre-empt', for other blocks to follow
+pub const THREE_LEVEL_PREEMPT: &str = "three-level pre-empt";
 
 /// The openings' HCP: this block's parameters
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,10 +45,13 @@ pub struct Params {
     pub strong_unbalanced: Points,
     /// Strong 2♣, balanced
     pub strong_balanced: Points,
+    /// A three-level pre-empt, seven or more cards
+    pub preempt: Points,
 }
 
 impl Default for Params {
-    /// Leo's: 12+, 1NT 15-17, 2NT 20-21, 2♣ 22+ unbalanced or 24+ balanced
+    /// Leo's: 12+, 1NT 15-17, 2NT 20-21, 2♣ 22+ unbalanced or 24+ balanced,
+    /// three-level pre-empts 8-11
     fn default() -> Self {
         Self {
             suit: Points::from(12),
@@ -52,6 +59,7 @@ impl Default for Params {
             two_notrump: Points::range(20, 21),
             strong_unbalanced: Points::from(22),
             strong_balanced: Points::from(24),
+            preempt: Points::range(8, 11),
         }
     }
 }
@@ -146,6 +154,27 @@ pub fn minor_opening(params: &Params) -> SuitedNode {
         .discriminate_suits(vec![SuitDiscriminator::longest(), SuitDiscriminator::better_minor()])
 }
 
+/// 3 of a suit: 8-11, and 7+ cards in it
+///
+/// Pre-emptive, so not in fourth seat.  With seven cards and 8-11 it beats a
+/// weak two in the same suit (natural 2♦/2♥/2♠, or the multi) — see
+/// [`discriminators`].
+///
+/// TODO: make pre-empts vulnerability-sensitive (sounder when vulnerable,
+/// lighter at favourable), along with the weak twos.
+#[must_use]
+pub fn three_level_preempt(params: &Params) -> SuitedNode {
+    let preempt = params.preempt;
+    GenericNode::new(THREE_LEVEL_PREEMPT)
+        .notes(format!("{preempt} HCP and 7+ cards in the suit."))
+        .available(nobody_has_bid())
+        .for_each_suit(SuitRole::Any)
+        .bid(3, SUIT)
+        .when(move |suit| all(vec![preempt.hands(), at_least(suit, 7)]))
+        // Two seven-card suits need 14 cards: no suit discriminator.
+        .preemptive()
+}
+
 /// Every opening node
 #[must_use]
 pub fn nodes(params: &Params) -> Vec<GenericNode> {
@@ -155,13 +184,19 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
         strong_two_clubs(params).into(),
         major_opening(params).into(),
         minor_opening(params).into(),
+        three_level_preempt(params).into(),
     ]
 }
 
 /// The choices made between opening nodes
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
-    vec![Discriminator::in_order(&[ONE_NOTRUMP, TWO_NOTRUMP, STRONG_TWO_CLUBS, MAJOR_OPENING, MINOR_OPENING])]
+    vec![
+        Discriminator::in_order(&[ONE_NOTRUMP, TWO_NOTRUMP, STRONG_TWO_CLUBS, MAJOR_OPENING, MINOR_OPENING]),
+        // Its HCP keep it apart from the one-level openings; only the weak
+        // twos (whichever package) share hands with it.
+        Discriminator::prefer("seven cards pre-empt at the three level", &[THREE_LEVEL_PREEMPT], &[WEAK_OPENING, WEAK_FIVE_FOUR, MULTI]),
+    ]
 }
 
 /// This block's nodes and discriminators, as a package
