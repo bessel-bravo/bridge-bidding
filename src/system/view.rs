@@ -362,6 +362,14 @@ impl<'a> AuctionView<'a> {
         self.acted[who.offset()]
     }
 
+    /// Whether a seat passed before the opening bid: a passed hand
+    #[must_use]
+    pub fn passed_before_opening(&self, who: Who) -> bool {
+        // A seat's first call is at its offset from the dealer.
+        let seat = (self.calls + who.offset()) % 4;
+        self.opening_index.is_some_and(|opening| seat < opening)
+    }
+
     /// How many bids have been made in all
     #[must_use]
     pub fn bid_count(&self) -> usize {

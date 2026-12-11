@@ -143,8 +143,8 @@ pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
 }
 
 /// Opener's 15-17 invitations
-const OPENER_INVITES: [&str; 6] =
-    ["opener invites in a fit", FORCING_NOTRUMP_INVITE, MINOR_SECOND_SUIT_JUMP, MINOR_JUMP_REBID, REVERSE, MINOR_REVERSE];
+const OPENER_INVITES: [&str; 7] =
+    ["opener invites in a fit", "Drury 2♦: invite", FORCING_NOTRUMP_INVITE, MINOR_SECOND_SUIT_JUMP, MINOR_JUMP_REBID, REVERSE, MINOR_REVERSE];
 
 /// Where game values need less than the usual bars, as combined HCP proven
 ///
@@ -167,6 +167,8 @@ pub fn margin(margin: Margin) -> Margin {
         .wider_for_bidding(role(Role::Responder).and(invited), 23)
         .wider_for_bidding(last_bid_was(Who::Partner, SPLINTER), 22)
         .wider_for_bidding(last_bid_was(Who::Partner, OPENER_SPLINTER), 22)
+        // After Drury 3M (10-11, 4+) there's no room to invite: game with 14.
+        .wider_for_bidding(last_bid_was(Who::Partner, "Drury: 3M"), 24)
         // 1M-1NT-2m-3m (9-10): opener bids 3NT with 15+ (agreed 2026-12-10).
         .wider_for_bidding(role(Role::Opener).and(last_bid_was(Who::Partner, MINOR_RAISE)), 24)
         .wider_for_bidding(opening_was(STRONG_TWO_CLUBS), 22)

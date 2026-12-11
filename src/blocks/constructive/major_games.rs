@@ -76,7 +76,7 @@ const fn the_other_major(major: Suit) -> Suit {
 /// Partner's bids after which opener may find a fit in partner's last major
 ///
 /// Not after the jump raise: [`jumps`](super::jumps) places that game.
-const FIT_SHOWN: [&str; 3] = [SINGLE_RAISE, "major 1-over-1", "2NT: three-card support"];
+const FIT_SHOWN: [&str; 4] = [SINGLE_RAISE, "Drury: 2M", "major 1-over-1", "2NT: three-card support"];
 
 fn opener_in_the_fit(name: &str, notes: &str, level: u8, strength: Pred) -> SuitedNode {
     GenericNode::new(name)

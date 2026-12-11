@@ -9,7 +9,7 @@ use crate::system::author::{
     BidProperty, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitDiscriminator, SuitRole,
     SuitedNode, confirms_fit, longest_then_better_minor, longest_then_higher, proposes_fit,
 };
-use crate::system::available::{Available, has_bid, opening_bid, opening_was, role};
+use crate::system::available::{Available, has_bid, opening_bid, opening_was, passed_hand, role};
 use super::openings::has_opening_length;
 use super::strength::Bands;
 use crate::system::view::{Role, Who};
@@ -93,7 +93,8 @@ pub fn two_over_one(bands: &Bands) -> SuitedNode {
             "{} HCP and opening length in a suit ranking below the opening suit, bid at the 2 level.",
             bands.responder_game_force
         ))
-        .available(first_response_to_one_of_a_suit())
+        // Game forcing, so never by a passed hand
+        .available(first_response_to_one_of_a_suit().and(!passed_hand(Who::Me)))
         .for_each_suit(SuitRole::BelowOpening)
         .bid(2, SUIT)
         .when(move |suit| all(vec![bands.responder_game_force.hands(), has_opening_length(suit)]))
@@ -115,7 +116,7 @@ pub fn two_diamonds_over_one_club(bands: &Bands) -> FixedNode {
             "{} HCP and opening length in diamonds. Plays the part of a 2-over-1, which 1♣ has no room for.",
             bands.responder_game_force
         ))
-        .available(first_response_to_one_of_a_suit().and(opening_bid("1C")))
+        .available(first_response_to_one_of_a_suit().and(opening_bid("1C")).and(!passed_hand(Who::Me)))
         .bid(2, Strain::Diamonds)
         // Four diamonds: nothing else to choose between here.
         .when(all(vec![bands.responder_game_force.hands(), at_least(Suit::Diamonds, 4)]))
@@ -176,7 +177,7 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
 }
 
 /// Every first response to one of a suit, for discriminators spanning them all
-pub const FIRST_RESPONSES: [&str; 16] = [
+pub const FIRST_RESPONSES: [&str; 21] = [
     "major 1-over-1",
     "minor 1-over-1",
     TWO_OVER_ONE_RESPONSE,
@@ -193,6 +194,11 @@ pub const FIRST_RESPONSES: [&str; 16] = [
     NOTRUMP_OVER_A_MINOR,
     "2NT over a minor",
     "3NT over a minor",
+    "Drury: 2M",
+    "Drury: 2♣",
+    "Drury: 2♦",
+    "Drury: 3M",
+    "passed hand: 2NT",
 ];
 
 /// 1NT forcing with three or more cards in opener's major
