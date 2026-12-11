@@ -119,6 +119,16 @@ fn deals_bid_the_same_way_for_the_same_seed() {
 }
 
 #[test]
+fn frequency_counts_node_use_and_lists_unused_nodes() {
+    let output = run(&["frequency", "5", "3"]);
+    assert!(output.status.success());
+    let text = stdout(&output);
+    assert!(text.starts_with("5 deals, North dealing, nobody vulnerable (seed 3)"), "{text}");
+    assert!(text.contains("  node\n"), "{text}");
+    assert!(text.contains("\nNever used ("), "{text}");
+}
+
+#[test]
 fn tree_rejects_an_unauthored_position() {
     let output = run(&["tree", "7N"]);
     assert_eq!(output.status.code(), Some(1));
