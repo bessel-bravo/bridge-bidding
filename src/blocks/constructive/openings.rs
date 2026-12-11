@@ -12,8 +12,7 @@ use crate::system::author::{
     longest_then_higher,
 };
 use crate::system::available::{Available, role};
-use crate::system::view::{MULTI, Role};
-use crate::blocks::weak_twos::openings::{WEAK_FIVE_FOUR, WEAK_OPENING};
+use crate::system::view::Role;
 use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{Points, at_least, shape};
 use crate::constraint::{Pred, all, any, named, not};
@@ -194,8 +193,7 @@ pub fn discriminators() -> Vec<Discriminator> {
     vec![
         Discriminator::in_order(&[ONE_NOTRUMP, TWO_NOTRUMP, STRONG_TWO_CLUBS, MAJOR_OPENING, MINOR_OPENING]),
         // Its HCP keep it apart from the one-level openings; only the weak
-        // twos (whichever package) share hands with it.
-        Discriminator::prefer("seven cards pre-empt at the three level", &[THREE_LEVEL_PREEMPT], &[WEAK_OPENING, WEAK_FIVE_FOUR, MULTI]),
+        // twos share hands with it, and their packages prefer it.
     ]
 }
 

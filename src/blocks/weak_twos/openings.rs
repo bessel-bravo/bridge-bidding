@@ -29,7 +29,7 @@ use crate::system::author::{
 use crate::system::available::{Available, has_bid, last_bid_was, opening_was, role};
 use crate::system::view::{MULTI, Role, Who};
 use contract_bridge::{Strain, Suit};
-use crate::blocks::constructive::openings::{MAJOR_OPENING, MINOR_OPENING};
+use crate::blocks::constructive::openings::{MAJOR_OPENING, MINOR_OPENING, THREE_LEVEL_PREEMPT};
 
 /// The node 'multi strong rebid', for other blocks to follow
 pub const MULTI_STRONG_REBID: &str = "multi strong rebid";
@@ -41,7 +41,10 @@ pub const WEAK_FIVE_FOUR: &str = "weak five-four";
 /// Natural weak twos: 2♦, 2♥ and 2♠
 #[must_use]
 pub fn natural(params: &Params) -> Authored {
-    Authored::new(vec![natural_weak_two(params).into()], Vec::new())
+    Authored::new(
+        vec![natural_weak_two(params).into()],
+        vec![Discriminator::prefer("seven cards pre-empt at the three level", &[THREE_LEVEL_PREEMPT], &[WEAK_OPENING])],
+    )
 }
 
 /// The multi 2♦, with 5-4 weak twos in the majors
@@ -234,6 +237,7 @@ fn multi_discriminators() -> Vec<Discriminator> {
     vec![
         Discriminator::prefer("22-23 balanced opens the multi", &["multi 2♦"], &[MAJOR_OPENING, MINOR_OPENING]),
         Discriminator::prefer("6+ in a major opens the multi", &["multi 2♦"], &[WEAK_FIVE_FOUR]),
+        Discriminator::prefer("seven cards pre-empt at the three level", &[THREE_LEVEL_PREEMPT], &[WEAK_FIVE_FOUR, "multi 2♦"]),
         Discriminator::prefer("pass or correct is forced", &["multi ask"], &["multi pass or correct"]),
     ]
 }

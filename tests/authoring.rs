@@ -327,7 +327,10 @@ fn one_generic_node_serves_every_seat_it_is_available_in() {
     };
 
     assert_eq!(calls_at(""), calls_at("P"));
-    assert_eq!(calls_at(""), calls_at("P P P"));
+    assert_eq!(calls_at(""), calls_at("P P"));
+    // Fourth seat never pre-empts; otherwise the same calls.
+    let preempts: Vec<Call> = calls_at("").into_iter().filter(|call| !calls_at("P P P").contains(call)).collect();
+    assert!(preempts.iter().all(|call| matches!(call, Call::Bid(bid) if bid.level.get() == 3)), "{preempts:?}");
     assert_eq!(compiled.system.positions.len(), 4);
 }
 
