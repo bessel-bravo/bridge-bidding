@@ -178,7 +178,9 @@ fn forcing_bids_without_continuations_are_caught_by_outcome() {
         .collect();
     // TODO: with total points the deal (40 HCP) leaves the doubler of a
     // 2-over-1 room for a strong 18+ rebid over our 3NT, and nothing of ours
-    // answers it yet (a penalty double, or bidding on).
+    // answers it yet (a penalty double, or bidding on).  Agreed 2026-12-11:
+    // left for now; their bid is likely a sacrifice, so the answer belongs
+    // with sacrificial play (when to double them, when to bid on).
     let known: BTreeSet<String> = [
         "can stop in 4♦: 1♥ P 2♣ X 3NT P P 4♦ P P P",
         "can stop in 4♦: 1♠ P 2♣ X 3NT P P 4♦ P P P",

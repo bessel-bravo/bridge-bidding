@@ -617,6 +617,8 @@ To play and can't compete decline something, so they only name a pass beside bid
 
 **Current limits.** Rules are Rust data; a file format comes later. Opponents act only as overcallers (above); otherwise they pass. Partnership facts bound partner's hand independently of ours, which can only make them harder to prove. **The deal bounds every seat** (agreed 2026-11-11): after each call, compiler and checker take off each seat's hands that the others' make impossible (`Universe::within_deal`: 40 HCP and 13 cards a suit between the four hands, to a fixpoint). So after 1NT every other seat has at most 25, and 1NT-3NT proves 10-25. Pairs are still checked by ranges, not exact card sharing. A node bid that can't fire at some positions it's available in (a 12+ bid by a passed hand) isn't reported; only one that can't fire anywhere is.
 
+**TODO: sacrifices** (2026-12-11). With total points the deal (40 real HCP) leaves the doubler of our 2-over-1 room to bid on over our 3NT (1♥ P 2♣ X / 3NT P P 4♦); nothing of ours answers it. Left for sacrificial play: when to double them, when to bid on. `tests/suite/responses.rs` pins the five known lines.
+
 ## 6. Roadmap
 
 - **V0.** CLI that takes a hand (or PBN deal) and prints private abstractions: HCP, LTC/NLTC, shape, balanced?. Load a board from a PBN file; replay an auction, rejecting illegal calls with the Law name.
