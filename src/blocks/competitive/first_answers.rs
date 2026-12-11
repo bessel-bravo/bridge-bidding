@@ -141,7 +141,7 @@ impl Default for Params {
             jump_raise: Points::range(5, 7),
             raise: Points::range(6, 9),
             new_suit: Points::from(8),
-            negative_double: Points::from(5),
+            negative_double: Points::from(8),
             reopening_double: Points::from(9),
             reopening_bid: Points::from(12),
             advancer_notrump: (18, 23),
@@ -534,9 +534,8 @@ pub const NOTRUMPS: [&str; 5] = ["competitive 1NT", "competitive 2NT", "free 1NT
 pub fn negative_double(params: &Params) -> SuitedNode<[Suit; 2]> {
     GenericNode::new("negative double")
         .notes(format!(
-            "{} HCP with three or more in both unbid suits, no maximum: 3 more for each level of their bid above one ({}+ at two).",
-            params.negative_double,
-            params.negative_double.min + 3
+            "{} HCP with three or more in both unbid suits, no maximum, over 1♥ to 2♦: 3 fewer over 1♦, 3 more over 2♥ to 3♦, and so on.",
+            params.negative_double
         ))
         .available(first_answer().and(responding()))
         .for_each_suit(SuitRole::Opponent)
@@ -546,7 +545,7 @@ pub fn negative_double(params: &Params) -> SuitedNode<[Suit; 2]> {
             let unbid = Suit::ASC.into_iter().filter(|suit| *suit != theirs && *suit != ours);
             all(unbid.map(|suit| at_least(suit, 3)).collect())
         })
-        .strength_priced(params.negative_double, Cost::Contract(1))
+        .strength_priced(params.negative_double, Cost::Rank)
         .contested()
 }
 
@@ -670,14 +669,14 @@ fn reopening() -> Available {
 pub fn reopening_double(params: &Params) -> SuitedNode {
     GenericNode::new("reopening double")
         .notes(format!(
-            "0-1 cards in their suit: {} HCP over a one-level bid, 3 more for each level above.",
+            "0-1 cards in their suit: {} HCP over 1♥ to 2♦, 3 fewer over 1♦, 3 more over 2♥ to 3♦, and so on.",
             params.reopening_double
         ))
         .available(reopening())
         .for_each_suit(SuitRole::Opponent)
         .double()
         .when(|theirs| not(at_least(theirs, 2)))
-        .strength_priced(params.reopening_double, Cost::Contract(1))
+        .strength_priced(params.reopening_double, Cost::Rank)
         .contested()
 }
 

@@ -265,16 +265,18 @@ pub fn takeout_double(params: &Params) -> FixedNode {
     let min = params.takeout.min;
     GenericNode::new("takeout double")
         .notes(format!(
-            "{} HCP with three or more cards in every unbid suit (four or more in each of two): 3 more \
-             for each level of their bid above one (1♠-X: {min}, 2♠-X: {}, 3♠-X: {}).",
+            "{} HCP with three or more cards in every unbid suit (four or more in each of two), over 1♥ \
+             to 2♦: 3 fewer over 1♣/1♦, 3 more over 2♥ to 3♦, and so on (1♦-X: {}, 1♠-X: {min}, 2♠-X: {}, \
+             3♠-X: {}).",
             params.takeout,
+            min - 3,
             min + 3,
             min + 6
         ))
         .available(overcaller())
         .double()
         .when_seen(|view, _| takeout_shape(&view.unbid_suits()))
-        .strength(params.takeout, Cost::Contract(1))
+        .strength(params.takeout, Cost::Rank)
 }
 
 /// Support for every unbid suit: 3+ in each of three, 4+ in each of two
