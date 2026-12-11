@@ -465,7 +465,7 @@ pub const NOTRUMPS: [&str; 5] = ["competitive 1NT", "competitive 2NT", "free 1NT
 #[must_use]
 pub fn negative_double() -> SuitedNode<[Suit; 2]> {
     GenericNode::new("negative double")
-        .notes("5+ HCP with three or more in both unbid suits, no maximum: 3 more for each level of their bid above one (8+ at two).")
+        .notes("8+ HCP with three or more in both unbid suits, no maximum, over 1♥ to 2♦: 3 fewer over 1♦, 3 more over 2♥ to 3♦, and so on.")
         .available(first_answer().and(responding()))
         .for_each_suit(SuitRole::Opponent)
         .with_suit(SuitRole::PartnerLast)
@@ -474,7 +474,7 @@ pub fn negative_double() -> SuitedNode<[Suit; 2]> {
             let unbid = Suit::ASC.into_iter().filter(|suit| *suit != theirs && *suit != ours);
             all(unbid.map(|suit| at_least(suit, 3)).collect())
         })
-        .strength_priced(5.., Cost::Contract(1))
+        .strength_priced(8.., Cost::Rank)
         .contested()
 }
 
@@ -570,12 +570,12 @@ fn reopening() -> Available {
 #[must_use]
 pub fn reopening_double() -> SuitedNode {
     GenericNode::new("reopening double")
-        .notes("0-1 cards in their suit: 9+ HCP over a one-level bid, 3 more for each level above.")
+        .notes("0-1 cards in their suit: 9+ HCP over 1♥ to 2♦, 3 fewer over 1♦, 3 more over 2♥ to 3♦, and so on.")
         .available(reopening())
         .for_each_suit(SuitRole::Opponent)
         .double()
         .when(|theirs| not(at_least(theirs, 2)))
-        .strength_priced(9.., Cost::Contract(1))
+        .strength_priced(9.., Cost::Rank)
         .contested()
 }
 

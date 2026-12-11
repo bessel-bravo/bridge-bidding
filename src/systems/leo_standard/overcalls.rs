@@ -225,13 +225,14 @@ pub fn overcall() -> SuitedNode {
 pub fn takeout_double() -> FixedNode {
     GenericNode::new("takeout double")
         .notes(
-            "12-17 HCP with three or more cards in every unbid suit (four or more in each of two): 3 more \
-             for each level of their bid above one (1♠-X: 12, 2♠-X: 15, 3♠-X: 18).",
+            "12-17 HCP with three or more cards in every unbid suit (four or more in each of two), over 1♥ \
+             to 2♦: 3 fewer over 1♣/1♦, 3 more over 2♥ to 3♦, and so on (1♦-X: 9, 1♠-X: 12, 2♠-X: 15, \
+             3♠-X: 18).",
         )
         .available(overcaller())
         .double()
         .when_seen(|view, _| takeout_shape(&view.unbid_suits()))
-        .strength(12..=17, Cost::Contract(1))
+        .strength(12..=17, Cost::Rank)
 }
 
 /// Support for every unbid suit: 3+ in each of three, 4+ in each of two
