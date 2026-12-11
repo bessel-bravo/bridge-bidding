@@ -1,5 +1,6 @@
 //! The proof model: what calls prove, and that inconsistency can't hide.
 
+use crate::common::*;
 use bridge_bidding::abstractions::abstraction::Abstraction;
 use bridge_bidding::abstractions::fit::{FIVE_THREE, FOUR_FOUR, SidedFit, sided_status};
 use bridge_bidding::abstractions::knowledge::Status;
@@ -72,7 +73,7 @@ fn responses(system: &mut System) -> &mut Position {
 }
 
 fn findings(system: &System) -> Vec<Finding> {
-    analyze(&Universe::new(), system).findings
+    analyze(&UNIVERSE, system).findings
 }
 
 /// The system with one opening rule replaced
@@ -113,15 +114,15 @@ fn the_literal_system_is_consistent() {
 
 #[test]
 fn pass_proves_what_the_other_calls_took() {
-    let universe = Universe::new();
-    let pass = proof(&analyze(&universe, &system()), "", "P");
+    let universe = &*UNIVERSE;
+    let pass = proof(&analyze(universe, &system()), "", "P");
     assert_eq!(universe.summary(&pass.hands).unwrap().points, (0, 11));
 }
 
 #[test]
 fn one_heart_proves_five_hearts_and_twelve_points() {
-    let universe = Universe::new();
-    let hearts = proof(&analyze(&universe, &system()), "", "1H");
+    let universe = &*UNIVERSE;
+    let hearts = proof(&analyze(universe, &system()), "", "1H");
     let summary = universe.summary(&hearts.hands).unwrap();
 
     assert_eq!(summary.points.0, 12);
@@ -129,9 +130,9 @@ fn one_heart_proves_five_hearts_and_twelve_points() {
 }
 
 fn opener_status(call: &str, suit: Suit, kind: SidedFit) -> Status {
-    let universe = Universe::new();
-    let opener = proof(&analyze(&universe, &system()), "", call);
-    sided_status(&universe, &opener.hands, &universe.all(), suit, kind)
+    let universe = &*UNIVERSE;
+    let opener = proof(&analyze(universe, &system()), "", call);
+    sided_status(universe, &opener.hands, &universe.all(), suit, kind)
 }
 
 #[test]
@@ -140,9 +141,9 @@ fn one_club_rules_out_only_the_sided_five_three_in_hearts() {
     assert_eq!(opener_status("1C", Suit::Hearts, FOUR_FOUR), Status::Open);
 
     // Opener can still be the short side of a heart 5-3.
-    let universe = Universe::new();
-    let opener = proof(&analyze(&universe, &system()), "", "1C");
-    let status = sided_status(&universe, &universe.all(), &opener.hands, Suit::Hearts, FIVE_THREE);
+    let universe = &*UNIVERSE;
+    let opener = proof(&analyze(universe, &system()), "", "1C");
+    let status = sided_status(universe, &universe.all(), &opener.hands, Suit::Hearts, FIVE_THREE);
     assert_eq!(status, Status::Open);
 }
 
@@ -153,18 +154,18 @@ fn one_heart_leaves_the_spade_five_three_open() {
 
 #[test]
 fn exact_counts_derive_from_shape_and_fit_proofs() {
-    let universe = Universe::new();
-    let hearts = proof(&analyze(&universe, &system()), "", "1H");
-    let balanced = hearts.hands.and(&shape(ShapeClass::Balanced).set(&universe));
+    let universe = &*UNIVERSE;
+    let hearts = proof(&analyze(universe, &system()), "", "1H");
+    let balanced = hearts.hands.and(&shape(ShapeClass::Balanced).set(universe));
 
     assert_eq!(universe.summary(&balanced).unwrap().length(Suit::Hearts), (5, 5));
 }
 
 #[test]
 fn raise_proves_the_fit_and_the_combined_strength() {
-    let universe = Universe::new();
-    let raise = proof(&analyze(&universe, &system()), "1H P", "4H");
-    let status = sided_status(&universe, &raise.partner, &raise.hands, Suit::Hearts, FIVE_THREE);
+    let universe = &*UNIVERSE;
+    let raise = proof(&analyze(universe, &system()), "1H P", "4H");
+    let status = sided_status(universe, &raise.partner, &raise.hands, Suit::Hearts, FIVE_THREE);
     assert_eq!(status, Status::Proven);
 }
 
@@ -279,16 +280,16 @@ fn long_hearts(leak: bool) -> Arc<Abstraction> {
 
 #[test]
 fn a_new_scoped_state_keeps_the_system_consistent() {
-    let universe = Universe::new();
+    let universe = &*UNIVERSE;
     let mut abstractions = vocabulary::all();
     abstractions.push(long_hearts(false));
-    assert_eq!(check(&system(), &abstractions, &universe).findings, []);
+    assert_eq!(check(&system(), &abstractions, universe).findings, []);
 }
 
 #[test]
 fn a_new_state_that_leaks_past_its_boundary_is_caught() {
-    let universe = Universe::new();
-    let found = long_hearts(true).check(&universe);
+    let universe = &*UNIVERSE;
+    let found = long_hearts(true).check(universe);
     assert!(matches!(found[..], [Finding::ScopeLeak { .. }]), "{found:?}");
 }
 
@@ -309,9 +310,9 @@ fn a_rule_split_on_a_new_state_is_rechecked() {
 
 #[test]
 fn every_real_hand_is_in_the_universe_and_gets_exactly_one_call() {
-    let universe = Universe::new();
+    let universe = &*UNIVERSE;
     let system = system();
-    let analysis = analyze(&universe, &system);
+    let analysis = analyze(universe, &system);
     let mut rng = StdRng::seed_from_u64(1);
 
     for _ in 0..5_000 {

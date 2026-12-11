@@ -60,6 +60,14 @@ pub fn is_fit(me: u8, partner: u8) -> bool {
     SIDED_FITS.iter().any(|kind| kind.holds(me, partner))
 }
 
+/// Whether two lengths in trumps make an acceptable part score: 6-0, 5-2 or
+/// 4-4 or better, either way round (4-3 and 5-1 are not)
+#[must_use]
+pub const fn is_acceptable(me: u8, partner: u8) -> bool {
+    let (long, short) = if me >= partner { (me, partner) } else { (partner, me) };
+    long >= 6 || (long >= 5 && short >= 2) || short >= 4
+}
+
 /// Cards a partnership needs in a suit for a fit
 pub const FIT_LENGTH: u8 = 8;
 

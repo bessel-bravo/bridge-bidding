@@ -1,18 +1,10 @@
 //! The toy key-card ask (1430), in the key-card layer.
 
-use bridge_bidding::abstractions::state::{HandState, Layer, Universe};
+use crate::common::*;
+use bridge_bidding::abstractions::state::Layer;
 use bridge_bidding::system::calls;
-use bridge_bidding::system::compile::{Compiled, compile};
-use bridge_bidding::systems::leo_standard as mine;
-use std::sync::LazyLock;
 
-static UNIVERSE: LazyLock<Universe> = LazyLock::new(Universe::new);
-static COMPILED: LazyLock<Compiled> = LazyLock::new(|| compile(&mine::authored(), &UNIVERSE));
 
-fn choose(auction: &str, hand: &str) -> String {
-    let state = HandState::of(hand.parse().unwrap()).unwrap();
-    COMPILED.system.choose(&calls(auction), &state).unwrap().call.to_string()
-}
 
 const JACOBY: &str = "1S P 2N P 3S P"; // opener 15+, responder 13+, spades agreed: game forced
 
@@ -20,7 +12,7 @@ const JACOBY: &str = "1S P 2N P 3S P"; // opener 15+, responder 13+, spades agre
 fn with_28_proven_and_a_key_card_responder_asks() {
     assert_eq!(choose(JACOBY, "KQ32.A32.KQ2.J32"), "4NT"); // 15 opposite 15+, two key cards
     // The ask is compiled in the key-card layer; the opening isn't.
-    let layer = |auction: &str| COMPILED.system.positions.iter().find(|p| p.auction == calls(auction)).unwrap().layer;
+    let layer = |auction: &str| compiled().system.positions.iter().find(|p| p.auction == calls(auction)).unwrap().layer;
     assert_eq!(layer(JACOBY), Layer::KeyCards(contract_bridge::Suit::Spades));
     assert_eq!(layer(""), Layer::Base);
 }
@@ -47,7 +39,7 @@ fn the_asker_reads_the_answer_and_decides() {
 fn no_ask_outside_a_game_forcing_auction_or_game() {
     // 1♦-1♥-2♥: hearts agreed, but nothing forces game.
     let has_ask = |auction: &str| {
-        COMPILED.system.positions.iter().find(|p| p.auction == calls(auction)).is_some_and(|p| p.rules.iter().any(|r| r.call.to_string() == "4NT"))
+        compiled().system.positions.iter().find(|p| p.auction == calls(auction)).is_some_and(|p| p.rules.iter().any(|r| r.call.to_string() == "4NT"))
     };
     assert!(!has_ask("1D P 1H P 2H P"));
 }

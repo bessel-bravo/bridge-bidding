@@ -47,7 +47,7 @@ impl fmt::Display for Claim {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Own(pred) => write!(f, "hand has {pred}"),
-            Self::PartnershipPoints(hcp) => write!(f, "partnership has {hcp}+ HCP"),
+            Self::PartnershipPoints(hcp) => write!(f, "partnership has {hcp}+ TP"),
             Self::Fit(suit) => write!(f, "partnership has a {suit} fit"),
         }
     }

@@ -9,7 +9,7 @@
 
 use crate::blocks::competitive::{first_answers, overcalls, part_scores};
 use crate::blocks::constructive::{
-    jumps, major_games, major_responses, minor_responses, notrump_games, openings, passed_hand, responses, strong_two_clubs,
+    escapes, jumps, major_games, major_responses, minor_responses, notrump_games, openings, passed_hand, responses, strong_two_clubs,
     two_over_one,
 };
 use crate::blocks::constructive::strength::Bands;
@@ -50,6 +50,7 @@ pub fn authored() -> Authored {
     .with(first_answers::package(&first_answers::Params::default()))
     .with(part_scores::package())
     .with(slam::package())
+    .with(escapes::package())
     .with(weak_twos::openings::multi(&weak))
     .with(stayman_transfers::after(&continuations::stayman(&notrump)));
 

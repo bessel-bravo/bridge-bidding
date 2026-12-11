@@ -1,14 +1,22 @@
 //! Stayman and transfers after Leo's 1NT and 2NT openings.
 
-use bridge_bidding::abstractions::state::{HandState, Universe};
-use bridge_bidding::prove::{check_artificial, check_forcing};
+use crate::common::*;
+use bridge_bidding::abstractions::state::HandState;
 use bridge_bidding::system::calls;
-use bridge_bidding::system::compile::compile;
 use bridge_bidding::systems::leo_standard as mine;
+use bridge_bidding::blocks::constructive::major_games::BETTER_MINOR;
+use bridge_bidding::blocks::constructive::major_responses::JACOBY;
+use bridge_bidding::blocks::constructive::openings::MAJOR_OPENING;
+use bridge_bidding::blocks::constructive::openings::MINOR_OPENING;
+use bridge_bidding::system::view::MULTI;
+use bridge_bidding::blocks::notrump::stayman_transfers::TRANSFER;
+use bridge_bidding::blocks::notrump::stayman_transfers::TRANSFER_COMPLETION;
+use bridge_bidding::blocks::notrump::continuations::STAYMAN;
+use bridge_bidding::blocks::notrump::stayman_transfers::STAYMAN_NO_MAJOR;
+use bridge_bidding::blocks::notrump::continuations::TWO_NT_STAYMAN;
 
 fn choose(auction: &str, hand: &str) -> String {
-    let universe = Universe::new();
-    let system = compile(&mine::authored(), &universe).system;
+    let system = &compiled().system;
     let state = HandState::of(hand.parse().unwrap()).unwrap();
     system.choose(&calls(auction), &state).unwrap().call.to_string()
 }
@@ -92,8 +100,8 @@ fn opener_completes_a_transfer() {
 
 #[test]
 fn stayman_and_transfers_are_forcing_and_answered() {
-    for check in check_forcing(&mine::authored(), &Universe::new()) {
-        if ["Stayman", "2NT Stayman", "transfer"].contains(&check.node.as_str()) {
+    for check in check_forcing_in(&CONTEXT) {
+        if [STAYMAN, TWO_NT_STAYMAN, TRANSFER].contains(&check.node.as_str()) {
             assert_eq!(check.outcome, Ok(()), "{} after {:?}", check.call, check.auction);
         }
     }
@@ -106,7 +114,7 @@ fn stayman_and_transfers_are_forcing_and_answered() {
 /// a weak 2♠.
 #[test]
 fn every_bid_declared_artificial_is() {
-    let checks = check_artificial(&mine::authored(), &Universe::new());
+    let checks = check_artificial_in(&CONTEXT);
     let declared: std::collections::BTreeSet<&str> =
         checks.iter().filter(|check| check.declared).map(|check| check.node.as_str()).collect();
     let wrong: Vec<&str> = declared
@@ -114,7 +122,7 @@ fn every_bid_declared_artificial_is() {
         .filter(|node| checks.iter().filter(|check| check.node == *node).all(|check| check.is_wrong()))
         .collect();
     assert!(wrong.is_empty(), "{wrong:?}");
-    for node in ["Stayman", "transfer", "Stayman: no major", "multi 2♦", "Jacoby 2NT"] {
+    for node in [STAYMAN, TRANSFER, STAYMAN_NO_MAJOR, MULTI, JACOBY] {
         assert!(checks.iter().any(|check| check.node == node && check.declared), "{node}");
     }
 }
@@ -122,12 +130,12 @@ fn every_bid_declared_artificial_is() {
 /// Artificial without saying so: what the check lists for a decision
 #[test]
 fn the_undeclared_artificial_bids_are_listed() {
-    let checks = check_artificial(&mine::authored(), &Universe::new());
+    let checks = check_artificial_in(&CONTEXT);
     let undeclared = |node: &str| checks.iter().any(|check| check.node == node && check.is_undeclared());
-    assert!(undeclared("transfer completion")); // opener may hold 2
-    assert!(!undeclared("minor opening")); // 3+ since 2026-12-10
-    assert!(undeclared("1M-1NT: better minor")); // 4=5=2=2 bids 2♣ on two
-    assert!(!undeclared("major opening"));
+    assert!(undeclared(TRANSFER_COMPLETION)); // opener may hold 2
+    assert!(!undeclared(MINOR_OPENING)); // 3+ since 2026-12-10
+    assert!(undeclared(BETTER_MINOR)); // 4=5=2=2 bids 2♣ on two
+    assert!(!undeclared(MAJOR_OPENING));
 }
 
 fn names(nodes: Vec<bridge_bidding::system::author::GenericNode>) -> Vec<String> {
@@ -141,16 +149,16 @@ fn opener_always_answers_stayman_and_transfers() {
     use bridge_bidding::prove::falls_back_to_pass;
     use bridge_bidding::blocks::notrump::stayman_transfers as notrump;
 
-    let mut answers = names(notrump::stayman_replies(&["Stayman", "2NT Stayman"]).into_iter().map(Into::into).collect());
-    answers.push("transfer completion".to_owned());
+    let mut answers = names(notrump::stayman_replies(&[STAYMAN, TWO_NT_STAYMAN]).into_iter().map(Into::into).collect());
+    answers.push(TRANSFER_COMPLETION.to_owned());
     let answers: Vec<&str> = answers.iter().map(String::as_str).collect();
 
-    let found = falls_back_to_pass(&mine::authored(), &Universe::new(), &answers);
+    let found = falls_back_to_pass_in(&CONTEXT, &answers);
     assert!(found.is_empty(), "{:?}", found.iter().map(|(auction, hands)| (auction, hands.count())).collect::<Vec<_>>());
 
     // Without the reply for no major, those hands would pass.
     let mut without = mine::authored();
-    without.nodes.retain(|node| node.name != "Stayman: no major");
-    let found = falls_back_to_pass(&without, &Universe::new(), &answers);
+    without.nodes.retain(|node| node.name != STAYMAN_NO_MAJOR);
+    let found = falls_back_to_pass(&without, &UNIVERSE, &answers);
     assert!(found.iter().any(|(auction, _)| *auction == calls("1N P 2C P")));
 }

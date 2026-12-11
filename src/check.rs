@@ -143,6 +143,15 @@ pub enum Finding {
         /// The discriminator
         discriminator: String,
     },
+    /// An availability test names a node the system doesn't have, so it
+    /// never holds: a node renamed or removed
+    #[error("{node}: availability names {name}, which isn't a node")]
+    UnknownNode {
+        /// The node whose availability, or "margin" for the game bars
+        node: String,
+        /// The missing name
+        name: String,
+    },
     /// A generic node is never available anywhere the auction reaches
     #[error("generic node {node} is never available")]
     NeverAvailable {
@@ -194,16 +203,59 @@ pub struct Analysis {
     /// The hands each seat can hold at each reachable point, by call
     /// order, and the universe layer they're in
     pub positions: Vec<(Vec<Call>, [StateSet; 4], Layer)>,
+    /// Lookups by auction, built on first use: an analysis isn't changed
+    /// once it's read
+    index: Lookup,
 }
 
+/// Where each auction's position and proofs are, by index
+#[derive(Debug, Clone, Default)]
+struct Lookup(std::sync::OnceLock<Index>);
+
+#[derive(Debug, Clone, Default)]
+struct Index {
+    positions: HashMap<Vec<Call>, usize>,
+    proofs: HashMap<Vec<Call>, Vec<usize>>,
+}
+
+/// Every lookup is the same: it only caches what the analysis holds
+impl PartialEq for Lookup {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Lookup {}
+
 impl Analysis {
+    fn index(&self) -> &Index {
+        self.index.0.get_or_init(|| {
+            let mut index = Index::default();
+            for (at, (calls, _, _)) in self.positions.iter().enumerate() {
+                index.positions.entry(calls.clone()).or_insert(at);
+            }
+            for (at, proof) in self.proofs.iter().enumerate() {
+                index.proofs.entry(proof.auction.clone()).or_default().push(at);
+            }
+            index
+        })
+    }
+
     /// The hands each seat can hold after these calls, by call order
     #[must_use]
     pub fn knowledge_at(&self, auction: &[Call]) -> Option<&[StateSet; 4]> {
-        self.positions
-            .iter()
-            .find(|(calls, _, _)| calls == auction)
-            .map(|(_, knowledge, _)| knowledge)
+        self.index().positions.get(auction).map(|&at| &self.positions[at].1)
+    }
+
+    /// The proofs of every call made after these calls
+    pub fn proofs_at(&self, auction: &[Call]) -> impl Iterator<Item = &Proof> {
+        self.index().proofs.get(auction).into_iter().flatten().map(|&at| &self.proofs[at])
+    }
+
+    /// The proof of this call after these calls, if it's made
+    #[must_use]
+    pub fn proof(&self, auction: &[Call], call: Call) -> Option<&Proof> {
+        self.proofs_at(auction).find(|proof| proof.call == call)
     }
 
     /// The same analysis with every proof and position in the base layer:
@@ -229,15 +281,10 @@ impl Analysis {
                 .iter()
                 .map(|(calls, knowledge, layer)| (calls.clone(), knowledge.clone().map(|set| down(&set, *layer)), Layer::Base))
                 .collect(),
+            index: Lookup::default(),
         }
     }
 
-    /// The hands each seat can hold after these calls, in the base layer
-    #[must_use]
-    pub fn base_knowledge_at(&self, auction: &[Call], universe: &Universe) -> Option<[StateSet; 4]> {
-        let (_, knowledge, layer) = self.positions.iter().find(|(calls, _, _)| calls == auction)?;
-        Some(knowledge.clone().map(|set| universe.convert(&set, *layer, Layer::Base)))
-    }
 }
 
 /// Print an auction, naming the root

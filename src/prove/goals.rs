@@ -21,14 +21,13 @@
 //! 13 cards of a suit and 40 HCP.  Pairs where either hand is a wow hand are
 //! left out until wow hands get their own treatment.
 
-use super::{is_game, node_of};
+use super::{Context, is_game};
 use crate::abstractions::private::ShapeClass;
 use crate::abstractions::state::{HandState, MAX_UPGRADE, StateSet, Universe};
 use crate::abstractions::vocabulary;
-use crate::check::{Analysis, check, node_name};
+use crate::check::{Analysis, node_name};
 use crate::system::System;
 use crate::system::author::{Authored, Forcing, GenericNode};
-use crate::system::compile::compile;
 use crate::system::goal::{Goal, Toward};
 use crate::system::view::AuctionView;
 use contract_bridge::auction::{Auction, Call};
@@ -421,7 +420,7 @@ fn pass_ends(auction: &[Call]) -> bool {
 }
 
 /// Every call made, with the passes made where nothing is authored
-fn decisions(system: &System, analysis: &Analysis) -> Vec<Decision> {
+fn decisions(context: &Context<'_>, analysis: &Analysis) -> Vec<Decision> {
     let mut found = Vec::new();
 
     for proof in &analysis.proofs {
@@ -442,7 +441,7 @@ fn decisions(system: &System, analysis: &Analysis) -> Vec<Decision> {
         next.push(proof.call);
         let mut turn = next.clone();
         turn.push(Call::Pass);
-        if system.positions.iter().any(|position| position.auction == turn) || !pass_ends(&turn) {
+        if context.position(&turn).is_some() || !pass_ends(&turn) {
             continue;
         }
         let Some(knowledge) = analysis.knowledge_at(&next) else { continue };
@@ -490,17 +489,23 @@ pub fn check_games(authored: &Authored, universe: &Universe) -> Vec<GoalCheck> {
 }
 
 fn check_goals(authored: &Authored, universe: &Universe, goals: &[Goal]) -> Vec<GoalCheck> {
-    let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
-    let decisions = decisions(&system, &analysis);
+    check_goals_in(&crate::prove::Context::new(authored, universe), goals)
+}
+
+/// Check these goals over a system already compiled
+#[must_use]
+pub fn check_goals_in(context: &crate::prove::Context<'_>, goals: &[Goal]) -> Vec<GoalCheck> {
+    let (authored, universe, system, analysis) = (context.authored, context.universe, &context.compiled.system, &context.base);
+    let decisions = decisions(context, analysis);
     let mut checks = Vec::new();
     for &goal in goals {
-        checks.extend(judge(authored, universe, &system, &analysis, &decisions, goal));
+        checks.extend(judge(context, authored, universe, system, analysis, &decisions, goal));
     }
     checks
 }
 
 fn judge(
+    context: &Context<'_>,
     authored: &Authored,
     universe: &Universe,
     system: &System,
@@ -538,7 +543,7 @@ fn judge(
         let own_hands = decision.hands.minus(&wow);
         let hands: Vec<&HandState> = universe.iter(&own_hands).filter(|hand| partner.can_face(hand)).collect();
 
-        let node = node_of(authored, system, &decision.auction, decision.call);
+        let node = context.node_of(&decision.auction, decision.call);
         let forced = game_forced(authored, system, &decision.auction);
         let forcing = node.and_then(|node| node.forcing()).is_some() || forced;
         let made = match decision.call {

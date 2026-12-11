@@ -34,6 +34,26 @@ use crate::system::available::{Available, after, passed_hand};
 use crate::system::goal::Goal;
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
+use crate::blocks::games::DRURY_TWO_DIAMONDS_INVITE;
+use crate::blocks::constructive::responses::MAJOR_ONE_OVER_ONE;
+
+/// The node 'Drury: 2M'
+pub const DRURY_TWO_M: &str = "Drury: 2M";
+/// The node 'Drury: 2♣'
+pub const DRURY_TWO_CLUBS: &str = "Drury: 2♣";
+/// The node 'Drury: 2♦'
+pub const DRURY_TWO_DIAMONDS: &str = "Drury: 2♦";
+/// The node 'Drury: 3M'
+pub const DRURY_THREE_M: &str = "Drury: 3M";
+/// The node 'Drury 2♣: sign off'
+pub const DRURY_TWO_CLUBS_SIGN_OFF: &str = "Drury 2♣: sign off";
+/// The node 'Drury 2♣: invite'
+pub const DRURY_TWO_CLUBS_INVITE: &str = "Drury 2♣: invite";
+/// The node 'Drury 2♦: sign off'
+pub const DRURY_TWO_DIAMONDS_SIGN_OFF: &str = "Drury 2♦: sign off";
+
+/// The node 'passed hand: 2NT'
+pub const PASSED_HAND_TWO_NT: &str = "passed hand: 2NT";
 
 /// Responder's first bid after a major opening, having passed before
 #[must_use]
@@ -64,14 +84,14 @@ fn four(suit: contract_bridge::Suit) -> Pred {
 /// Drury 2M: 6-9 with exactly three-card support
 #[must_use]
 pub fn drury_single_raise() -> SuitedNode {
-    drury("Drury: 2M", "Passed hand: 6-9 HCP with exactly three-card support.", 2, None, points(6..=9), three)
+    drury(DRURY_TWO_M, "Passed hand: 6-9 HCP with exactly three-card support.", 2, None, points(6..=9), three)
 }
 
 /// Drury 2♣: 10-12 with exactly three-card support, artificial
 #[must_use]
 pub fn drury_clubs() -> SuitedNode {
     drury(
-        "Drury: 2♣",
+        DRURY_TWO_CLUBS,
         "Passed hand: 10-12 HCP with exactly three-card support. Artificial: says nothing about clubs. \
          Opener signs off in 2M with 12, invites with 3M on 13-14, and bids game with 15+.",
         2,
@@ -87,7 +107,7 @@ pub fn drury_clubs() -> SuitedNode {
 #[must_use]
 pub fn drury_diamonds() -> SuitedNode {
     drury(
-        "Drury: 2♦",
+        DRURY_TWO_DIAMONDS,
         "Passed hand: 6-9 HCP with four-card or longer support. Artificial: says nothing about diamonds. \
          Opener signs off in 2M with 12-14, invites with 3M on 15-17, and bids game with 18+.",
         2,
@@ -103,7 +123,7 @@ pub fn drury_diamonds() -> SuitedNode {
 #[must_use]
 pub fn drury_jump_raise() -> SuitedNode {
     drury(
-        "Drury: 3M",
+        DRURY_THREE_M,
         "Passed hand: 10-12 HCP with four-card or longer support. Opener bids game with 14+.",
         3,
         None,
@@ -115,7 +135,7 @@ pub fn drury_jump_raise() -> SuitedNode {
 /// 2NT: 11-12 balanced without three-card support, inviting
 #[must_use]
 pub fn two_notrump() -> SuitedNode {
-    GenericNode::new("passed hand: 2NT")
+    GenericNode::new(PASSED_HAND_TWO_NT)
         .notes("Passed hand: 11-12 HCP balanced, without three-card support: invites 3NT.")
         .available(passed_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -140,26 +160,26 @@ fn opener_over(drury: &'static str, name: &str, notes: &str, level: u8, strength
 /// 2M over Drury 2♣: 12, signing off
 #[must_use]
 pub fn clubs_sign_off(bands: &Bands) -> SuitedNode {
-    opener_over("Drury: 2♣", "Drury 2♣: sign off", "12 HCP: game is out opposite 10-12.", 2, bands.opener_min())
+    opener_over(DRURY_TWO_CLUBS, DRURY_TWO_CLUBS_SIGN_OFF, "12 HCP: game is out opposite 10-12.", 2, bands.opener_min())
 }
 
 /// 3M over Drury 2♣: 13-14, inviting
 #[must_use]
 pub fn clubs_invite(bands: &Bands) -> SuitedNode {
-    opener_over("Drury: 2♣", "Drury 2♣: invite", "13-14 HCP: invites; responder accepts with the top of 10-12.", 3, bands.opener_low())
+    opener_over(DRURY_TWO_CLUBS, DRURY_TWO_CLUBS_INVITE, "13-14 HCP: invites; responder accepts with the top of 10-12.", 3, bands.opener_low())
         .invites(Goal::MajorGame)
 }
 
 /// 2M over Drury 2♦: 12-14, signing off
 #[must_use]
 pub fn diamonds_sign_off(bands: &Bands) -> SuitedNode {
-    opener_over("Drury: 2♦", "Drury 2♦: sign off", "12-14 HCP: game is out opposite 6-9.", 2, bands.opener_minimum())
+    opener_over(DRURY_TWO_DIAMONDS, DRURY_TWO_DIAMONDS_SIGN_OFF, "12-14 HCP: game is out opposite 6-9.", 2, bands.opener_minimum())
 }
 
 /// 3M over Drury 2♦: 15-17, inviting
 #[must_use]
 pub fn diamonds_invite(bands: &Bands) -> SuitedNode {
-    opener_over("Drury: 2♦", "Drury 2♦: invite", "15-17 HCP: invites; responder accepts with 8-9.", 3, bands.opener_invite())
+    opener_over(DRURY_TWO_DIAMONDS, DRURY_TWO_DIAMONDS_INVITE, "15-17 HCP: invites; responder accepts with 8-9.", 3, bands.opener_invite())
         .invites(Goal::MajorGame)
 }
 
@@ -183,7 +203,7 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::prefer("passed hand: a 1-over-1 before 2NT", &["major 1-over-1"], &["passed hand: 2NT"]),
+        Discriminator::prefer("passed hand: a 1-over-1 before 2NT", &[MAJOR_ONE_OVER_ONE], &[PASSED_HAND_TWO_NT]),
     ]
 }
 

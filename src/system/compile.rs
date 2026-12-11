@@ -82,6 +82,15 @@ pub fn compile(authored: &Authored, universe: &Universe) -> Compiled {
             findings.push(Finding::UnusedDiscriminator { discriminator: name });
         }
     }
+    let known: std::collections::HashSet<&str> = authored.nodes.iter().map(|node| node.name.as_str()).collect();
+    let margins = authored.margin.wider_for_bidding.iter().chain(&authored.margin.wider_for_passing).map(|(at, _)| ("margin", at));
+    for (node, available) in authored.nodes.iter().map(|node| (node.name.as_str(), node.availability())).chain(margins) {
+        for name in available.node_names() {
+            if !known.contains(name) {
+                findings.push(Finding::UnknownNode { node: node.to_owned(), name: name.to_owned() });
+            }
+        }
+    }
     for node in &authored.nodes {
         let calls: Vec<_> = compiler.live.iter().filter(|((name, _), _)| *name == node.name).collect();
         if calls.is_empty() {

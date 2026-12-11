@@ -57,6 +57,46 @@ use contract_bridge::auction::Call;
 use contract_bridge::{Strain, Suit};
 use crate::blocks::competitive::overcalls::NOTRUMP_OVERCALL;
 
+/// The node 'competitive 1NT'
+pub const COMPETITIVE_ONE_NT: &str = "competitive 1NT";
+/// The node 'competitive 2NT'
+pub const COMPETITIVE_TWO_NT: &str = "competitive 2NT";
+/// The node 'free 1NT'
+pub const FREE_ONE_NT: &str = "free 1NT";
+/// The node 'free 2NT'
+pub const FREE_TWO_NT: &str = "free 2NT";
+/// The node 'competitive 3NT'
+pub const COMPETITIVE_THREE_NT: &str = "competitive 3NT";
+
+/// The node 'cue raise'
+pub const CUE_RAISE: &str = "cue raise";
+/// The node 'competitive jump raise'
+pub const COMPETITIVE_JUMP_RAISE: &str = "competitive jump raise";
+/// The node 'competitive raise'
+pub const COMPETITIVE_RAISE: &str = "competitive raise";
+/// The node 'competitive new suit'
+pub const COMPETITIVE_NEW_SUIT: &str = "competitive new suit";
+/// The node 'negative double'
+pub const NEGATIVE_DOUBLE: &str = "negative double";
+/// The node 'takeout cue: major game (placeholder)'
+pub const TAKEOUT_CUE_MAJOR_GAME_PLACEHOLDER: &str = "takeout cue: major game (placeholder)";
+/// The node 'takeout cue: 3NT (placeholder)'
+pub const TAKEOUT_CUE_THREE_NT_PLACEHOLDER: &str = "takeout cue: 3NT (placeholder)";
+/// The node 'cue raise: decline'
+pub const CUE_RAISE_DECLINE: &str = "cue raise: decline";
+/// The node 'cue raise: accept'
+pub const CUE_RAISE_ACCEPT: &str = "cue raise: accept";
+/// The node 'cue raise: accept in a minor'
+pub const CUE_RAISE_ACCEPT_IN_A_MINOR: &str = "cue raise: accept in a minor";
+/// The node 'reopening double'
+pub const REOPENING_DOUBLE: &str = "reopening double";
+/// The node 'reopening: own suit'
+pub const REOPENING_OWN_SUIT: &str = "reopening: own suit";
+/// The node 'reopening: new suit'
+pub const REOPENING_NEW_SUIT: &str = "reopening: new suit";
+/// The node 'reopening: notrump'
+pub const REOPENING_NOTRUMP: &str = "reopening: notrump";
+
 /// My first call, before three players have acted
 fn first_answer() -> Available {
     (!has_acted(Who::Me)).and(!complex())
@@ -209,14 +249,14 @@ fn after_takeout() -> Available {
 
 /// Opener after responder's negative double, the overcaller passing
 fn after_negative() -> Available {
-    role(Role::Opener).and(partner_just_doubled()).and(last_call_was(Who::Partner, "negative double"))
+    role(Role::Opener).and(partner_just_doubled()).and(last_call_was(Who::Partner, NEGATIVE_DOUBLE))
 }
 
 /// Responder after opener's reopening double, the overcaller passing
 fn after_reopening() -> Available {
     role(Role::Responder)
         .and(partner_just_doubled())
-        .and(last_call_was(Who::Partner, "reopening double"))
+        .and(last_call_was(Who::Partner, REOPENING_DOUBLE))
         .and(!has_acted(Who::Me))
 }
 
@@ -417,7 +457,7 @@ fn after_double_cue_bid() -> Available {
 /// Their suit: 10+ with a fit, inviting
 #[must_use]
 pub fn cue_raise(params: &Params) -> SuitedNode<[Suit; 2]> {
-    GenericNode::new("cue raise")
+    GenericNode::new(CUE_RAISE)
         .notes(format!(
             "{} HCP with a fit in partner's suit: their suit, inviting game (with game values, game).",
             params.cue_raise
@@ -440,7 +480,7 @@ pub fn cue_raise(params: &Params) -> SuitedNode<[Suit; 2]> {
 /// Partner's suit, a jump: 5-7 with four or more, pre-emptive
 #[must_use]
 pub fn competitive_jump_raise(params: &Params) -> SuitedNode {
-    GenericNode::new("competitive jump raise")
+    GenericNode::new(COMPETITIVE_JUMP_RAISE)
         .notes(format!("{} HCP with four or more of partner's suit: a jump, pre-emptive.", params.jump_raise))
         .available(shared())
         .for_each_suit(SuitRole::PartnerLast)
@@ -455,7 +495,7 @@ pub fn competitive_jump_raise(params: &Params) -> SuitedNode {
 /// above two (the situation doesn't move it)
 #[must_use]
 pub fn competitive_raise(params: &Params) -> SuitedNode {
-    GenericNode::new("competitive raise")
+    GenericNode::new(COMPETITIVE_RAISE)
         .notes(format!(
             "{} HCP with a fit in partner's suit: the cheapest raise; 3 more for each level above two (4♥ needs {}, so never).",
             params.raise,
@@ -472,7 +512,7 @@ pub fn competitive_raise(params: &Params) -> SuitedNode {
 /// A new suit, cheapest: 8+ with five or more, 3 more a level above one
 #[must_use]
 pub fn competitive_new_suit(params: &Params) -> SuitedNode {
-    GenericNode::new("competitive new suit")
+    GenericNode::new(COMPETITIVE_NEW_SUIT)
         .notes(format!(
             "{} HCP with five or more cards, at the cheapest level: 3 more for each level above one.",
             params.new_suit
@@ -522,24 +562,24 @@ pub fn notrumps(params: &Params) -> Vec<SuitedNode> {
     let (advancer_one, advancer_two) = params.advancer_notrump;
     let (responder_one, responder_two) = params.responder_notrump;
     vec![
-        notrump("competitive 1NT", 1, advancer_notrump(), advancer_one, Some(advancer_two)),
-        notrump("competitive 2NT", 2, advancer_notrump(), advancer_two, Some(GAME)),
-        notrump("free 1NT", 1, responder_notrump(), responder_one, Some(responder_two)),
-        notrump("free 2NT", 2, responder_notrump(), responder_two, Some(GAME)),
-        notrump("competitive 3NT", 3, advancer_notrump().or(responder_notrump()), GAME, None),
+        notrump(COMPETITIVE_ONE_NT, 1, advancer_notrump(), advancer_one, Some(advancer_two)),
+        notrump(COMPETITIVE_TWO_NT, 2, advancer_notrump(), advancer_two, Some(GAME)),
+        notrump(FREE_ONE_NT, 1, responder_notrump(), responder_one, Some(responder_two)),
+        notrump(FREE_TWO_NT, 2, responder_notrump(), responder_two, Some(GAME)),
+        notrump(COMPETITIVE_THREE_NT, 3, advancer_notrump().or(responder_notrump()), GAME, None),
     ]
 }
 
 /// The notrump answers to a double, as the advancer's
-const ANSWER_NOTRUMPS: [&str; 3] = ["competitive 1NT", "competitive 2NT", "competitive 3NT"];
+const ANSWER_NOTRUMPS: [&str; 3] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, COMPETITIVE_THREE_NT];
 
 /// The notrump nodes' names
-pub const NOTRUMPS: [&str; 5] = ["competitive 1NT", "competitive 2NT", "free 1NT", "free 2NT", "competitive 3NT"];
+pub const NOTRUMPS: [&str; 5] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, FREE_ONE_NT, FREE_TWO_NT, COMPETITIVE_THREE_NT];
 
 /// X: responder, 5+ (no maximum) with three or more in both unbid suits
 #[must_use]
 pub fn negative_double(params: &Params) -> SuitedNode<[Suit; 2]> {
-    GenericNode::new("negative double")
+    GenericNode::new(NEGATIVE_DOUBLE)
         .notes(format!(
             "{} HCP with three or more in both unbid suits, no maximum, over 1♥ to 2♦: 3 fewer over 1♦, 3 more over 2♥ to 3♦, and so on.",
             params.negative_double
@@ -560,7 +600,7 @@ pub fn negative_double(params: &Params) -> SuitedNode<[Suit; 2]> {
 /// major with a proven fit
 #[must_use]
 pub fn takeout_cue_major() -> SuitedNode {
-    GenericNode::new("takeout cue: major game (placeholder)")
+    GenericNode::new(TAKEOUT_CUE_MAJOR_GAME_PLACEHOLDER)
         .notes("Placeholder: over the takeout cue bid, 4 of an unbid major with a fit.")
         .available(after_double_cue_bid())
         .for_each_suit(SuitRole::Unbid)
@@ -576,7 +616,7 @@ pub fn takeout_cue_major() -> SuitedNode {
 /// only 24 between them)
 #[must_use]
 pub fn takeout_cue_notrump() -> FixedNode {
-    GenericNode::new("takeout cue: 3NT (placeholder)")
+    GenericNode::new(TAKEOUT_CUE_THREE_NT_PLACEHOLDER)
         .notes("Placeholder: over the takeout cue bid, without a major fit, 3NT.")
         .available(after_double_cue_bid())
         .bid(3, Strain::Notrump)
@@ -588,7 +628,7 @@ pub fn takeout_cue_notrump() -> FixedNode {
 // Over a cue raise
 
 fn after_cue_raise() -> Available {
-    last_bid_was(Who::Partner, "cue raise")
+    last_bid_was(Who::Partner, CUE_RAISE)
 }
 
 /// Combined HCP for game
@@ -612,7 +652,7 @@ fn inviting(hcp: u8) -> Pred {
 /// top of the range, and the cue raiser has nothing written after a decline.
 #[must_use]
 pub fn cue_raise_decline() -> SuitedNode {
-    GenericNode::new("cue raise: decline")
+    GenericNode::new(CUE_RAISE_DECLINE)
         .notes("Without game values: 3 of the suit partner raised.")
         .available(after_cue_raise())
         .for_each_suit(SuitRole::OwnLast)
@@ -625,7 +665,7 @@ pub fn cue_raise_decline() -> SuitedNode {
 /// 4 of our major: game values
 #[must_use]
 pub fn cue_raise_accept() -> SuitedNode {
-    GenericNode::new("cue raise: accept")
+    GenericNode::new(CUE_RAISE_ACCEPT)
         .notes("Game values: 4 of the major partner raised.")
         .available(after_cue_raise())
         .for_each_suit(SuitRole::OwnLast)
@@ -641,7 +681,7 @@ pub fn cue_raise_accept() -> SuitedNode {
 /// TODO: minor games (5m), with the work on them.
 #[must_use]
 pub fn cue_raise_accept_minor() -> SuitedNode {
-    GenericNode::new("cue raise: accept in a minor")
+    GenericNode::new(CUE_RAISE_ACCEPT_IN_A_MINOR)
         .notes("Game values, in a minor partner raised: 3NT. TODO: 5 of the minor.")
         .available(after_cue_raise())
         .for_each_suit(SuitRole::OwnLast)
@@ -674,7 +714,7 @@ fn reopening() -> Available {
 /// X: short in their suit
 #[must_use]
 pub fn reopening_double(params: &Params) -> SuitedNode {
-    GenericNode::new("reopening double")
+    GenericNode::new(REOPENING_DOUBLE)
         .notes(format!(
             "0-1 cards in their suit: {} HCP over 1♥ to 2♦, 3 fewer over 1♦, 3 more over 2♥ to 3♦, and so on.",
             params.reopening_double
@@ -690,7 +730,7 @@ pub fn reopening_double(params: &Params) -> SuitedNode {
 /// Opener's own suit again, cheapest: six or more
 #[must_use]
 pub fn reopening_own_suit(params: &Params) -> SuitedNode<[Suit; 2]> {
-    GenericNode::new("reopening: own suit")
+    GenericNode::new(REOPENING_OWN_SUIT)
         .notes(format!(
             "Six or more cards in my suit and 2+ of theirs, cheapest: {} HCP at one level, 3 more a level.",
             params.reopening_bid
@@ -707,7 +747,7 @@ pub fn reopening_own_suit(params: &Params) -> SuitedNode<[Suit; 2]> {
 /// A new suit, cheapest: four or more
 #[must_use]
 pub fn reopening_new_suit(params: &Params) -> SuitedNode<[Suit; 2]> {
-    GenericNode::new("reopening: new suit")
+    GenericNode::new(REOPENING_NEW_SUIT)
         .notes(format!(
             "Four or more cards in a new suit and 2+ of theirs, cheapest: {} HCP at one level, 3 more a level.",
             params.reopening_bid
@@ -726,7 +766,7 @@ pub fn reopening_new_suit(params: &Params) -> SuitedNode<[Suit; 2]> {
 /// Notrump, cheapest, with their suit stopped
 #[must_use]
 pub fn reopening_notrump(params: &Params) -> SuitedNode {
-    GenericNode::new("reopening: notrump")
+    GenericNode::new(REOPENING_NOTRUMP)
         .notes(format!("Their suit stopped, cheapest: {} HCP at one level, 3 more a level.", params.reopening_bid))
         .available(reopening())
         .for_each_suit(SuitRole::Opponent)
@@ -765,15 +805,15 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
 /// The choices between these nodes
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
-    let mut shared = vec!["cue raise", "competitive jump raise", "competitive raise", "competitive new suit"];
+    let mut shared = vec![CUE_RAISE, COMPETITIVE_JUMP_RAISE, COMPETITIVE_RAISE, COMPETITIVE_NEW_SUIT];
     shared.extend(NOTRUMPS);
-    shared.push("negative double");
+    shared.push(NEGATIVE_DOUBLE);
 
     let mut discriminators = vec![
-        Discriminator::in_order(&["reopening: own suit", "reopening: new suit", "reopening: notrump"])
+        Discriminator::in_order(&[REOPENING_OWN_SUIT, REOPENING_NEW_SUIT, REOPENING_NOTRUMP])
             .named("reopening: my six-card suit, a new suit, notrump"),
         Discriminator::in_order(&shared).named("competition: fit, new suit, notrump, negative double"),
-        Discriminator::in_order(&["takeout cue: major game (placeholder)", "takeout cue: 3NT (placeholder)"]),
+        Discriminator::in_order(&[TAKEOUT_CUE_MAJOR_GAME_PLACEHOLDER, TAKEOUT_CUE_THREE_NT_PLACEHOLDER]),
     ];
     discriminators.extend(ANSWERS.iter().flat_map(Answers::discriminators));
     discriminators

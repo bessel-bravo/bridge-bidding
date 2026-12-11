@@ -1,19 +1,9 @@
 //! The strong 2♣ opening, uncontested: responses, opener's rebids, and the
 //! generic continuations that take over.
 
-use bridge_bidding::abstractions::state::{HandState, Universe};
-use bridge_bidding::system::calls;
-use bridge_bidding::system::compile::{Compiled, compile};
-use bridge_bidding::systems::leo_standard as mine;
-use std::sync::LazyLock;
+use crate::common::*;
 
-static UNIVERSE: LazyLock<Universe> = LazyLock::new(Universe::new);
-static COMPILED: LazyLock<Compiled> = LazyLock::new(|| compile(&mine::authored(), &UNIVERSE));
 
-fn choose(auction: &str, hand: &str) -> String {
-    let state = HandState::of(hand.parse().unwrap()).unwrap();
-    COMPILED.system.choose(&calls(auction), &state).unwrap().call.to_string()
-}
 
 #[test]
 fn responder_waits_without_a_positive() {

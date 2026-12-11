@@ -29,7 +29,18 @@ use crate::system::author::{
 use crate::system::available::{Available, has_bid, last_bid_was, opening_was, role};
 use crate::system::view::{MULTI, Role, Who};
 use contract_bridge::{Strain, Suit};
-use crate::blocks::constructive::openings::{MAJOR_OPENING, MINOR_OPENING};
+use crate::blocks::constructive::openings::{MAJOR_OPENING, MINOR_OPENING, THREE_LEVEL_PREEMPT};
+use crate::blocks::games::MULTI_ASK_MAXIMUM_HEARTS;
+use crate::blocks::games::MULTI_ASK_MAXIMUM_SPADES;
+use crate::blocks::games::MULTI_ASK_MINIMUM_HEARTS;
+use crate::blocks::games::MULTI_ASK_MINIMUM_SPADES;
+
+/// The node 'multi pass or correct'
+pub const MULTI_PASS_OR_CORRECT: &str = "multi pass or correct";
+/// The node 'multi ask'
+pub const MULTI_ASK: &str = "multi ask";
+/// The node 'multi correction'
+pub const MULTI_CORRECTION: &str = "multi correction";
 
 /// The node 'multi strong rebid', for other blocks to follow
 pub const MULTI_STRONG_REBID: &str = "multi strong rebid";
@@ -41,7 +52,10 @@ pub const WEAK_FIVE_FOUR: &str = "weak five-four";
 /// Natural weak twos: 2♦, 2♥ and 2♠
 #[must_use]
 pub fn natural(params: &Params) -> Authored {
-    Authored::new(vec![natural_weak_two(params).into()], Vec::new())
+    Authored::new(
+        vec![natural_weak_two(params).into()],
+        vec![Discriminator::prefer("seven cards pre-empt at the three level", &[THREE_LEVEL_PREEMPT], &[WEAK_OPENING])],
+    )
 }
 
 /// The multi 2♦, with 5-4 weak twos in the majors
@@ -145,7 +159,7 @@ fn first_response() -> Available {
 /// 2♥ over the multi: pass or correct, and forced
 #[must_use]
 pub fn pass_or_correct() -> FixedNode {
-    GenericNode::new("multi pass or correct")
+    GenericNode::new(MULTI_PASS_OR_CORRECT)
         .notes("Any hand without a better response: opener passes with hearts, and otherwise corrects.")
         .available(first_response())
         .bid(2, Strain::Hearts)
@@ -157,7 +171,7 @@ pub fn pass_or_correct() -> FixedNode {
 /// 2NT over the multi: 15+, asking
 #[must_use]
 pub fn ask(params: &Params) -> FixedNode {
-    GenericNode::new("multi ask")
+    GenericNode::new(MULTI_ASK)
         .notes(format!("{} HCP: asks opener which major, and how strong.", params.ask))
         .available(first_response())
         .bid(2, Strain::Notrump)
@@ -175,9 +189,9 @@ fn opener_after(node: &str) -> Available {
 /// Opener passes 2♥ with hearts: that's the default, so it needs no node.
 #[must_use]
 pub fn correct_to_spades() -> FixedNode {
-    GenericNode::new("multi correction")
+    GenericNode::new(MULTI_CORRECTION)
         .notes("Spades: corrects pass or correct.")
-        .available(opener_after("multi pass or correct"))
+        .available(opener_after(MULTI_PASS_OR_CORRECT))
         .bid(2, Strain::Spades)
         .when(at_least(Suit::Spades, 6))
 }
@@ -187,7 +201,7 @@ pub fn correct_to_spades() -> FixedNode {
 pub fn strong_rebid(params: &Params) -> FixedNode {
     GenericNode::new(MULTI_STRONG_REBID)
         .notes(format!("{} HCP balanced.", params.strong))
-        .available(opener_after("multi pass or correct"))
+        .available(opener_after(MULTI_PASS_OR_CORRECT))
         .bid(2, Strain::Notrump)
         .when(strong_balanced(params))
 }
@@ -196,7 +210,7 @@ pub fn strong_rebid(params: &Params) -> FixedNode {
 fn answer(name: &str, strain: Strain, suit: Suit, range: Points) -> FixedNode {
     GenericNode::new(name)
         .notes(format!("6+ {suit}, {range} HCP."))
-        .available(opener_after("multi ask"))
+        .available(opener_after(MULTI_ASK))
         .bid(3, strain)
         .when(all(vec![range.hands(), at_least(suit, 6)]))
 }
@@ -206,10 +220,10 @@ fn answer(name: &str, strain: Strain, suit: Suit, range: Points) -> FixedNode {
 pub fn answers(params: &Params) -> Vec<FixedNode> {
     let (minimum, maximum) = (params.minimum, params.maximum);
     vec![
-        answer("multi ask: minimum hearts", Strain::Clubs, Suit::Hearts, minimum).artificial(),
-        answer("multi ask: minimum spades", Strain::Diamonds, Suit::Spades, minimum).artificial(),
-        answer("multi ask: maximum hearts", Strain::Hearts, Suit::Hearts, maximum),
-        answer("multi ask: maximum spades", Strain::Spades, Suit::Spades, maximum),
+        answer(MULTI_ASK_MINIMUM_HEARTS, Strain::Clubs, Suit::Hearts, minimum).artificial(),
+        answer(MULTI_ASK_MINIMUM_SPADES, Strain::Diamonds, Suit::Spades, minimum).artificial(),
+        answer(MULTI_ASK_MAXIMUM_HEARTS, Strain::Hearts, Suit::Hearts, maximum),
+        answer(MULTI_ASK_MAXIMUM_SPADES, Strain::Spades, Suit::Spades, maximum),
     ]
 }
 
@@ -232,8 +246,9 @@ fn multi_responses(params: &Params) -> Vec<GenericNode> {
 /// system using it has nodes by those names).
 fn multi_discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::prefer("22-23 balanced opens the multi", &["multi 2♦"], &[MAJOR_OPENING, MINOR_OPENING]),
-        Discriminator::prefer("6+ in a major opens the multi", &["multi 2♦"], &[WEAK_FIVE_FOUR]),
-        Discriminator::prefer("pass or correct is forced", &["multi ask"], &["multi pass or correct"]),
+        Discriminator::prefer("22-23 balanced opens the multi", &[MULTI], &[MAJOR_OPENING, MINOR_OPENING]),
+        Discriminator::prefer("6+ in a major opens the multi", &[MULTI], &[WEAK_FIVE_FOUR]),
+        Discriminator::prefer("seven cards pre-empt at the three level", &[THREE_LEVEL_PREEMPT], &[WEAK_FIVE_FOUR, MULTI]),
+        Discriminator::prefer("pass or correct is forced", &[MULTI_ASK], &[MULTI_PASS_OR_CORRECT]),
     ]
 }

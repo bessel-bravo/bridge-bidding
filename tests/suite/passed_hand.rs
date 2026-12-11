@@ -1,24 +1,33 @@
 //! Responding as a passed hand, uncontested: nothing forces game, and the
 //! major raises are Drury.
 
-use bridge_bidding::abstractions::state::{HandState, Universe};
-use bridge_bidding::prove::goals::{GoalCheck, Verdict, check_goal};
-use bridge_bidding::system::compile::compile;
+use crate::common::*;
+use bridge_bidding::prove::goals::{GoalCheck, Verdict};
 use bridge_bidding::system::goal::Goal;
-use bridge_bidding::system::{System, calls};
-use bridge_bidding::systems::leo_standard as mine;
+use bridge_bidding::system::calls;
 use contract_bridge::auction::Call;
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
+use bridge_bidding::blocks::constructive::major_responses::JACOBY;
+use bridge_bidding::blocks::constructive::major_responses::JUMP_RAISE;
+use bridge_bidding::blocks::constructive::passed_hand::PASSED_HAND_TWO_NT;
+use bridge_bidding::blocks::constructive::major_responses::SINGLE_RAISE;
+use bridge_bidding::blocks::constructive::major_responses::SPLINTER;
+use bridge_bidding::blocks::constructive::responses::TWO_DIAMONDS_OVER_CLUBS;
+use bridge_bidding::blocks::constructive::minor_responses::TWO_NT_OVER_A_MINOR;
+use bridge_bidding::blocks::constructive::responses::TWO_OVER_ONE_RESPONSE;
+use bridge_bidding::blocks::constructive::passed_hand::DRURY_THREE_M;
+use bridge_bidding::blocks::constructive::passed_hand::DRURY_TWO_CLUBS;
+use bridge_bidding::blocks::constructive::passed_hand::DRURY_TWO_DIAMONDS;
+use bridge_bidding::blocks::constructive::passed_hand::DRURY_TWO_M;
 
-static UNIVERSE: LazyLock<Universe> = LazyLock::new(Universe::new);
-static SYSTEM: LazyLock<System> = LazyLock::new(|| compile(&mine::authored(), &UNIVERSE).system);
-static CHECKS: LazyLock<Vec<GoalCheck>> = LazyLock::new(|| check_goal(&mine::authored(), &UNIVERSE, Goal::MajorGame));
+static CHECKS: LazyLock<Vec<GoalCheck>> = LazyLock::new(|| check_goals_in(&CONTEXT, &[Goal::MajorGame]));
 
 /// The nodes offering calls after an auction
 fn nodes(auction: &str) -> BTreeSet<String> {
     let auction = calls(auction);
-    SYSTEM
+    compiled()
+        .system
         .positions
         .iter()
         .find(|position| position.auction == auction)
@@ -26,19 +35,15 @@ fn nodes(auction: &str) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
-fn choose(auction: &str, hand: &str) -> String {
-    let state = HandState::of(hand.parse().unwrap()).unwrap();
-    SYSTEM.choose(&calls(auction), &state).unwrap().call.to_string()
-}
 
-const GAME_FORCING: [&str; 6] = ["2-over-1", "2♦ over 1♣", "Jacoby 2NT", "splinter", "single raise", "jump raise"];
-const DRURY: [&str; 4] = ["Drury: 2M", "Drury: 2♣", "Drury: 2♦", "Drury: 3M"];
+const GAME_FORCING: [&str; 6] = [TWO_OVER_ONE_RESPONSE, TWO_DIAMONDS_OVER_CLUBS, JACOBY, SPLINTER, SINGLE_RAISE, JUMP_RAISE];
+const DRURY: [&str; 4] = [DRURY_TWO_M, DRURY_TWO_CLUBS, DRURY_TWO_DIAMONDS, DRURY_THREE_M];
 
 #[test]
 fn a_passed_hand_has_drury_and_nothing_game_forcing() {
     for auction in ["P P 1H P", "P P 1S P", "P P P 1H P"] {
         let offered = nodes(auction);
-        for node in DRURY.iter().chain(&["passed hand: 2NT"]) {
+        for node in DRURY.iter().chain(&[PASSED_HAND_TWO_NT]) {
             assert!(offered.contains(*node), "{auction}: {node}");
         }
         for node in GAME_FORCING {
@@ -47,8 +52,8 @@ fn a_passed_hand_has_drury_and_nothing_game_forcing() {
     }
     for auction in ["P P 1C P", "P P P 1D P"] {
         let offered = nodes(auction);
-        assert!(!offered.contains("2-over-1") && !offered.contains("2♦ over 1♣"), "{auction}");
-        assert!(offered.contains("2NT over a minor"), "{auction}");
+        assert!(!offered.contains(TWO_OVER_ONE_RESPONSE) && !offered.contains(TWO_DIAMONDS_OVER_CLUBS), "{auction}");
+        assert!(offered.contains(TWO_NT_OVER_A_MINOR), "{auction}");
     }
 }
 
@@ -58,7 +63,7 @@ fn an_unpassed_hand_has_no_drury() {
         let offered = nodes(auction);
         assert!(DRURY.iter().all(|node| !offered.contains(*node)), "{auction}");
     }
-    assert!(nodes("1H P").contains("Jacoby 2NT"));
+    assert!(nodes("1H P").contains(JACOBY));
 }
 
 #[test]

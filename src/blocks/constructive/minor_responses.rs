@@ -13,6 +13,9 @@ use crate::constraint::all;
 use contract_bridge::Strain;
 use crate::blocks::constructive::openings::MINOR_OPENING;
 
+/// The node '2NT over a minor'
+pub const TWO_NT_OVER_A_MINOR: &str = "2NT over a minor";
+
 /// The node '1NT over a minor', for other blocks to follow
 pub const NOTRUMP_OVER_A_MINOR: &str = "1NT over a minor";
 /// The node 'inverted minor', for other blocks to follow
@@ -74,7 +77,7 @@ pub fn one_notrump(bands: &Bands) -> FixedNode {
 #[must_use]
 pub fn two_notrump(bands: &Bands) -> FixedNode {
     let bands = *bands;
-    GenericNode::new("2NT over a minor")
+    GenericNode::new(TWO_NT_OVER_A_MINOR)
         .notes(format!("Balanced, {} HCP.", bands.responder_invite))
         .available(first_response_to_a_minor())
         .bid(2, Strain::Notrump)

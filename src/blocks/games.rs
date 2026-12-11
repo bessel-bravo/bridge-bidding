@@ -27,7 +27,7 @@
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
 use crate::constraint::{Pred, all, partnership};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
-use crate::system::available::{Available, competitive, contract_below, has_acted, has_bid, last_bid_was, opening_was, role};
+use crate::system::available::{Available, competitive, contract_below, has_acted, has_bid, last_bid_was, last_bid_was_any, opening_was, role};
 use crate::system::goal::{Goal, Margin};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
@@ -40,14 +40,38 @@ use crate::blocks::constructive::major_games::{
 use crate::blocks::competitive::overcalls::STRONG_DOUBLE_NOTRUMP;
 use crate::blocks::weak_twos::responses::{FIVE_FOUR_MAXIMUM, FIVE_FOUR_MINIMUM};
 use crate::blocks::weak_twos::openings::MULTI_STRONG_REBID;
+use crate::blocks::constructive::passed_hand::DRURY_THREE_M;
+use crate::blocks::competitive::overcalls::STRONG_DOUBLE_MAJOR;
+use crate::blocks::competitive::overcalls::STRONG_DOUBLE_MINOR;
+use crate::blocks::constructive::major_games::OPENER_INVITES_IN_A_FIT;
+
+/// The node 'Drury 2♦: invite'
+pub const DRURY_TWO_DIAMONDS_INVITE: &str = "Drury 2♦: invite";
+/// The node 'multi ask: minimum hearts'
+pub const MULTI_ASK_MINIMUM_HEARTS: &str = "multi ask: minimum hearts";
+/// The node 'multi ask: minimum spades'
+pub const MULTI_ASK_MINIMUM_SPADES: &str = "multi ask: minimum spades";
+/// The node 'multi ask: maximum hearts'
+pub const MULTI_ASK_MAXIMUM_HEARTS: &str = "multi ask: maximum hearts";
+/// The node 'multi ask: maximum spades'
+pub const MULTI_ASK_MAXIMUM_SPADES: &str = "multi ask: maximum spades";
+/// The node 'notrump small slam'
+pub const NOTRUMP_SMALL_SLAM: &str = "notrump small slam";
+/// The node 'notrump grand slam'
+pub const NOTRUMP_GRAND_SLAM: &str = "notrump grand slam";
+
+/// The node 'major game'
+pub const MAJOR_GAME: &str = "major game";
+/// The node 'notrump game'
+pub const NOTRUMP_GAME: &str = "notrump game";
 
 /// The generic game and notrump slam nodes' names
-pub const GAMES: [&str; 4] = ["major game", "notrump game", "notrump small slam", "notrump grand slam"];
+pub const GAMES: [&str; 4] = [MAJOR_GAME, NOTRUMP_GAME, NOTRUMP_SMALL_SLAM, NOTRUMP_GRAND_SLAM];
 
 /// The notrump slams, by HCP alone: 6NT at 34 proven, 7NT at 37 (agreed
 /// 2026-11-13).  TODO: quantitative invitations; suited slams (tricks, key
 /// cards and controls) and grand slams.
-const SLAMS: [(&str, u8, u8); 2] = [("notrump small slam", 6, 34), ("notrump grand slam", 7, 37)];
+const SLAMS: [(&str, u8, u8); 2] = [(NOTRUMP_SMALL_SLAM, 6, 34), (NOTRUMP_GRAND_SLAM, 7, 37)];
 
 /// Either partner, once partner has bid: the opening side, or the
 /// overcalling side (a 1NT overcall's system on, say)
@@ -61,7 +85,7 @@ fn our_auction() -> Available {
 /// fit first, and 4 of a major can mean something else (a splinter).
 #[must_use]
 pub fn major_game() -> SuitedNode {
-    GenericNode::new("major game")
+    GenericNode::new(MAJOR_GAME)
         .notes("A proven major fit and game values: game in it. With fits in both, the longer, then spades.")
         .available(our_auction().and(has_acted(Who::Me).or(competitive())))
         .for_each_suit(SuitRole::Major)
@@ -76,7 +100,7 @@ pub fn major_game() -> SuitedNode {
 /// 3NT: game values, once nothing else explores and no major game applies
 #[must_use]
 pub fn notrump_game() -> FixedNode {
-    GenericNode::new("notrump game")
+    GenericNode::new(NOTRUMP_GAME)
         .notes("Game values, once nothing else explores and there's no major game to bid: 3NT.")
         .available(our_auction())
         .bid(3, Strain::Notrump)
@@ -124,27 +148,27 @@ pub fn package(system: &crate::system::author::Authored) -> crate::system::autho
 pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
     let contested: Vec<&str> = contested.iter().copied().filter(|node| !GAMES.contains(node)).collect();
     vec![
-        Discriminator::prefer("in competition, a proven notrump slam first", &["notrump grand slam", "notrump small slam"], &contested),
-        Discriminator::prefer("in competition, a proven major game first", &["major game"], &contested),
+        Discriminator::prefer("in competition, a proven notrump slam first", &[NOTRUMP_GRAND_SLAM, NOTRUMP_SMALL_SLAM], &contested),
+        Discriminator::prefer("in competition, a proven major game first", &[MAJOR_GAME], &contested),
         Discriminator::prefer(
             "game values: 3NT before the strong double's rebid",
-            &["notrump game"],
-            &["strong double: major", "strong double: minor", STRONG_DOUBLE_NOTRUMP],
+            &[NOTRUMP_GAME],
+            &[STRONG_DOUBLE_MAJOR, STRONG_DOUBLE_MINOR, STRONG_DOUBLE_NOTRUMP],
         ),
         Discriminator::last("any other bid before a generic game", &GAMES),
-        Discriminator::prefer("a major game before 3NT", &["major game"], &["notrump game"]),
-        Discriminator::in_order(&["notrump grand slam", "notrump small slam"]).named("7NT before 6NT"),
+        Discriminator::prefer("a major game before 3NT", &[MAJOR_GAME], &[NOTRUMP_GAME]),
+        Discriminator::in_order(&[NOTRUMP_GRAND_SLAM, NOTRUMP_SMALL_SLAM]).named("7NT before 6NT"),
         Discriminator::prefer(
             "a notrump slam before game",
-            &["notrump grand slam", "notrump small slam"],
-            &["major game", "notrump game"],
+            &[NOTRUMP_GRAND_SLAM, NOTRUMP_SMALL_SLAM],
+            &[MAJOR_GAME, NOTRUMP_GAME],
         ),
     ]
 }
 
 /// Opener's 15-17 invitations
 const OPENER_INVITES: [&str; 7] =
-    ["opener invites in a fit", "Drury 2♦: invite", FORCING_NOTRUMP_INVITE, MINOR_SECOND_SUIT_JUMP, MINOR_JUMP_REBID, REVERSE, MINOR_REVERSE];
+    [OPENER_INVITES_IN_A_FIT, DRURY_TWO_DIAMONDS_INVITE, FORCING_NOTRUMP_INVITE, MINOR_SECOND_SUIT_JUMP, MINOR_JUMP_REBID, REVERSE, MINOR_REVERSE];
 
 /// Where game values need less than the usual bars, as combined total points proven
 ///
@@ -162,27 +186,27 @@ const OPENER_INVITES: [&str; 7] =
 /// say "invited" or "short".
 #[must_use]
 pub fn margin(margin: Margin) -> Margin {
-    let invited = OPENER_INVITES.iter().map(|node| last_bid_was(Who::Partner, node)).reduce(Available::or).expect("invitations");
+    let invited = last_bid_was_any(Who::Partner, &OPENER_INVITES);
     margin
         .wider_for_bidding(role(Role::Responder).and(invited), 23)
         .wider_for_bidding(last_bid_was(Who::Partner, SPLINTER), 22)
         .wider_for_bidding(last_bid_was(Who::Partner, OPENER_SPLINTER), 22)
         // After Drury 3M (10-11, 4+) there's no room to invite: game with 14.
-        .wider_for_bidding(last_bid_was(Who::Partner, "Drury: 3M"), 24)
+        .wider_for_bidding(last_bid_was(Who::Partner, DRURY_THREE_M), 24)
         // 1M-1NT-2m-3m (9-10): opener bids 3NT with 15+ (agreed 2026-12-10).
         .wider_for_bidding(role(Role::Opener).and(last_bid_was(Who::Partner, MINOR_RAISE)), 24)
         .wider_for_bidding(opening_was(STRONG_TWO_CLUBS), 22)
         .wider_for_bidding(opening_was(TWO_NOTRUMP), 24)
         .wider_for_bidding(last_bid_was(Who::Partner, MULTI_STRONG_REBID), 24)
-        .wider_for_bidding(ASK_ANSWERS.iter().map(|node| last_bid_was(Who::Partner, node)).reduce(Available::or).expect("answers"), 24)
+        .wider_for_bidding(last_bid_was_any(Who::Partner, &ASK_ANSWERS), 24)
 }
 
 /// Answers to the weak twos' 2NT asks
 const ASK_ANSWERS: [&str; 6] = [
-    "multi ask: minimum hearts",
-    "multi ask: minimum spades",
-    "multi ask: maximum hearts",
-    "multi ask: maximum spades",
+    MULTI_ASK_MINIMUM_HEARTS,
+    MULTI_ASK_MINIMUM_SPADES,
+    MULTI_ASK_MAXIMUM_HEARTS,
+    MULTI_ASK_MAXIMUM_SPADES,
     FIVE_FOUR_MINIMUM,
     FIVE_FOUR_MAXIMUM,
 ];

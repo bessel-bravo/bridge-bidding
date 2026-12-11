@@ -4,7 +4,6 @@
 //! if every one satisfies it, denied if none does, and open otherwise.  This
 //! works the same way for every abstraction and every seat.
 
-use super::abstraction::Abstraction;
 use super::fit::{FIT_LENGTH, SidedFit};
 use super::state::{MAX_POINTS, StateSet, Summary, Universe};
 use super::vocabulary::{at_least, points};
@@ -47,18 +46,7 @@ impl fmt::Display for Status {
     }
 }
 
-/// The status of each class of an abstraction among the possible hands
-#[must_use]
-pub fn class_statuses(abstraction: &Abstraction, possible: &StateSet, universe: &Universe) -> Vec<Status> {
-    (0..abstraction.classes.len())
-        .map(|class| {
-            let members = universe.set_where(|state| abstraction.classify(state) == Some(class));
-            Status::of(possible, &members)
-        })
-        .collect()
-}
-
-/// The range of combined total points between two sets of hands
+/// The range of combined HCP between two sets of hands
 #[must_use]
 pub fn combined_points(a: &StateSet, b: &StateSet, universe: &Universe) -> Option<(u8, u8)> {
     let (a, b) = (universe.summary(a)?, universe.summary(b)?);
@@ -90,10 +78,14 @@ pub fn game_values() -> Pred {
     named("game values", crate::constraint::partnership(PairFact::GameValues, Status::Proven))
 }
 
-/// No major fit is proven yet
+/// The suit is an acceptable part score, given this hand and what partner
+/// has shown: 6-0, 5-2 or 4-4 or better
 #[must_use]
-pub fn no_major_fit() -> Pred {
-    named("no major fit", all(vec![not(fit(Suit::Spades)), not(fit(Suit::Hearts))]))
+pub fn acceptable(suit: Suit) -> Pred {
+    named(
+        format!("{suit} acceptable"),
+        crate::constraint::partnership(PairFact::Acceptable(suit), Status::Proven),
+    )
 }
 
 /// A fact about a partnership, which neither hand settles alone
@@ -108,6 +100,9 @@ pub enum PairFact {
     /// The partnership holds game values: combined total points at the position's bar
     /// (the mandatory one until the system sets it)
     GameValues,
+    /// The suit is an acceptable part score: 6-0, 5-2 or 4-4 or better
+    /// (see [`is_acceptable`](super::fit::is_acceptable))
+    Acceptable(Suit),
 }
 
 impl fmt::Display for PairFact {
@@ -117,6 +112,7 @@ impl fmt::Display for PairFact {
             Self::Fit(suit, kind) => write!(f, "{suit} {kind} fit"),
             Self::CombinedLength(suit, length) => write!(f, "combined {suit} {length}+"),
             Self::GameValues => f.write_str("game values"),
+            Self::Acceptable(suit) => write!(f, "{suit} acceptable"),
         }
     }
 }
@@ -159,6 +155,16 @@ impl PairFact {
                 let proven = if low >= kind.partner { at_least(suit, kind.me) } else { never() };
                 let denied = if high < kind.partner { always() } else { not(at_least(suit, kind.me)) };
                 (proven, denied)
+            }
+            Self::Acceptable(suit) => {
+                let (low, high) = partner.length(suit);
+                // Acceptability only grows with either length: the fewest cards needed here
+                let own = |partner: u8| match (0..=13).find(|own| super::fit::is_acceptable(*own, partner)) {
+                    Some(0) => always(),
+                    Some(own) => at_least(suit, own),
+                    None => never(),
+                };
+                (own(low), not(own(high)))
             }
             Self::CombinedLength(suit, needed) => {
                 let (low, high) = partner.length(suit);

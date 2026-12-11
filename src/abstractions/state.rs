@@ -9,6 +9,7 @@ use super::private::{ShapeClass, WrongCardCount, sorted_pattern};
 use contract_bridge::eval::{self, HandEvaluator, SimpleEvaluator};
 use contract_bridge::{Hand, Holding, Rank, Suit};
 use core::fmt;
+use crate::system::ORIGIN_SEPARATOR;
 
 /// Most honors a hand can hold: AKQ in each suit plus a jack
 pub const MAX_HCP: u8 = 37;
@@ -997,7 +998,7 @@ impl fmt::Display for Summary {
             range(f, self.length(suit))?;
         }
         let shapes: Vec<String> = self.shapes.iter().map(ToString::to_string).collect();
-        write!(f, "  ({})", shapes.join(" / "))
+        write!(f, "  ({})", shapes.join(ORIGIN_SEPARATOR))
     }
 }
 

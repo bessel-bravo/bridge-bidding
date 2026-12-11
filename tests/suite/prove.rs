@@ -1,5 +1,6 @@
 //! Assertions about a system, and whether each discriminator is needed.
 
+use crate::common::*;
 use bridge_bidding::abstractions::state::Universe;
 use bridge_bidding::abstractions::vocabulary::{self, at_least, points};
 use bridge_bidding::check::check;
@@ -7,6 +8,9 @@ use bridge_bidding::prove::{Assertion, Outcome, necessity, prove};
 use bridge_bidding::system::compile::compile;
 use bridge_bidding::blocks::constructive::openings as opening;
 use contract_bridge::Suit;
+use bridge_bidding::blocks::constructive::openings::MAJOR_OPENING;
+use bridge_bidding::blocks::constructive::openings::MINOR_OPENING;
+use bridge_bidding::blocks::weak_twos::openings::WEAK_OPENING;
 
 /// Leo's openings, with natural weak twos
 fn authored() -> bridge_bidding::system::author::Authored {
@@ -14,11 +18,11 @@ fn authored() -> bridge_bidding::system::author::Authored {
 }
 
 
-fn outcomes(assertions: &[Assertion]) -> (Universe, Vec<Outcome>) {
-    let universe = Universe::new();
-    let compiled = compile(&authored(), &universe);
-    let analysis = check(&compiled.system, &vocabulary::all(), &universe);
-    let outcomes = prove(assertions, &analysis, &universe);
+fn outcomes(assertions: &[Assertion]) -> (&'static Universe, Vec<Outcome>) {
+    let universe = &*UNIVERSE;
+    let compiled = compile(&authored(), universe);
+    let analysis = check(&compiled.system, &vocabulary::all(), universe);
+    let outcomes = prove(assertions, &analysis, universe);
     (universe, outcomes)
 }
 
@@ -53,20 +57,20 @@ fn an_assertion_about_a_position_the_system_never_reaches_says_so() {
 
 #[test]
 fn only_the_tie_breakers_are_needed() {
-    let universe = Universe::new();
-    let found = necessity(&authored(), &universe);
+    let universe = &*UNIVERSE;
+    let found = necessity(&authored(), universe);
     let named = |name: &str| found.iter().find(|n| n.name == name).unwrap();
 
-    for node in ["major opening", "minor opening", "weak opening"] {
+    for node in [MAJOR_OPENING, MINOR_OPENING, WEAK_OPENING] {
         let longest = named(&format!("{node}: longest suit"));
         assert!(!longest.is_needed() && longest.changes > 0, "{node}");
         // The minors' tie-breaker is the better minor.
-        let tie = if node == "minor opening" { "better minor" } else { "higher-ranking suit" };
+        let tie = if node == MINOR_OPENING { "better minor" } else { "higher-ranking suit" };
         assert!(named(&format!("{node}: {tie}")).is_needed(), "{node}");
     }
     assert!(named("1NT opening > 2NT opening > strong 2♣ > major opening > minor opening").is_needed());
-    // And the three-level pre-empt's tie-breaker (failing before total points too).
-    assert_eq!(found.len(), 8, "{:?}", found.iter().map(|n| &n.name).collect::<Vec<_>>());
+    // And the weak twos' "seven cards pre-empt at the three level".
+    assert_eq!(found.len(), 8);
 }
 
 #[test]
@@ -74,8 +78,8 @@ fn only_the_tie_breakers_are_needed() {
 fn ties_already_there_do_not_make_a_discriminator_look_needed() {
     // Ties elsewhere in the system mustn't make "longest suit" look needed:
     // it decides (takes priority), it isn't redundant.
-    let universe = Universe::new();
-    let found = necessity(&bridge_bidding::systems::leo_standard::authored(), &universe);
+    let universe = &*UNIVERSE;
+    let found = necessity(&bridge_bidding::systems::leo_standard::authored(), universe);
     let longest = found.iter().find(|n| n.name == "major opening: longest suit").unwrap();
 
     assert!(!longest.is_needed() && !longest.is_redundant(), "{longest:?}");
@@ -85,8 +89,8 @@ fn ties_already_there_do_not_make_a_discriminator_look_needed() {
 /// seat: the deal bounds later seats (three passes leave fourth seat 7+).
 #[test]
 fn every_discriminator_applies_in_every_seat() {
-    let universe = Universe::new();
-    for necessity in necessity(&authored(), &universe) {
+    let universe = &*UNIVERSE;
+    for necessity in necessity(&authored(), universe) {
         assert_eq!(necessity.positions, 4, "{}", necessity.name);
     }
 }

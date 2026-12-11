@@ -37,6 +37,8 @@ pub enum Available {
     PassedHand(Who),
     /// Exactly this many bids have been made, by anyone
     BidCount(usize),
+    /// Our side has bid at least this many different suits between us
+    OurSuitsAtLeast(usize),
     /// A pass now would end the auction
     Balancing,
     /// Players from both sides have acted (bid or doubled)
@@ -92,6 +94,19 @@ pub enum Available {
     Any(Vec<Self>),
     /// The part doesn't hold
     Not(Box<Self>),
+}
+
+impl Available {
+    /// Every node name this test reads
+    #[must_use]
+    pub fn node_names(&self) -> Vec<&str> {
+        match self {
+            Self::OpeningWas(node) | Self::LastBidWas(_, node) | Self::LastCallWas(_, node) => vec![node.as_str()],
+            Self::All(parts) | Self::Any(parts) => parts.iter().flat_map(Self::node_names).collect(),
+            Self::Not(part) => part.node_names(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// The caller has this role
@@ -154,6 +169,13 @@ pub const fn balancing() -> Available {
     Available::Balancing
 }
 
+/// Our side has bid at least this many different suits between us: with
+/// three, a new suit is the fourth
+#[must_use]
+pub const fn our_suits_at_least(count: usize) -> Available {
+    Available::OurSuitsAtLeast(count)
+}
+
 /// Players from both sides have acted (bid or doubled)
 #[must_use]
 pub const fn competitive() -> Available {
@@ -190,6 +212,16 @@ pub const fn natural_opening(length: u8) -> Available {
 #[must_use]
 pub fn last_bid_was(who: Who, node: &str) -> Available {
     Available::LastBidWas(who, node.to_owned())
+}
+
+/// A seat's latest bid came from any of these generic nodes
+///
+/// # Panics
+///
+/// When `nodes` is empty.
+#[must_use]
+pub fn last_bid_was_any(who: Who, nodes: &[&str]) -> Available {
+    nodes.iter().map(|node| last_bid_was(who, node)).reduce(Available::or).expect("at least one node")
 }
 
 /// A seat's latest call other than pass (a double, say) came from this
@@ -318,6 +350,12 @@ impl Available {
             Self::HasActed(who) => view.acted_by(*who) > 0,
             Self::PassedHand(who) => view.passed_before_opening(*who),
             Self::BidCount(bids) => view.bid_count() == *bids,
+            Self::OurSuitsAtLeast(count) => {
+                let mut suits: Vec<_> = view.own_suits.iter().chain(&view.partner_suits).collect();
+                suits.sort_unstable();
+                suits.dedup();
+                suits.len() >= *count
+            }
             Self::Balancing => view.pass_ends_auction(),
             Self::Competitive => view.competitive(),
             Self::Complex => view.complex(),
@@ -444,6 +482,7 @@ impl fmt::Display for Available {
             Self::PassedHand(who) => write!(f, "{who} is a passed hand"),
             Self::BidCount(1) => f.write_str("only the opening has been bid"),
             Self::BidCount(bids) => write!(f, "after {bids} bids"),
+            Self::OurSuitsAtLeast(count) => write!(f, "our side has bid {count}+ suits"),
             Self::Balancing => f.write_str("in the balancing seat"),
             Self::Competitive => f.write_str("both sides have acted"),
             Self::Complex => f.write_str("three players have acted"),

@@ -25,6 +25,7 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use std::error::Error;
 use std::process::ExitCode;
+use bridge_bidding::system::compile::UNAUTHORED_PASS;
 
 mod practice;
 
@@ -41,6 +42,7 @@ Usage: bridge-bidding [--system NAME] <COMMAND>
   bridge-bidding passes           Report what names each pass, and where a pass is unauthored
   bridge-bidding tree [CALL...]   Print a position as an if/else list
   bridge-bidding proofs [CALL...] Print what each call at a position proves
+  bridge-bidding unacceptable     List uncontested lines that can stop in a suit without 6-0, 5-2 or 4-4
   bridge-bidding games            Report how the bidding reaches or misses major, notrump and forced games (indicative)
   bridge-bidding deals <COUNT> [SEED]
                                   Bid random deals, North dealing
@@ -84,6 +86,7 @@ fn main() -> ExitCode {
         ["tree", ref calls @ ..] => print_tree(calls),
         ["ambiguity"] => print_ambiguity(),
         ["games"] => print_games(),
+        ["unacceptable"] => print_unacceptable(),
         ["findings"] => print_findings(),
         ["passes"] => print_passes(),
         ["bid", hand, ref calls @ ..] => print_bid(hand, calls),
@@ -397,6 +400,17 @@ fn print_games() -> Result<ExitCode, Box<dyn Error>> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn print_unacceptable() -> Result<ExitCode, Box<dyn Error>> {
+    let loaded = Loaded::mine();
+    let found = bridge_bidding::prove::fits::check_unacceptable(&loaded.authored, &loaded.universe);
+    for line in &found {
+        println!("{line}");
+    }
+    println!("{} lines can stop in an unacceptable suit contract", found.len());
+    // Indicative: some lines (4-4-4-1 hands, say) have nowhere better to go.
+    Ok(ExitCode::SUCCESS)
+}
+
 fn print_proofs(calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
     let calls = parse_calls(calls)?;
     let loaded = Loaded::mine();
@@ -552,7 +566,7 @@ fn print_deals(count: &str, seed: Option<&str>) -> Result<ExitCode, Box<dyn Erro
 /// makes a call.  A call several nodes share credits every node naming it.
 fn print_frequency(count: &str, seed: &str) -> Result<ExitCode, Box<dyn Error>> {
     use std::collections::{HashMap, HashSet};
-    const UNAUTHORED: &str = "unauthored pass";
+    const UNAUTHORED: &str = UNAUTHORED_PASS;
     let count: usize = count.parse()?;
     let seed: u64 = seed.parse()?;
     let mut rng = StdRng::seed_from_u64(seed);

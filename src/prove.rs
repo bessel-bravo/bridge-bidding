@@ -22,6 +22,7 @@ use contract_bridge::{Bid, Strain, Suit};
 use core::fmt;
 use std::collections::HashSet;
 
+pub mod fits;
 pub mod goals;
 
 /// A statement that a call, at a point in the auction, proves something
@@ -96,6 +97,47 @@ pub fn prove(assertions: &[Assertion], analysis: &Analysis, universe: &Universe)
 
 /// Panic, with every hand that breaks it, unless the assertion holds
 ///
+/// A system compiled and checked once, for running several checks over it
+pub struct Context<'a> {
+    /// The authored system
+    pub authored: &'a Authored,
+    /// The universe it was compiled in
+    pub universe: &'a Universe,
+    /// The compiled system: the literal tree, findings and passes
+    pub compiled: crate::system::compile::Compiled,
+    /// The checker's analysis, every layer
+    pub analysis: Analysis,
+    /// The same, projected to the base layer
+    pub base: Analysis,
+    /// Each position of the tree by its auction
+    positions: std::collections::HashMap<Vec<Call>, usize>,
+}
+
+impl<'a> Context<'a> {
+    /// Compile and check
+    #[must_use]
+    pub fn new(authored: &'a Authored, universe: &'a Universe) -> Self {
+        let compiled = compile(authored, universe);
+        let analysis = check(&compiled.system, &vocabulary::all(), universe);
+        let base = analysis.in_base(universe);
+        let positions = compiled.system.positions.iter().enumerate().map(|(at, position)| (position.auction.clone(), at)).collect();
+        Self { authored, universe, compiled, analysis, base, positions }
+    }
+
+    /// The tree's position after these calls, if it has rules
+    #[must_use]
+    pub fn position(&self, auction: &[Call]) -> Option<&crate::system::Position> {
+        self.positions.get(auction).map(|&at| &self.compiled.system.positions[at])
+    }
+
+    /// The generic node that made this call here, if any
+    #[must_use]
+    pub fn node_of(&self, auction: &[Call], call: Call) -> Option<&'a GenericNode> {
+        let origin = self.position(auction)?.rules.iter().find(|rule| rule.call == call)?.origin.clone()?;
+        self.authored.nodes.iter().find(|node| node.name == origin)
+    }
+}
+
 /// For use in tests: an assertion about a system is a test case.
 ///
 /// # Panics
@@ -103,10 +145,17 @@ pub fn prove(assertions: &[Assertion], analysis: &Analysis, universe: &Universe)
 /// When the assertion is disproved or its call is unreachable.
 pub fn assert_proves(authored: &Authored, assertion: &Assertion) {
     let universe = Universe::new();
-    let system = compile(authored, &universe).system;
-    let analysis = check(&system, &vocabulary::all(), &universe);
+    assert_proves_in(&Context::new(authored, &universe), assertion);
+}
 
-    match &prove(core::slice::from_ref(assertion), &analysis, &universe)[0] {
+/// [`assert_proves`] over a system already compiled
+///
+/// # Panics
+///
+/// When the assertion is disproved or its call is unreachable.
+pub fn assert_proves_in(context: &Context<'_>, assertion: &Assertion) {
+    let universe = context.universe;
+    match &prove(core::slice::from_ref(assertion), &context.analysis, universe)[0] {
         Outcome::Proved => {}
         Outcome::Unreachable => panic!("UNREACHABLE: {assertion}"),
         Outcome::Disproved(hands) => {
@@ -238,7 +287,7 @@ pub(crate) fn is_game(bid: Bid) -> bool {
 }
 
 /// Every way the bidding can go from here, with silent opponents, reaches game
-fn reaches_game(system: &System, analysis: &Analysis, auction: &[Call]) -> Result<(), String> {
+fn reaches_game(context: &Context<'_>, auction: &[Call]) -> Result<(), String> {
     let mut replay = Auction::new();
     if replay.try_extend(auction.iter().copied()).is_err() {
         return Ok(());
@@ -256,38 +305,32 @@ fn reaches_game(system: &System, analysis: &Analysis, auction: &[Call]) -> Resul
         };
     }
 
-    let Some(position) = system.positions.iter().find(|position| position.auction == auction) else {
+    let Some(position) = context.position(auction) else {
         // Nothing is authored for whoever is to call, so they pass.
         let mut next = auction.to_vec();
         next.push(Call::Pass);
-        return reaches_game(system, analysis, &next);
+        return reaches_game(context, &next);
     };
 
     for rule in &position.rules {
-        let made = analysis
-            .proofs
-            .iter()
-            .any(|proof| proof.auction == auction && proof.call == rule.call);
+        let made = context.base.proof(auction, rule.call).is_some();
         if made {
             let mut next = auction.to_vec();
             next.push(rule.call);
-            reaches_game(system, analysis, &next)?;
+            reaches_game(context, &next)?;
         }
     }
     Ok(())
 }
 
 /// Partner, at their next turn with silent opponents, never passes
-fn partner_bids(system: &System, analysis: &Analysis, universe: &Universe, after: &[Call]) -> Result<(), String> {
+fn partner_bids(context: &Context<'_>, after: &[Call]) -> Result<(), String> {
     let mut turn = after.to_vec();
     turn.push(Call::Pass);
 
-    if system.positions.iter().any(|position| position.auction == turn) {
-        let passes = analysis
-            .proofs
-            .iter()
-            .find(|proof| proof.auction == turn && proof.call == Call::Pass);
-        return match passes.and_then(|proof| universe.example(&proof.hands)) {
+    if context.position(&turn).is_some() {
+        let passes = context.base.proof(&turn, Call::Pass);
+        return match passes.and_then(|proof| context.universe.example(&proof.hands)) {
             Some(example) => Err(format!("partner can pass with {example}")),
             None => Ok(()),
         };
@@ -298,12 +341,17 @@ fn partner_bids(system: &System, analysis: &Analysis, universe: &Universe, after
 /// Check every forcing bid the system can make, both by points and by outcome
 #[must_use]
 pub fn check_forcing(authored: &Authored, universe: &Universe) -> Vec<ForcingCheck> {
-    let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
+    check_forcing_in(&Context::new(authored, universe))
+}
+
+/// [`check_forcing`] over a system already compiled
+#[must_use]
+pub fn check_forcing_in(context: &Context<'_>) -> Vec<ForcingCheck> {
+    let (authored, universe, system, analysis) = (context.authored, context.universe, &context.compiled.system, &context.base);
     let mut checks = Vec::new();
 
     for proof in &analysis.proofs {
-        let Some(node) = node_of(authored, &system, &proof.auction, proof.call) else { continue };
+        let Some(node) = context.node_of(&proof.auction, proof.call) else { continue };
         let Some(forcing) = node.forcing() else { continue };
 
         let (low, high) = combined_points(&proof.hands, &proof.partner, universe).unwrap_or((0, 0));
@@ -333,8 +381,8 @@ pub fn check_forcing(authored: &Authored, universe: &Universe) -> Vec<ForcingChe
         let mut after = proof.auction.clone();
         after.push(proof.call);
         let outcome = match forcing {
-            Forcing::Game => reaches_game(&system, &analysis, &after),
-            Forcing::OneRound => partner_bids(&system, &analysis, universe, &after),
+            Forcing::Game => reaches_game(context, &after),
+            Forcing::OneRound => partner_bids(context, &after),
         };
 
         checks.push(ForcingCheck {
@@ -347,17 +395,6 @@ pub fn check_forcing(authored: &Authored, universe: &Universe) -> Vec<ForcingChe
         });
     }
     checks
-}
-
-/// The generic node that made this call here, if any
-fn node_of<'a>(authored: &'a Authored, system: &System, auction: &[Call], call: Call) -> Option<&'a GenericNode> {
-    let origin = system
-        .positions
-        .iter()
-        .find(|position| position.auction == auction)
-        .and_then(|position| position.rules.iter().find(|rule| rule.call == call))
-        .and_then(|rule| rule.origin.clone())?;
-    authored.nodes.iter().find(|node| node.name == origin)
 }
 
 /// One pass-or-correct bid, at one position, checked
@@ -375,16 +412,11 @@ pub struct PassOrCorrectCheck {
 }
 
 /// Partner passes only holding this suit as one of their longest
-fn passes_only_in_their_suit(
-    system: &System,
-    analysis: &Analysis,
-    universe: &Universe,
-    after: &[Call],
-    suit: Suit,
-) -> Result<(), String> {
+fn passes_only_in_their_suit(context: &Context<'_>, after: &[Call], suit: Suit) -> Result<(), String> {
+    let universe = context.universe;
     let mut turn = after.to_vec();
     turn.push(Call::Pass);
-    if !system.positions.iter().any(|position| position.auction == turn) {
+    if context.position(&turn).is_none() {
         return Err(format!("nothing is authored for partner after {}, so partner always passes", node_name(after)));
     }
 
@@ -396,11 +428,7 @@ fn passes_only_in_their_suit(
             .collect(),
     )
     .set(universe);
-    let Some(passes) = analysis
-        .proofs
-        .iter()
-        .find(|proof| proof.auction == turn && proof.call == Call::Pass)
-        .map(|proof| proof.hands.minus(&longest))
+    let Some(passes) = context.base.proof(&turn, Call::Pass).map(|proof| proof.hands.minus(&longest))
     else {
         return Ok(());
     };
@@ -416,12 +444,17 @@ fn passes_only_in_their_suit(
 /// Check every pass-or-correct bid the system can make
 #[must_use]
 pub fn check_pass_or_correct(authored: &Authored, universe: &Universe) -> Vec<PassOrCorrectCheck> {
-    let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
+    check_pass_or_correct_in(&Context::new(authored, universe))
+}
+
+/// [`check_pass_or_correct`] over a system already compiled
+#[must_use]
+pub fn check_pass_or_correct_in(context: &Context<'_>) -> Vec<PassOrCorrectCheck> {
+    let analysis = &context.base;
     let mut checks = Vec::new();
 
     for proof in &analysis.proofs {
-        let Some(node) = node_of(authored, &system, &proof.auction, proof.call) else { continue };
+        let Some(node) = context.node_of(&proof.auction, proof.call) else { continue };
         if !node.is_pass_or_correct() {
             continue;
         }
@@ -430,7 +463,7 @@ pub fn check_pass_or_correct(authored: &Authored, universe: &Universe) -> Vec<Pa
         after.push(proof.call);
         let outcome = match proof.call {
             Call::Bid(bid) => match bid.strain.suit() {
-                Some(suit) => passes_only_in_their_suit(&system, &analysis, universe, &after, suit),
+                Some(suit) => passes_only_in_their_suit(context, &after, suit),
                 None => Err("pass or correct needs a suit bid".to_owned()),
             },
             _ => Err("pass or correct needs a bid".to_owned()),
@@ -491,14 +524,19 @@ impl ArtificialCheck {
 /// Every bid the system can make, natural or artificial, against what its node declares
 #[must_use]
 pub fn check_artificial(authored: &Authored, universe: &Universe) -> Vec<ArtificialCheck> {
-    let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
+    check_artificial_in(&Context::new(authored, universe))
+}
+
+/// [`check_artificial`] over a system already compiled
+#[must_use]
+pub fn check_artificial_in(context: &Context<'_>) -> Vec<ArtificialCheck> {
+    let (universe, analysis) = (context.universe, &context.base);
     analysis
         .proofs
         .iter()
         .filter_map(|proof| {
             let Call::Bid(bid) = proof.call else { return None };
-            let node = node_of(authored, &system, &proof.auction, proof.call)?;
+            let node = context.node_of(&proof.auction, proof.call)?;
             Some(ArtificialCheck {
                 node: node.name.clone(),
                 auction: proof.auction.clone(),
@@ -517,8 +555,13 @@ pub fn check_artificial(authored: &Authored, universe: &Universe) -> Vec<Artific
 /// Empty means the nodes answer every hand that reaches them.
 #[must_use]
 pub fn falls_back_to_pass(authored: &Authored, universe: &Universe, nodes: &[&str]) -> Vec<(Vec<Call>, StateSet)> {
-    let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
+    falls_back_to_pass_in(&Context::new(authored, universe), nodes)
+}
+
+/// [`falls_back_to_pass`] over a system already compiled
+#[must_use]
+pub fn falls_back_to_pass_in(context: &Context<'_>, nodes: &[&str]) -> Vec<(Vec<Call>, StateSet)> {
+    let (system, analysis) = (&context.compiled.system, &context.base);
     let origin = |rule: &crate::system::Rule| rule.origin.clone().unwrap_or_default();
 
     system

@@ -33,6 +33,26 @@ use contract_bridge::Strain;
 use crate::blocks::constructive::openings::{ONE_NOTRUMP, TWO_NOTRUMP};
 use crate::blocks::constructive::major_games::MINOR_NOTRUMP_REBID;
 
+/// The node 'compete in our fit'
+pub const COMPETE_IN_OUR_FIT: &str = "compete in our fit";
+/// The node 'compete in our fit: jump'
+pub const COMPETE_IN_OUR_FIT_JUMP: &str = "compete in our fit: jump";
+
+/// The node 'multi 2♦: wait'
+pub const MULTI_TWO_DIAMONDS_WAIT: &str = "multi 2♦: wait";
+/// The node 'no defence to notrump yet'
+pub const NO_DEFENCE_TO_NOTRUMP_YET: &str = "no defence to notrump yet";
+/// The node 'no defence yet'
+pub const NO_DEFENCE_YET: &str = "no defence yet";
+/// The node 'messy: pass'
+pub const MESSY_PASS: &str = "messy: pass";
+/// The node 'game forced in competition: 3NT'
+pub const GAME_FORCED_IN_COMPETITION_THREE_NT: &str = "game forced in competition: 3NT";
+/// The node '1m-1y-1NT: don't escape'
+pub const ONE_M_ONE_Y_ONE_NT_DON_T_ESCAPE: &str = "1m-1y-1NT: don't escape";
+/// The node '1NT: don't escape'
+pub const ONE_NT_DON_T_ESCAPE: &str = "1NT: don't escape";
+
 /// Defending, and our side hasn't acted
 fn silent_defender() -> Available {
     role(Role::Overcaller).and(!has_acted(Who::Me)).and(!has_acted(Who::Partner))
@@ -53,7 +73,7 @@ fn over_the_multi() -> Available {
 /// TODO: a direct defence (Dixon) over 2♦.
 #[must_use]
 pub fn wait_over_the_multi() -> FixedNode {
-    GenericNode::new("multi 2♦: wait")
+    GenericNode::new(MULTI_TWO_DIAMONDS_WAIT)
         .notes("Pass over the multi and wait: once their major shows, it's a weak two. TODO: a direct defence.")
         .available(silent_defender().and(over_the_multi()))
         .pass(PassKind::Authored)
@@ -65,7 +85,7 @@ pub fn wait_over_the_multi() -> FixedNode {
 /// TODO: a defence to notrump.
 #[must_use]
 pub fn no_defence_to_notrump() -> FixedNode {
-    GenericNode::new("no defence to notrump yet")
+    GenericNode::new(NO_DEFENCE_TO_NOTRUMP_YET)
         .notes("Over their notrump, and its Stayman and transfers: pass. TODO: a defence to notrump.")
         .available(silent_defender().and(over_their_notrump()))
         .pass(PassKind::Authored)
@@ -78,7 +98,7 @@ pub fn no_defence_to_notrump() -> FixedNode {
 /// TODO: defences to these.
 #[must_use]
 pub fn no_defence_yet() -> FixedNode {
-    GenericNode::new("no defence yet")
+    GenericNode::new(NO_DEFENCE_YET)
         .notes("Over their artificial openings and asks (strong 2♣, the multi's 2NT): pass. TODO: defences.")
         .available(
             silent_defender()
@@ -97,7 +117,7 @@ pub fn no_defence_yet() -> FixedNode {
 /// partnership has shown.
 #[must_use]
 pub fn messy_pass() -> FixedNode {
-    GenericNode::new("messy: pass")
+    GenericNode::new(MESSY_PASS)
         .notes("Three or more players have acted, and nothing else applies: pass. TODO: messy nodes.")
         // Where partner bid last, a pass is to play.
         .available(complex().and(!partner_bid_last()))
@@ -108,7 +128,7 @@ pub fn messy_pass() -> FixedNode {
 }
 
 /// The competing nodes: each bids straight to our level, once per side
-const COMPETE: [&str; 2] = ["compete in our fit", "compete in our fit: jump"];
+const COMPETE: [&str; 2] = [COMPETE_IN_OUR_FIT, COMPETE_IN_OUR_FIT_JUMP];
 
 /// Where competing in our fit is written: the messy auction, and the weak
 /// two opener after interference (2♥-2♠-P-P), with their contract at the
@@ -175,7 +195,7 @@ pub fn compete_with_a_jump() -> SuitedNode {
 /// game-forcing auction (penalty doubles, cue bids, our suits).
 #[must_use]
 pub fn forced_game_in_competition() -> FixedNode {
-    GenericNode::new("game forced in competition: 3NT")
+    GenericNode::new(GAME_FORCED_IN_COMPETITION_THREE_NT)
         .notes("A game-forcing auction they've bid into, with nothing else written: 3NT. TODO: continuations.")
         .available(game_forced().and(competitive()))
         .bid(3, Strain::Notrump)
@@ -189,7 +209,7 @@ pub fn forced_game_in_competition() -> FixedNode {
 /// or 2 of opener's minor.
 #[must_use]
 pub fn dont_escape_one_notrump_rebid() -> FixedNode {
-    GenericNode::new("1m-1y-1NT: don't escape")
+    GenericNode::new(ONE_M_ONE_Y_ONE_NT_DON_T_ESCAPE)
         .notes("Nothing else to say over opener's 1NT rebid: pass. TODO: escape to a suit with a poor notrump hand.")
         .available(role(Role::Responder).and(last_bid_was(Who::Partner, MINOR_NOTRUMP_REBID)).and(!competitive()))
         .pass(PassKind::Authored)
@@ -201,7 +221,7 @@ pub fn dont_escape_one_notrump_rebid() -> FixedNode {
 /// TODO: escapes beyond the transfers (a long minor, say).
 #[must_use]
 pub fn dont_escape_one_notrump() -> FixedNode {
-    GenericNode::new("1NT: don't escape")
+    GenericNode::new(ONE_NT_DON_T_ESCAPE)
         .notes("Nothing else to say over partner's 1NT: pass. TODO: escapes beyond the transfers.")
         .available(role(Role::Responder).and(opening_was(ONE_NOTRUMP)).and(!has_bid(Who::Me)).and(!competitive()))
         .pass(PassKind::Authored)
@@ -227,13 +247,13 @@ pub fn nodes() -> Vec<crate::system::author::GenericNode> {
 /// Nodes that come after every other bid at a position: judgement and
 /// deliberate passes
 pub const LAST: [&str; 7] = [
-    "game forced in competition: 3NT",
-    "compete in our fit: jump",
-    "compete in our fit",
-    "messy: pass",
-    "1m-1y-1NT: don't escape",
-    "1NT: don't escape",
-    "no defence yet",
+    GAME_FORCED_IN_COMPETITION_THREE_NT,
+    COMPETE_IN_OUR_FIT_JUMP,
+    COMPETE_IN_OUR_FIT,
+    MESSY_PASS,
+    ONE_M_ONE_Y_ONE_NT_DON_T_ESCAPE,
+    ONE_NT_DON_T_ESCAPE,
+    NO_DEFENCE_YET,
 ];
 
 /// Every other bid comes first; competing comes before the messy pass
@@ -242,10 +262,10 @@ pub fn discriminators() -> Vec<Discriminator> {
     vec![
         Discriminator::last("any other bid before part-score judgement", &LAST),
         Discriminator::in_order(&[
-            "game forced in competition: 3NT",
-            "compete in our fit: jump",
-            "compete in our fit",
-            "messy: pass",
+            GAME_FORCED_IN_COMPETITION_THREE_NT,
+            COMPETE_IN_OUR_FIT_JUMP,
+            COMPETE_IN_OUR_FIT,
+            MESSY_PASS,
         ])
         .named("forced to game, else compete to our limit, before the messy pass"),
     ]

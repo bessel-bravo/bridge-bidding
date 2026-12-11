@@ -1,23 +1,10 @@
 //! First answers once both sides have acted: after a takeout double, the
 //! advancer over an overcall, and the responder over interference.
 
-use bridge_bidding::abstractions::state::{HandState, Universe};
-use bridge_bidding::system::calls;
-use bridge_bidding::system::compile::{Compiled, compile};
-use bridge_bidding::systems::leo_standard as mine;
-use std::sync::LazyLock;
+use crate::common::*;
 
-static UNIVERSE: LazyLock<Universe> = LazyLock::new(Universe::new);
-static COMPILED: LazyLock<Compiled> = LazyLock::new(|| compile(&mine::authored(), &UNIVERSE));
 
-fn choose(auction: &str, hand: &str) -> String {
-    let state = HandState::of(hand.parse().unwrap()).unwrap();
-    COMPILED.system.choose(&calls(auction), &state).unwrap().call.to_string()
-}
 
-fn has_rules(auction: &str) -> bool {
-    COMPILED.system.positions.iter().any(|position| position.auction == calls(auction))
-}
 
 #[test]
 fn after_a_takeout_double() {
@@ -80,7 +67,7 @@ fn in_the_soup_compete_in_a_shown_fit_or_pass() {
     assert_eq!(choose("1H X P 2C", "K32.AQ432.K32.32"), "P"); // 12
     assert_eq!(choose("1H X P 2C", "Q32.AQJ432.Q32.2"), "P"); // 12 TP, six hearts: 13 TP needed (15 HCP before total points)
     assert_eq!(choose("1H X P 2C", "K32.AQJ432.KQ2.2"), "2♥"); // 15, six hearts
-    assert_eq!(choose("1H X P 2C", "K2.AQJ5432.K32.2"), "2♥"); // 13, seven hearts
+    assert_eq!(choose("1H X P 2C", "Q2.AQJ5432.Q32.2"), "2♥"); // 11 TP, seven hearts
     assert_eq!(choose("1H X P 2C", "K.AQJ65432.K32.2"), "3♥"); // 13, eight hearts
 }
 

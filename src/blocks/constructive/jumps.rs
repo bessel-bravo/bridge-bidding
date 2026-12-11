@@ -23,6 +23,15 @@ use crate::system::view::Role;
 use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::responses::PREEMPTIVE_MAJOR;
 
+/// The node 'pre-empt: 3M'
+pub const PRE_EMPT_THREE_M: &str = "pre-empt: 3M";
+/// The node 'pre-empt: 3m'
+pub const PRE_EMPT_THREE_M_2: &str = "pre-empt: 3m";
+/// The node 'pre-empt: 2NT'
+pub const PRE_EMPT_TWO_NT: &str = "pre-empt: 2NT";
+/// The node 'pre-empt: sign off'
+pub const PRE_EMPT_SIGN_OFF: &str = "pre-empt: sign off";
+
 fn after_preempt() -> crate::system::available::Available {
     after(Role::Opener, &[PREEMPTIVE_MAJOR])
 }
@@ -31,7 +40,7 @@ fn after_preempt() -> crate::system::available::Available {
 #[must_use]
 pub fn preempt_raise(bands: &Bands) -> SuitedNode {
     let bands = *bands;
-    GenericNode::new("pre-empt: 3M")
+    GenericNode::new(PRE_EMPT_THREE_M)
         .notes(format!("{} HCP with two or more in partner's major: invites.", bands.opener_game_force))
         .available(after_preempt())
         .for_each_suit(SuitRole::PartnerLast)
@@ -44,7 +53,7 @@ pub fn preempt_raise(bands: &Bands) -> SuitedNode {
 #[must_use]
 pub fn preempt_minor(bands: &Bands) -> SuitedNode<[Suit; 2]> {
     let bands = *bands;
-    GenericNode::new("pre-empt: 3m")
+    GenericNode::new(PRE_EMPT_THREE_M_2)
         .notes(format!(
             "{} HCP without a fit, and five or more in the minor bid (so 5-4 or 6+): invites.",
             bands.opener_game_force
@@ -62,7 +71,7 @@ pub fn preempt_minor(bands: &Bands) -> SuitedNode<[Suit; 2]> {
 #[must_use]
 pub fn preempt_notrump(bands: &Bands) -> FixedNode {
     let bands = *bands;
-    GenericNode::new("pre-empt: 2NT")
+    GenericNode::new(PRE_EMPT_TWO_NT)
         .notes(format!("{} HCP without a fit or a minor to show: invites.", bands.opener_game_force))
         .available(after_preempt())
         .bid(2, Strain::Notrump)
@@ -74,13 +83,13 @@ pub fn preempt_notrump(bands: &Bands) -> FixedNode {
 #[must_use]
 pub fn preempt_sign_off(bands: &Bands) -> SuitedNode {
     let bands = *bands;
-    GenericNode::new("pre-empt: sign off")
+    GenericNode::new(PRE_EMPT_SIGN_OFF)
         .notes(format!(
             "Without game values ({} opposite {}): 3 of my major.",
             bands.preemptive_major.min,
             bands.opener_game_force
         ))
-        .available(after(Role::Responder, &["pre-empt: 2NT", "pre-empt: 3m"]))
+        .available(after(Role::Responder, &[PRE_EMPT_TWO_NT, PRE_EMPT_THREE_M_2]))
         .for_each_suit(SuitRole::Own)
         .bid(3, SUIT)
         .when(move |_| not(game_values()))
@@ -102,7 +111,7 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::in_order(&["pre-empt: 3M", "pre-empt: 3m", "pre-empt: 2NT"])
+        Discriminator::in_order(&[PRE_EMPT_THREE_M, PRE_EMPT_THREE_M_2, PRE_EMPT_TWO_NT])
             .named("pre-empt: a fit, then a minor, then 2NT"),
     ]
 }
