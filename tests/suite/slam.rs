@@ -6,11 +6,11 @@ use bridge_bidding::system::calls;
 
 
 
-const JACOBY: &str = "1S P 2N P 3S P"; // opener 15+, responder 13+, spades agreed: game forced
+const JACOBY: &str = "1S P 2N P 3S P"; // opener 15+ or six spades (12+), responder 13+: game forced
 
 #[test]
 fn with_28_proven_and_a_key_card_responder_asks() {
-    assert_eq!(choose(JACOBY, "KQ32.A32.KQ2.J32"), "4NT"); // 15 opposite 15+, two key cards
+    assert_eq!(choose(JACOBY, "KQ32.A32.KQ2.Q32"), "4NT"); // 16 opposite 12+, two key cards
     // The ask is compiled in the key-card layer; the opening isn't.
     let layer = |auction: &str| compiled().system.positions.iter().find(|p| p.auction == calls(auction)).unwrap().layer;
     assert_eq!(layer(JACOBY), Layer::KeyCards(contract_bridge::Suit::Spades));
@@ -28,10 +28,10 @@ fn the_answers_are_1430() {
 
 #[test]
 fn the_asker_reads_the_answer_and_decides() {
-    let asker = "KQ32.A32.KQ2.J32"; // two key cards: the ♥A and ♠K
+    let asker = "KQ32.A32.KQ2.Q32"; // two key cards: the ♥A and ♠K
     // 5♣ is one (holding two, partner can't hold four): three between us.
     assert_eq!(choose(&format!("{JACOBY} 4N P 5C P"), asker), "5♠");
-    // 5♦ is three (opener's 15+ can hold them): five between us.
+    // 5♦ is three (opener's 12+ can hold them): five between us.
     assert_eq!(choose(&format!("{JACOBY} 4N P 5D P"), asker), "6♠");
 }
 
