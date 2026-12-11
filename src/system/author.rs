@@ -20,6 +20,8 @@ use contract_bridge::auction::{Auction, Call};
 use contract_bridge::{Bid, Strain, Suit};
 use core::marker::PhantomData;
 use std::sync::Arc;
+use crate::blocks::passes::CANT_COMPETE;
+use crate::blocks::passes::TO_PLAY;
 
 /// A generic name for some suits, resolved against the auction
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -472,8 +474,8 @@ impl core::fmt::Display for PassKind {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
             Self::Authored => "authored",
-            Self::ToPlay => "to play",
-            Self::CantCompete => "can't compete",
+            Self::ToPlay => TO_PLAY,
+            Self::CantCompete => CANT_COMPETE,
             Self::Punitive => "punitive",
         })
     }

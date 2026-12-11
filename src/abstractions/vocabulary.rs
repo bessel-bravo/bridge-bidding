@@ -243,12 +243,6 @@ pub fn shape(class: ShapeClass) -> Pred {
     Pred::classes(shape_abstraction(), vec![class as usize], class.to_string())
 }
 
-/// A long hand with a second suit
-#[must_use]
-pub fn second_suited() -> Pred {
-    Pred::classes(second_suited_abstraction(), vec![0], "2nd-suited".to_owned())
-}
-
 /// A wow shape: its own shape class
 #[must_use]
 pub fn wow() -> Pred {

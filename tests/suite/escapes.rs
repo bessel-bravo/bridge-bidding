@@ -1,25 +1,17 @@
 //! Escapes from unacceptable part scores, and the check that finds them.
 
+use crate::common::*;
 use bridge_bidding::abstractions::fit::is_acceptable;
 use bridge_bidding::abstractions::knowledge::acceptable;
-use bridge_bidding::abstractions::state::{HandState, Universe};
 use bridge_bidding::abstractions::vocabulary::at_least;
-use bridge_bidding::prove::fits::{Unacceptable, check_unacceptable};
+use bridge_bidding::prove::fits::Unacceptable;
 use bridge_bidding::system::calls;
-use bridge_bidding::system::compile::{Compiled, compile};
-use bridge_bidding::systems::leo_standard as mine;
 use contract_bridge::Suit;
 use contract_bridge::auction::Call;
 use std::sync::LazyLock;
 
-static UNIVERSE: LazyLock<Universe> = LazyLock::new(Universe::new);
-static COMPILED: LazyLock<Compiled> = LazyLock::new(|| compile(&mine::authored(), &UNIVERSE));
-static FOUND: LazyLock<Vec<Unacceptable>> = LazyLock::new(|| check_unacceptable(&mine::authored(), &UNIVERSE));
+static FOUND: LazyLock<Vec<Unacceptable>> = LazyLock::new(|| check_unacceptable_in(&CONTEXT));
 
-fn choose(auction: &str, hand: &str) -> String {
-    let state = HandState::of(hand.parse().unwrap()).unwrap();
-    COMPILED.system.choose(&calls(auction), &state).unwrap().call.to_string()
-}
 
 #[test]
 fn acceptable_is_six_zero_five_two_or_four_four() {

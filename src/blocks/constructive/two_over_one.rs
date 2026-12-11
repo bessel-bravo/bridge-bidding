@@ -35,6 +35,29 @@ use crate::blocks::constructive::major_responses::JACOBY;
 use crate::blocks::constructive::strong_two_clubs::OPENER_SUIT_REBIDS;
 use crate::blocks::constructive::responses::{TWO_DIAMONDS_OVER_CLUBS, TWO_OVER_ONE_RESPONSE};
 
+/// The node '2/1: raise a major'
+pub const TWO_ONE_RAISE_A_MAJOR: &str = "2/1: raise a major";
+/// The node '2/1: rebid the suit'
+pub const TWO_ONE_REBID_THE_SUIT: &str = "2/1: rebid the suit";
+/// The node '2/1: raise a minor'
+pub const TWO_ONE_RAISE_A_MINOR: &str = "2/1: raise a minor";
+/// The node '2/1: five-five'
+pub const TWO_ONE_FIVE_FIVE: &str = "2/1: five-five";
+/// The node '2/1: second suit'
+pub const TWO_ONE_SECOND_SUIT: &str = "2/1: second suit";
+/// The node '2/1: 2NT'
+pub const TWO_ONE_TWO_NT: &str = "2/1: 2NT";
+/// The node '2/1: confirm the fit'
+pub const TWO_ONE_CONFIRM_THE_FIT: &str = "2/1: confirm the fit";
+/// The node '2/1: waiting 2NT'
+pub const TWO_ONE_WAITING_TWO_NT: &str = "2/1: waiting 2NT";
+/// The node '2/1 2NT: six cards'
+pub const TWO_ONE_TWO_NT_SIX_CARDS: &str = "2/1 2NT: six cards";
+/// The node '2/1 2NT: support'
+pub const TWO_ONE_TWO_NT_SUPPORT: &str = "2/1 2NT: support";
+/// The node 'Jacoby: extras'
+pub const JACOBY_EXTRAS: &str = "Jacoby: extras";
+
 /// The other major, or `None` for a minor
 const fn other_major(suit: Suit) -> Option<Suit> {
     match suit {
@@ -61,7 +84,7 @@ fn after_two_over_one() -> Available {
 /// 3 of partner's major, with a fit
 #[must_use]
 pub fn raise_major() -> SuitedNode {
-    GenericNode::new("2/1: raise a major")
+    GenericNode::new(TWO_ONE_RAISE_A_MAJOR)
         .notes("A fit in partner's major: raise it.")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::PartnerLast)
@@ -74,7 +97,7 @@ pub fn raise_major() -> SuitedNode {
 /// The opened suit again, cheapest: six or more
 #[must_use]
 pub fn six_card_rebid() -> SuitedNode {
-    GenericNode::new("2/1: rebid the suit")
+    GenericNode::new(TWO_ONE_REBID_THE_SUIT)
         .notes("Six or more in the opened suit. With six in a major and four in the other, the four first.")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::Own)
@@ -86,7 +109,7 @@ pub fn six_card_rebid() -> SuitedNode {
 /// (2♣ 3+, 2♦ 4+), so five over 2♣ and four over 2♦
 #[must_use]
 pub fn raise_minor() -> SuitedNode {
-    GenericNode::new("2/1: raise a minor")
+    GenericNode::new(TWO_ONE_RAISE_A_MINOR)
         .notes("Proves an 8+ fit in partner's minor, from what partner has shown (2♣ 3+, 2♦ 4+).")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::PartnerLast)
@@ -98,7 +121,7 @@ pub fn raise_minor() -> SuitedNode {
 /// A jump to 3 in a new suit: 5-5
 #[must_use]
 pub fn five_five() -> SuitedNode {
-    GenericNode::new("2/1: five-five")
+    GenericNode::new(TWO_ONE_FIVE_FIVE)
         .notes("Five in a new suit as well as the opened one, as a jump to the 3 level.")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::Unbid)
@@ -111,7 +134,7 @@ pub fn five_five() -> SuitedNode {
 /// (or six in a major and four in the other)
 #[must_use]
 pub fn second_suit() -> SuitedNode<[Suit; 2]> {
-    GenericNode::new("2/1: second suit")
+    GenericNode::new(TWO_ONE_SECOND_SUIT)
         .notes("Four or more in a new suit, at the cheapest level: every 5-4, and 6-4 in the majors.")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::Unbid)
@@ -127,7 +150,7 @@ pub fn second_suit() -> SuitedNode<[Suit; 2]> {
 /// 2NT: balanced
 #[must_use]
 pub fn notrump() -> FixedNode {
-    GenericNode::new("2/1: 2NT")
+    GenericNode::new(TWO_ONE_TWO_NT)
         .notes("Balanced, without a fit or a four-card suit to show.")
         .available(after_two_over_one())
         .bid(2, Strain::Notrump)
@@ -138,12 +161,12 @@ pub fn notrump() -> FixedNode {
 
 /// Opener's rebids that show a long first suit or more shape
 const OPENER_REBIDS: [&str; 5] =
-    ["2/1: rebid the suit", "2/1: five-five", "2/1: second suit", "2/1: 2NT", "2/1: raise a minor"];
+    [TWO_ONE_REBID_THE_SUIT, TWO_ONE_FIVE_FIVE, TWO_ONE_SECOND_SUIT, TWO_ONE_TWO_NT, TWO_ONE_RAISE_A_MINOR];
 
 /// Confirm a fit in one of opener's majors at the 3 level: room below game
 #[must_use]
 pub fn confirm_fit() -> SuitedNode {
-    GenericNode::new("2/1: confirm the fit")
+    GenericNode::new(TWO_ONE_CONFIRM_THE_FIT)
         .notes("A fit in opener's major (three opposite five): 3 of it, below game.")
         // And after the strong 2♣ opener's suit (agreed 2026-12-11).
         .available(after(Role::Responder, &OPENER_REBIDS).or(after(Role::Responder, &OPENER_SUIT_REBIDS)))
@@ -157,9 +180,9 @@ pub fn confirm_fit() -> SuitedNode {
 /// 2NT over opener's new suit at the 2 level: no fit yet, waiting
 #[must_use]
 pub fn waiting() -> FixedNode {
-    GenericNode::new("2/1: waiting 2NT")
+    GenericNode::new(TWO_ONE_WAITING_TWO_NT)
         .notes("No major fit yet: leaves opener room to show a sixth card or support.")
-        .available(after(Role::Responder, &["2/1: second suit"]))
+        .available(after(Role::Responder, &[TWO_ONE_SECOND_SUIT]))
         .bid(2, Strain::Notrump)
         .when(always())
         .artificial()
@@ -168,13 +191,13 @@ pub fn waiting() -> FixedNode {
 // Opener over the waiting 2NT
 
 fn after_waiting() -> Available {
-    after(Role::Opener, &["2/1: waiting 2NT"])
+    after(Role::Opener, &[TWO_ONE_WAITING_TWO_NT])
 }
 
 /// 3 of the opened major: the sixth card, after showing the other major
 #[must_use]
 pub fn waiting_six_cards() -> SuitedNode {
-    GenericNode::new("2/1 2NT: six cards")
+    GenericNode::new(TWO_ONE_TWO_NT_SIX_CARDS)
         .notes("Six cards in the opened major, after showing four in the other.")
         .available(after_waiting())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -186,7 +209,7 @@ pub fn waiting_six_cards() -> SuitedNode {
 /// 3 of partner's suit: support
 #[must_use]
 pub fn waiting_support() -> SuitedNode {
-    GenericNode::new("2/1 2NT: support")
+    GenericNode::new(TWO_ONE_TWO_NT_SUPPORT)
         .notes("A fit in partner's suit.")
         .available(after_waiting())
         .for_each_suit(SuitRole::PartnerFirst)
@@ -201,7 +224,7 @@ pub fn waiting_support() -> SuitedNode {
 #[must_use]
 pub fn jacoby_extras(bands: &Bands) -> SuitedNode {
     let bands = *bands;
-    GenericNode::new("Jacoby: extras")
+    GenericNode::new(JACOBY_EXTRAS)
         .notes(format!("{} HCP: slam interest. Slam bidding is to come; responder bids game.", bands.extras()))
         .available(after(Role::Opener, &[JACOBY]))
         .for_each_suit(SuitRole::Own)
@@ -239,16 +262,16 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
         Discriminator::in_order(&[
-            "2/1: raise a major",
-            "2/1: rebid the suit",
-            "2/1: five-five",
-            "2/1: second suit",
-            "2/1: 2NT",
-            "2/1: raise a minor",
+            TWO_ONE_RAISE_A_MAJOR,
+            TWO_ONE_REBID_THE_SUIT,
+            TWO_ONE_FIVE_FIVE,
+            TWO_ONE_SECOND_SUIT,
+            TWO_ONE_TWO_NT,
+            TWO_ONE_RAISE_A_MINOR,
         ])
         .named("2/1: a major fit, then shape, then notrump"),
-        Discriminator::prefer("2/1: confirm a fit before waiting", &["2/1: confirm the fit"], &["2/1: waiting 2NT"]),
-        Discriminator::prefer("2/1 2NT: the sixth card before support", &["2/1 2NT: six cards"], &["2/1 2NT: support"]),
+        Discriminator::prefer("2/1: confirm a fit before waiting", &[TWO_ONE_CONFIRM_THE_FIT], &[TWO_ONE_WAITING_TWO_NT]),
+        Discriminator::prefer("2/1 2NT: the sixth card before support", &[TWO_ONE_TWO_NT_SIX_CARDS], &[TWO_ONE_TWO_NT_SUPPORT]),
     ]
 }
 

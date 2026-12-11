@@ -13,10 +13,8 @@
 //! some suit can count; that only overstates.
 
 use crate::abstractions::state::{HandState, StateSet, Universe};
-use crate::abstractions::vocabulary;
-use crate::check::{check, node_name};
+use crate::check::node_name;
 use crate::system::author::Authored;
-use crate::system::compile::compile;
 use contract_bridge::auction::Call;
 use contract_bridge::{Bid, Suit};
 use core::fmt;
@@ -95,9 +93,14 @@ fn unacceptable_pairs(bidder: &StateSet, passer: &StateSet, suit: Suit, universe
 /// Every constructive line that can stop in an unacceptable suit contract
 #[must_use]
 pub fn check_unacceptable(authored: &Authored, universe: &Universe) -> Vec<Unacceptable> {
-    let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
-    let authored_at = |auction: &[Call]| system.positions.iter().any(|position| position.auction == auction);
+    check_unacceptable_in(&crate::prove::Context::new(authored, universe))
+}
+
+/// [`check_unacceptable`] over a system already compiled
+#[must_use]
+pub fn check_unacceptable_in(context: &crate::prove::Context<'_>) -> Vec<Unacceptable> {
+    let (universe, analysis) = (context.universe, &context.base);
+    let authored_at = |auction: &[Call]| context.position(auction).is_some();
     let mut seen = HashSet::new();
     let mut found = Vec::new();
 

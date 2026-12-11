@@ -19,6 +19,18 @@ use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::openings::{MAJOR_OPENING, MINOR_OPENING};
 use crate::blocks::constructive::major_responses::{FORCING_NOTRUMP, JACOBY, JUMP_RAISE, SINGLE_RAISE, SPLINTER};
 use crate::blocks::constructive::minor_responses::{INVERTED_MINOR, MINOR_JUMP_RAISE, NOTRUMP_OVER_A_MINOR};
+use crate::blocks::constructive::passed_hand::PASSED_HAND_TWO_NT;
+use crate::blocks::constructive::minor_responses::TWO_NT_OVER_A_MINOR;
+use crate::blocks::constructive::passed_hand::DRURY_THREE_M;
+use crate::blocks::constructive::passed_hand::DRURY_TWO_CLUBS;
+use crate::blocks::constructive::passed_hand::DRURY_TWO_DIAMONDS;
+use crate::blocks::constructive::passed_hand::DRURY_TWO_M;
+
+/// The node 'major 1-over-1'
+pub const MAJOR_ONE_OVER_ONE: &str = "major 1-over-1";
+
+/// The node 'invitational jump'
+pub const INVITATIONAL_JUMP: &str = "invitational jump";
 
 /// The node 'pre-emptive major', for other blocks to follow
 pub const PREEMPTIVE_MAJOR: &str = "pre-emptive major";
@@ -64,7 +76,7 @@ pub fn major_one_over_one(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     one_over_one(
         bands,
-        "major 1-over-1",
+        MAJOR_ONE_OVER_ONE,
         "and 4+ cards in a major ranking above the opening suit, bid at the 1 level. \
          The longest major first; with 4-4, hearts; with 5-5, spades.",
         SuitRole::Major,
@@ -78,7 +90,7 @@ pub fn minor_one_over_one(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     one_over_one(
         bands,
-        "minor 1-over-1",
+        MINOR_ONE_OVER_ONE,
         "and 4+ cards in a minor ranking above the opening suit, bid at the 1 level: only 1♦ over 1♣.",
         SuitRole::Minor,
     )
@@ -149,7 +161,7 @@ pub fn preemptive_major(bands: &Bands) -> SuitedNode {
 #[must_use]
 pub fn invitational_jump(bands: &Bands) -> SuitedNode {
     let bands = *bands;
-    GenericNode::new("invitational jump")
+    GenericNode::new(INVITATIONAL_JUMP)
         .notes(format!(
             "{} HCP and 6+ cards in a suit ranking below the opening suit, as a jump to 3. With 6-6, the lower.",
             bands.responder_invite
@@ -178,12 +190,12 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
 
 /// Every first response to one of a suit, for discriminators spanning them all
 pub const FIRST_RESPONSES: [&str; 21] = [
-    "major 1-over-1",
-    "minor 1-over-1",
+    MAJOR_ONE_OVER_ONE,
+    MINOR_ONE_OVER_ONE,
     TWO_OVER_ONE_RESPONSE,
     TWO_DIAMONDS_OVER_CLUBS,
     PREEMPTIVE_MAJOR,
-    "invitational jump",
+    INVITATIONAL_JUMP,
     SINGLE_RAISE,
     JUMP_RAISE,
     FORCING_NOTRUMP,
@@ -192,13 +204,13 @@ pub const FIRST_RESPONSES: [&str; 21] = [
     INVERTED_MINOR,
     MINOR_JUMP_RAISE,
     NOTRUMP_OVER_A_MINOR,
-    "2NT over a minor",
+    TWO_NT_OVER_A_MINOR,
     "3NT over a minor",
-    "Drury: 2M",
-    "Drury: 2♣",
-    "Drury: 2♦",
-    "Drury: 3M",
-    "passed hand: 2NT",
+    DRURY_TWO_M,
+    DRURY_TWO_CLUBS,
+    DRURY_TWO_DIAMONDS,
+    DRURY_THREE_M,
+    PASSED_HAND_TWO_NT,
 ];
 
 /// 1NT forcing with three or more cards in opener's major
@@ -264,25 +276,25 @@ pub fn discriminators() -> Vec<Discriminator> {
             &FIRST_RESPONSES,
             vec![confirms_fit(&MAJORS), forcing_notrump_with_support(), proposes_fit(&MAJORS)],
         ),
-        Discriminator::prefer("longer proposal first", &[PREEMPTIVE_MAJOR], &["major 1-over-1"]),
+        Discriminator::prefer("longer proposal first", &[PREEMPTIVE_MAJOR], &[MAJOR_ONE_OVER_ONE]),
         // TODO: decide this by some measure of shape interest instead.
         Discriminator::prefer(
             "splinter before a jump raise",
             &[SPLINTER],
             &[JUMP_RAISE],
         ),
-        Discriminator::prefer("invitational jump before 1NT forcing", &["invitational jump"], &[FORCING_NOTRUMP]),
+        Discriminator::prefer("invitational jump before 1NT forcing", &[INVITATIONAL_JUMP], &[FORCING_NOTRUMP]),
         // Agreed 2026-11-13: 11-12 with six clubs and four diamonds over 1♦
         // shows the six-card suit and invites, rather than raising.
-        Discriminator::prefer("invitational jump before the inverted minor", &["invitational jump"], &[INVERTED_MINOR]),
+        Discriminator::prefer("invitational jump before the inverted minor", &[INVITATIONAL_JUMP], &[INVERTED_MINOR]),
         Discriminator::in_order(&[
             TWO_OVER_ONE_RESPONSE,
             TWO_DIAMONDS_OVER_CLUBS,
             INVERTED_MINOR,
-            "minor 1-over-1",
+            MINOR_ONE_OVER_ONE,
             MINOR_JUMP_RAISE,
             NOTRUMP_OVER_A_MINOR,
-            "2NT over a minor",
+            TWO_NT_OVER_A_MINOR,
             "3NT over a minor",
         ])
         .named("Leo's minor order"),

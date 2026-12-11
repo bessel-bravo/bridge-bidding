@@ -603,7 +603,11 @@ To play and can't compete decline something, so they only name a pass beside bid
 9. Slams: suited small and grand slams (tricks, key cards, controls), quantitative notrump invitations.
 10. The 2♣ lines' slam bidding (cue bids, controls), 5m games, generalising the 4m escape and the shapely major game.
 
-`cargo run --release -- check` is much faster than a debug build. The two tests that recompile the whole system once per discriminator are `#[ignore]`d: run them at the end with `cargo test --release -- --ignored`.
+`cargo run --release -- check` is much faster than a debug build.
+
+**Tests** (2026-12-11). Every integration test is a module of one binary, `tests/suite/` (`main.rs` lists them), so Leo's system compiles and checks once for all of them: `tests/suite/common.rs` holds it (`CONTEXT`, a `prove::Context`) and the shared helpers (`choose`, `has_rules`). A helper never compiles; a test that changes the system builds its own. The `prove` checks each have an `_in` form taking a `Context`. Two tiers:
+- **Fast** (`cargo test --release`, about a minute): everything else. While adding a line: the build, its module (`cargo test --release responses::`), and `cargo run --release -- findings`.
+- **Slow** (`cargo test --release -- --ignored`, at the end): the CLI tests (each starts the binary, which recompiles), the goal sweeps over the whole system (`major_games`, `game_lines`), and discriminator necessity (one compile per discriminator; the cheap version is `findings`' "never decides anything").
 
 `cargo run -- deals 10 [SEED]` bids random deals with North dealing, and prints the seed so a run can be replayed.
 

@@ -20,6 +20,20 @@ use crate::system::available::{Available, has_bid, opening_was, role};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
 use crate::blocks::weak_twos::openings::{Params, WEAK_FIVE_FOUR};
+use crate::blocks::games::MULTI_ASK_MAXIMUM_HEARTS;
+use crate::blocks::games::MULTI_ASK_MAXIMUM_SPADES;
+use crate::blocks::games::MULTI_ASK_MINIMUM_HEARTS;
+use crate::blocks::games::MULTI_ASK_MINIMUM_SPADES;
+
+/// The node 'multi minimum: 3♥'
+pub const MULTI_MINIMUM_THREE_HEARTS: &str = "multi minimum: 3♥";
+/// The node 'multi minimum: 3♠'
+pub const MULTI_MINIMUM_THREE_SPADES: &str = "multi minimum: 3♠";
+
+/// The node 'five-four ask'
+pub const FIVE_FOUR_ASK: &str = "five-four ask";
+/// The node 'five-four minimum: 3M'
+pub const FIVE_FOUR_MINIMUM_THREE_M: &str = "five-four minimum: 3M";
 
 /// The node 'five-four ask: maximum', for other blocks to follow
 pub const FIVE_FOUR_MAXIMUM: &str = "five-four ask: maximum";
@@ -44,7 +58,7 @@ fn multi_sign_off(name: &str, answer: &str, strain: Strain) -> FixedNode {
 /// 2NT over 2♥ or 2♠: 15+, asking
 #[must_use]
 pub fn five_four_ask(params: &Params) -> FixedNode {
-    GenericNode::new("five-four ask")
+    GenericNode::new(FIVE_FOUR_ASK)
         .notes(format!("{} HCP: game curious. Opener shows a minimum's side suit, or a maximum.", params.ask))
         .available(role(Role::Responder).and(opening_was(WEAK_FIVE_FOUR)).and(!has_bid(Who::Me)))
         .bid(2, Strain::Notrump)
@@ -54,7 +68,7 @@ pub fn five_four_ask(params: &Params) -> FixedNode {
 }
 
 fn after_five_four_ask() -> Available {
-    after(Role::Opener, &["five-four ask"])
+    after(Role::Opener, &[FIVE_FOUR_ASK])
 }
 
 /// Over the ask, a minimum: the side suit at the 3 level
@@ -85,7 +99,7 @@ pub fn five_four_maximum(params: &Params) -> SuitedNode {
 /// Over a five-four minimum: 3 of opener's major without game values
 #[must_use]
 pub fn five_four_sign_off() -> SuitedNode {
-    GenericNode::new("five-four minimum: 3M")
+    GenericNode::new(FIVE_FOUR_MINIMUM_THREE_M)
         .notes("Without game values: 3 of opener's major.")
         .available(after(Role::Responder, &[FIVE_FOUR_MINIMUM]))
         .for_each_suit(SuitRole::PartnerFirst)
@@ -101,8 +115,8 @@ pub fn five_four_sign_off() -> SuitedNode {
 /// The weak twos' own numbers ([`Params`]) size the five-four's ask and answers.
 pub fn nodes(params: &Params) -> Vec<GenericNode> {
     vec![
-        multi_sign_off("multi minimum: 3♥", "multi ask: minimum hearts", Strain::Hearts).into(),
-        multi_sign_off("multi minimum: 3♠", "multi ask: minimum spades", Strain::Spades).into(),
+        multi_sign_off(MULTI_MINIMUM_THREE_HEARTS, MULTI_ASK_MINIMUM_HEARTS, Strain::Hearts).into(),
+        multi_sign_off(MULTI_MINIMUM_THREE_SPADES, MULTI_ASK_MINIMUM_SPADES, Strain::Spades).into(),
         five_four_ask(params).into(),
         five_four_minimum(params).into(),
         five_four_maximum(params).into(),
@@ -115,8 +129,8 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::prefer("6-6: hearts first, minimum", &["multi ask: minimum hearts"], &["multi ask: minimum spades"]),
-        Discriminator::prefer("6-6: hearts first, maximum", &["multi ask: maximum hearts"], &["multi ask: maximum spades"]),
+        Discriminator::prefer("6-6: hearts first, minimum", &[MULTI_ASK_MINIMUM_HEARTS], &[MULTI_ASK_MINIMUM_SPADES]),
+        Discriminator::prefer("6-6: hearts first, maximum", &[MULTI_ASK_MAXIMUM_HEARTS], &[MULTI_ASK_MAXIMUM_SPADES]),
     ]
 }
 

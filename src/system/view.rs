@@ -516,6 +516,8 @@ mod tests {
     use super::*;
     use crate::abstractions::vocabulary::{at_least, hcp};
     use crate::system::calls;
+    use crate::blocks::constructive::major_responses::SINGLE_RAISE;
+    use crate::blocks::constructive::openings::MAJOR_OPENING;
     use std::sync::LazyLock;
 
     static UNIVERSE: LazyLock<Universe> = LazyLock::new(Universe::new);
@@ -578,15 +580,15 @@ mod tests {
     fn the_opening_and_who_has_bid_are_public() {
         let view = view("P 1H P 2H P").with_history(vec![
             None,
-            Some("major opening".to_owned()),
+            Some(MAJOR_OPENING.to_owned()),
             None,
-            Some("single raise".to_owned()),
+            Some(SINGLE_RAISE.to_owned()),
             None,
         ]);
 
         assert_eq!(view.role, Role::Opener);
         assert_eq!(view.opening.map(|bid| bid.to_string()).as_deref(), Some("1♥"));
-        assert_eq!(view.opening_node(), Some("major opening"));
+        assert_eq!(view.opening_node(), Some(MAJOR_OPENING));
         assert_eq!(view.bids_by(Who::Me), 1);
         assert_eq!(view.bids_by(Who::Partner), 1);
         assert_eq!(view.bids_by(Who::Lho), 0);

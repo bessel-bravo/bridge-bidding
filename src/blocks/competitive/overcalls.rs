@@ -56,6 +56,24 @@ use crate::system::view::{Role, Who};
 use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::responses::PREEMPTIVE_MAJOR;
 
+/// The node 'strong double: major'
+pub const STRONG_DOUBLE_MAJOR: &str = "strong double: major";
+/// The node 'strong double: minor'
+pub const STRONG_DOUBLE_MINOR: &str = "strong double: minor";
+/// The node 'takeout: cue bid'
+pub const TAKEOUT_CUE_BID: &str = "takeout: cue bid";
+
+/// The node 'strong double'
+pub const STRONG_DOUBLE: &str = "strong double";
+/// The node 'strong double: major game'
+pub const STRONG_DOUBLE_MAJOR_GAME: &str = "strong double: major game";
+/// The node 'jump overcall'
+pub const JUMP_OVERCALL: &str = "jump overcall";
+/// The node 'overcall'
+pub const OVERCALL: &str = "overcall";
+/// The node 'takeout double'
+pub const TAKEOUT_DOUBLE: &str = "takeout double";
+
 /// The node '1NT overcall', for other blocks to follow
 pub const NOTRUMP_OVERCALL: &str = "1NT overcall";
 /// The node 'strong double: notrump', for other blocks to follow
@@ -166,7 +184,7 @@ pub fn notrump_overcall(params: &Params) -> SuitedNode {
 /// ([`strong_double_rebid`]) repeats the same strength.
 #[must_use]
 pub fn strong_double(params: &Params) -> FixedNode {
-    GenericNode::new("strong double")
+    GenericNode::new(STRONG_DOUBLE)
         .notes(format!("{} HCP, any shape: doubles first and will bid again.", params.strong_double))
         .available(overcaller())
         .double()
@@ -180,7 +198,7 @@ fn after_my_double() -> Available {
     role(Role::Overcaller)
         .and(has_acted(Who::Me))
         .and(!has_bid(Who::Me))
-        .and(!last_bid_was(Who::Partner, "takeout: cue bid"))
+        .and(!last_bid_was(Who::Partner, TAKEOUT_CUE_BID))
         // Over a pre-empt, a rebid past 5♥ never comes up.
         .and(contract_below("5H"))
 }
@@ -204,7 +222,7 @@ pub fn strong_double_rebid(params: &Params) -> Vec<GenericNode> {
             .into()
     };
     vec![
-        GenericNode::new("strong double: major game")
+        GenericNode::new(STRONG_DOUBLE_MAJOR_GAME)
             .notes("The strong double's rebid with game values and a five-card or longer major: game in it.")
             .available(after_my_double())
             .for_each_suit(SuitRole::NotOpponent)
@@ -215,8 +233,8 @@ pub fn strong_double_rebid(params: &Params) -> Vec<GenericNode> {
             .discriminate_suits(longest_then_higher())
             .contested()
             .into(),
-        suit("strong double: major", "The strong double's rebid: a four-card or longer major, cheapest.", SuitRole::Major, 4),
-        suit("strong double: minor", "The strong double's rebid: a five-card or longer minor, cheapest.", SuitRole::Minor, 5),
+        suit(STRONG_DOUBLE_MAJOR, "The strong double's rebid: a four-card or longer major, cheapest.", SuitRole::Major, 4),
+        suit(STRONG_DOUBLE_MINOR, "The strong double's rebid: a five-card or longer minor, cheapest.", SuitRole::Minor, 5),
         GenericNode::new(STRONG_DOUBLE_NOTRUMP)
             .notes("The strong double's rebid without a four-card major or five-card minor: notrump, cheapest.")
             .available(after_my_double())
@@ -231,7 +249,7 @@ pub fn strong_double_rebid(params: &Params) -> Vec<GenericNode> {
 /// 2 of a higher suit, jumping: 6-10 with six or more
 #[must_use]
 pub fn jump_overcall(params: &Params) -> SuitedNode {
-    GenericNode::new("jump overcall")
+    GenericNode::new(JUMP_OVERCALL)
         .notes(format!("{} HCP with six or more cards: a jump to 2 of a suit ranking above theirs.", params.jump))
         .available(direct())
         .for_each_suit(SuitRole::Unbid)
@@ -246,7 +264,7 @@ pub fn jump_overcall(params: &Params) -> SuitedNode {
 /// A suit at the cheapest level: 8-16 with five or more, more a level higher
 #[must_use]
 pub fn overcall(params: &Params) -> SuitedNode {
-    GenericNode::new("overcall")
+    GenericNode::new(OVERCALL)
         .notes(format!(
             "{} HCP with five or more cards, at the cheapest level: 3 more for each level above one.",
             params.overcall
@@ -265,7 +283,7 @@ pub fn overcall(params: &Params) -> SuitedNode {
 #[must_use]
 pub fn takeout_double(params: &Params) -> FixedNode {
     let min = params.takeout.min;
-    GenericNode::new("takeout double")
+    GenericNode::new(TAKEOUT_DOUBLE)
         .notes(format!(
             "{} HCP with three or more cards in every unbid suit (four or more in each of two), over 1♥ \
              to 2♦: 3 fewer over 1♣/1♦, 3 more over 2♥ to 3♦, and so on (1♦-X: {}, 1♠-X: {min}, 2♠-X: {}, \
@@ -312,12 +330,12 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::in_order(&[NOTRUMP_OVERCALL, "strong double", "jump overcall", "overcall", "takeout double"])
+        Discriminator::in_order(&[NOTRUMP_OVERCALL, STRONG_DOUBLE, JUMP_OVERCALL, OVERCALL, TAKEOUT_DOUBLE])
             .named("overcaller: 1NT, strong double, jump overcall, overcall, takeout double"),
         Discriminator::in_order(&[
-            "strong double: major game",
-            "strong double: major",
-            "strong double: minor",
+            STRONG_DOUBLE_MAJOR_GAME,
+            STRONG_DOUBLE_MAJOR,
+            STRONG_DOUBLE_MINOR,
             STRONG_DOUBLE_NOTRUMP,
         ])
         .named("strong double: a major game, a major, a minor, notrump"),

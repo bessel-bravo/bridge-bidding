@@ -1,23 +1,18 @@
 //! The overcaller: one default node each, shifted by the situation and the
 //! price, and the uncontested system switched off once the opponents act.
 
-use bridge_bidding::abstractions::state::{HandState, Universe};
+use crate::common::*;
 use bridge_bidding::system::calls;
-use bridge_bidding::system::compile::{Compiled, compile};
 use bridge_bidding::systems::leo_standard as mine;
-use std::sync::LazyLock;
+use bridge_bidding::blocks::competitive::part_scores::MULTI_TWO_DIAMONDS_WAIT;
+use bridge_bidding::blocks::competitive::part_scores::NO_DEFENCE_TO_NOTRUMP_YET;
+use bridge_bidding::blocks::competitive::part_scores::NO_DEFENCE_YET;
 
-static UNIVERSE: LazyLock<Universe> = LazyLock::new(Universe::new);
-static COMPILED: LazyLock<Compiled> = LazyLock::new(|| compile(&mine::authored(), &UNIVERSE));
 
-fn choose(auction: &str, hand: &str) -> String {
-    let state = HandState::of(hand.parse().unwrap()).unwrap();
-    COMPILED.system.choose(&calls(auction), &state).unwrap().call.to_string()
-}
 
 /// The only call here is a pass, made on purpose by this node
 fn only_passes(auction: &str, node: &str) -> bool {
-    COMPILED.system.positions.iter().find(|position| position.auction == calls(auction)).is_some_and(|position| {
+    compiled().system.positions.iter().find(|position| position.auction == calls(auction)).is_some_and(|position| {
         position.rules.len() == 1
             && position.rules[0].call.to_string() == "P"
             && position.rules[0].origin.as_deref().is_some_and(|origin| origin.contains(node))
@@ -56,14 +51,14 @@ fn over_a_weak_two_the_price_and_the_situation_cancel() {
 
 #[test]
 fn over_strong_and_notrump_openings_no_defence_yet() {
-    assert!(only_passes("2C", "no defence yet")); // strong
-    assert!(only_passes("1N", "no defence to notrump yet"));
-    assert!(only_passes("1N P 2C", "no defence to notrump yet")); // Stayman
+    assert!(only_passes("2C", NO_DEFENCE_YET)); // strong
+    assert!(only_passes("1N", NO_DEFENCE_TO_NOTRUMP_YET));
+    assert!(only_passes("1N P 2C", NO_DEFENCE_TO_NOTRUMP_YET)); // Stayman
 }
 
 #[test]
 fn directly_over_the_multi_wait() {
-    assert!(only_passes("2D", "multi 2♦: wait"));
+    assert!(only_passes("2D", MULTI_TWO_DIAMONDS_WAIT));
 }
 
 #[test]
@@ -82,7 +77,7 @@ fn once_the_multi_shows_its_major_it_is_a_weak_two() {
     // After the correction, spades are theirs.
     assert_eq!(choose("2D P 2H P 2S", "2.AQ32.KJ32.Q432"), "X"); // 12, takeout
     // After the 2NT ask nothing is read yet.
-    assert!(only_passes("2D P 2N", "no defence yet"));
+    assert!(only_passes("2D P 2N", NO_DEFENCE_YET));
 }
 
 #[test]
@@ -90,7 +85,7 @@ fn after_an_overcall_the_opening_side_stops() {
     // Responder's uncontested system is off once the opponents act:
     // Only competitive nodes answer an overcall or a double.
     for auction in ["1H 1S", "1H X"] {
-        let position = COMPILED.system.positions.iter().find(|position| position.auction == calls(auction)).unwrap();
+        let position = compiled().system.positions.iter().find(|position| position.auction == calls(auction)).unwrap();
         for rule in &position.rules {
             let origin = rule.origin.clone().unwrap_or_default();
             let node = mine::authored().nodes.into_iter().find(|node| node.name == origin);
@@ -121,7 +116,7 @@ fn the_overcaller_comes_in_wherever_only_they_have_bid() {
     // Any 1NT rebid: five diamonds and 10 passed 1♣ P 1♥ (2♦ needed 13).
     assert_eq!(choose("1C P 1H P 1N P P", "32.32.KQ932.AJ32"), "2♦");
     // Their 2NT ask over a weak two: no defence yet.
-    assert!(only_passes("2H P 2N", "no defence yet"));
+    assert!(only_passes("2H P 2N", NO_DEFENCE_YET));
     // Any other line of theirs costs +2: 1♠ P 2♣ (2/1), an overcall at two 13.
     assert_eq!(choose("1S P 2C", "32.AQ932.K32.432"), "P"); // 9
     assert_eq!(choose("1S P 2C", "32.AQ932.KQ2.K32"), "2♥"); // 14
@@ -141,9 +136,9 @@ fn balancing_over_their_fit_presumes_ours() {
 #[test]
 fn over_a_three_level_pre_empt_the_same_discount() {
     // 3♦ (7+, 8-11): -3 for a pre-emptive opening, +6 for a three-level
-    // overcall, so 11; takeout +6 -3, so 15.
+    // overcall, so 11; takeout is priced by rank (2♥ to 3♦: +3) less 3, so 12.
     assert_eq!(choose("3D", "KJ932.Q32.32.KJ2"), "P"); // 10
     assert_eq!(choose("3D", "KJ932.A32.32.KJ2"), "3♠"); // 12
-    assert_eq!(choose("3D", "AQ32.KQ32.2.K432"), "P"); // 14: takeout needs 15
-    assert_eq!(choose("3D", "AQ32.KQ32.2.A432"), "X"); // 15
+    assert_eq!(choose("3D", "AQ32.KQ32.2.5432"), "P"); // 11: takeout needs 12
+    assert_eq!(choose("3D", "AQ32.KQ32.2.J432"), "X"); // 12
 }

@@ -1,5 +1,6 @@
 //! Generic nodes and discriminators compile to a tree that proves out.
 
+use crate::common::*;
 use bridge_bidding::abstractions::abstraction::Abstraction;
 use bridge_bidding::abstractions::state::{HandState, Universe};
 use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp};
@@ -39,9 +40,9 @@ fn notrump(name: &str, level: u8, hcp_range: core::ops::RangeInclusive<u8>) -> G
 }
 
 fn compiled(authored: &Authored) -> (Compiled, Vec<Finding>) {
-    let universe = Universe::new();
-    let compiled = compile(authored, &universe);
-    let found = analyze(&universe, &compiled.system).findings;
+    let universe = &*UNIVERSE;
+    let compiled = compile(authored, universe);
+    let found = analyze(universe, &compiled.system).findings;
     (compiled, found)
 }
 
@@ -274,8 +275,8 @@ fn a_generic_node_binds_one_bid_per_suit() {
         .bid(4, SUIT)
         .when(|suit| at_least(suit, 6))
         .into();
-    let universe = Universe::new();
-    let compiled = compile(&Authored::new(vec![raise], Vec::new()), &universe);
+    let universe = &*UNIVERSE;
+    let compiled = compile(&Authored::new(vec![raise], Vec::new()), universe);
     let bids: Vec<String> = compiled.system.positions[0].rules.iter().map(|r| r.call.to_string()).collect();
 
     assert_eq!(bids, ["4♠", "4♥", "P"]);
@@ -292,8 +293,8 @@ fn availability_reads_what_partner_has_proved() {
     let mut authored = opening::package(&opening::Params::default());
     authored.nodes.push(raise);
 
-    let universe = Universe::new();
-    let compiled = compile(&authored, &universe);
+    let universe = &*UNIVERSE;
+    let compiled = compile(&authored, universe);
     let calls_at = |auction: &str| {
         let auction = calls(auction);
         let position = compiled.system.positions.iter().find(|p| p.auction == auction)?;
@@ -309,8 +310,8 @@ fn availability_reads_what_partner_has_proved() {
 #[test]
 fn hands_no_node_takes_pass() {
     let authored = Authored::new(vec![notrump("strong", 1, 12..=37)], Vec::new());
-    let universe = Universe::new();
-    let compiled = compile(&authored, &universe);
+    let universe = &*UNIVERSE;
+    let compiled = compile(&authored, universe);
     let weak = HandState::of("5432.5432.32.432".parse().unwrap()).unwrap();
 
     assert_eq!(compiled.system.choose(&[], &weak).unwrap().call, Call::Pass);
@@ -318,8 +319,8 @@ fn hands_no_node_takes_pass() {
 
 #[test]
 fn one_generic_node_serves_every_seat_it_is_available_in() {
-    let universe = Universe::new();
-    let compiled = compile(&opening::package(&opening::Params::default()), &universe);
+    let universe = &*UNIVERSE;
+    let compiled = compile(&opening::package(&opening::Params::default()), universe);
     let calls_at = |auction: &str| {
         let auction = calls(auction);
         let position = compiled.system.positions.iter().find(|p| p.auction == auction).unwrap();
@@ -341,19 +342,19 @@ fn threshold(name: &str, test: fn(&HandState) -> bool) -> Abstraction {
 
 #[test]
 fn the_full_vocabulary_already_pins_exact_lengths() {
-    let universe = Universe::new();
+    let universe = &*UNIVERSE;
     let seven_hearts = threshold("7+ hearts", |state| state.len(Suit::Hearts) >= 7);
-    assert_eq!(check_definable(&seven_hearts, &vocabulary::all(), &universe), None);
+    assert_eq!(check_definable(&seven_hearts, &vocabulary::all(), universe), None);
 }
 
 #[test]
 fn an_abstraction_built_on_core_boundaries_is_free() {
-    let universe = Universe::new();
+    let universe = &*UNIVERSE;
     let strong = threshold("strong", |state| state.hcp >= 15);
     let five_hearts = threshold("5+ hearts", |state| state.len(Suit::Hearts) >= 5);
 
     for abstraction in [strong, five_hearts] {
-        assert_eq!(check_definable(&abstraction, &vocabulary::all(), &universe), None);
+        assert_eq!(check_definable(&abstraction, &vocabulary::all(), universe), None);
     }
 }
 
@@ -361,20 +362,20 @@ fn an_abstraction_built_on_core_boundaries_is_free() {
 fn an_abstraction_splitting_a_core_cell_is_rejected() {
     // With exact patterns and every suit comparison, the full vocabulary pins
     // down exact lengths, so a narrower core is needed to find a split.
-    let universe = Universe::new();
+    let universe = &*UNIVERSE;
     let core = [vocabulary::hcp_abstraction(), vocabulary::length_abstraction(Suit::Hearts)];
     let nine_hearts = threshold("9+ hearts", |state| state.len(Suit::Hearts) >= 9);
-    let found = check_definable(&nine_hearts, &core, &universe);
+    let found = check_definable(&nine_hearts, &core, universe);
 
     assert!(matches!(found, Some(Finding::NotDefinable { .. })), "{found:?}");
 }
 
 #[test]
 fn the_flat_list_picks_the_same_call_for_every_hand() {
-    let universe = Universe::new();
-    let system = compile(&opening::package(&opening::Params::default()), &universe).system;
-    let analysis = analyze(&universe, &system);
-    let flat = flatten(&system, &analysis, &universe);
+    let universe = &*UNIVERSE;
+    let system = compile(&opening::package(&opening::Params::default()), universe).system;
+    let analysis = analyze(universe, &system);
+    let flat = flatten(&system, &analysis, universe);
     assert_eq!(flat.len(), system.positions.len());
 
     for position in &flat {
@@ -391,9 +392,9 @@ fn the_flat_list_picks_the_same_call_for_every_hand() {
 
 #[test]
 fn flat_conditions_are_in_core_terms_and_end_in_else() {
-    let universe = Universe::new();
-    let system = compile(&opening::package(&opening::Params::default()), &universe).system;
-    let flat = flatten(&system, &analyze(&universe, &system), &universe);
+    let universe = &*UNIVERSE;
+    let system = compile(&opening::package(&opening::Params::default()), universe).system;
+    let flat = flatten(&system, &analyze(universe, &system), universe);
     let text = flat[0].to_string();
 
     assert!(!text.contains("opening strength"), "{text}");
@@ -417,8 +418,8 @@ fn a_discriminator_can_read_forcing() {
             &["quiet", "forcing", "game forcing"],
             vec![forcing(Forcing::Game), forcing(Forcing::OneRound)],
         )]);
-    let universe = Universe::new();
-    let system = compile(&authored, &universe).system;
+    let universe = &*UNIVERSE;
+    let system = compile(&authored, universe).system;
     let state = HandState::of("AKQJ.AKQ.AK2.432".parse().unwrap()).unwrap();
     assert_eq!(system.choose(&[], &state).unwrap().call, call("4N"));
 }
@@ -429,9 +430,9 @@ fn a_second_suit_is_one_partner_can_return_from_cheaply() {
     use bridge_bidding::system::author::SuitRole;
     use bridge_bidding::system::view::AuctionView;
 
-    let universe = Universe::new();
+    let universe = &*UNIVERSE;
     let shown: [StateSet; 4] = core::array::from_fn(|_| universe.all());
-    let second = |auction: &str| SuitRole::SecondSuit.suits(&AuctionView::new(&calls(auction), &universe, &shown));
+    let second = |auction: &str| SuitRole::SecondSuit.suits(&AuctionView::new(&calls(auction), universe, &shown));
 
     // Over 1M-1NT: below the major, at the 2 level.
     assert_eq!(second("1H P 1N P"), [Suit::Diamonds, Suit::Clubs]);

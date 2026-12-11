@@ -25,6 +25,7 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use std::error::Error;
 use std::process::ExitCode;
+use bridge_bidding::system::compile::UNAUTHORED_PASS;
 
 mod practice;
 
@@ -565,7 +566,7 @@ fn print_deals(count: &str, seed: Option<&str>) -> Result<ExitCode, Box<dyn Erro
 /// makes a call.  A call several nodes share credits every node naming it.
 fn print_frequency(count: &str, seed: &str) -> Result<ExitCode, Box<dyn Error>> {
     use std::collections::{HashMap, HashSet};
-    const UNAUTHORED: &str = "unauthored pass";
+    const UNAUTHORED: &str = UNAUTHORED_PASS;
     let count: usize = count.parse()?;
     let seed: u64 = seed.parse()?;
     let mut rng = StdRng::seed_from_u64(seed);

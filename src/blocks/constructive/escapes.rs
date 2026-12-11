@@ -21,7 +21,7 @@ use crate::constraint::{all, never, not};
 use crate::abstractions::vocabulary::at_least;
 use crate::system::author::{Authored, Discriminator, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode};
 use crate::system::available::{
-    Available, competitive, contract_below, game_forced, has_bid, last_bid_was, our_suits_at_least, last_bid_artificial, last_bid_forcing, partner_bid_last,
+    Available, competitive, contract_below, game_forced, has_bid, last_bid_was_any, our_suits_at_least, last_bid_artificial, last_bid_forcing, partner_bid_last,
 };
 use crate::system::view::Who;
 use contract_bridge::Suit;
@@ -109,11 +109,7 @@ pub fn escape_to_six_bid() -> SuitedNode<[Suit; 2]> {
 
 /// Partner's last bid was an escape: no escaping back
 fn partner_escaped() -> Available {
-    [ESCAPE_TO_FIRST, ESCAPE_TO_SIX, ESCAPE_TO_SIX_MINOR, ESCAPE_TO_SIX_BID]
-        .into_iter()
-        .map(|node| last_bid_was(Who::Partner, node))
-        .reduce(Available::or)
-        .expect("escapes")
+    last_bid_was_any(Who::Partner, &[ESCAPE_TO_FIRST, ESCAPE_TO_SIX, ESCAPE_TO_SIX_MINOR, ESCAPE_TO_SIX_BID])
 }
 
 /// The choices: the cheaper escape, and every other bid before an escape

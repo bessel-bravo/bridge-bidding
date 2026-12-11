@@ -10,6 +10,9 @@
 use super::available::Available;
 use super::view::AuctionView;
 use core::fmt;
+use crate::blocks::games::MAJOR_GAME;
+use crate::blocks::games::NOTRUMP_GAME;
+use crate::blocks::passes::TO_PLAY;
 
 /// A contract worth bidding when the partnership holds enough for it
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -57,8 +60,8 @@ impl Goal {
 impl fmt::Display for Goal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::MajorGame => "major game",
-            Self::NotrumpGame => "notrump game",
+            Self::MajorGame => MAJOR_GAME,
+            Self::NotrumpGame => NOTRUMP_GAME,
             Self::AnyGame => "game values",
         })
     }
@@ -85,7 +88,7 @@ impl fmt::Display for Toward {
         f.write_str(match self {
             Self::Invites => "invites",
             Self::Accepts => "accepts",
-            Self::ToPlay => "to play",
+            Self::ToPlay => TO_PLAY,
             Self::Declines => "declines",
             Self::Escapes => "escapes",
         })

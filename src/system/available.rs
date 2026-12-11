@@ -96,6 +96,19 @@ pub enum Available {
     Not(Box<Self>),
 }
 
+impl Available {
+    /// Every node name this test reads
+    #[must_use]
+    pub fn node_names(&self) -> Vec<&str> {
+        match self {
+            Self::OpeningWas(node) | Self::LastBidWas(_, node) | Self::LastCallWas(_, node) => vec![node.as_str()],
+            Self::All(parts) | Self::Any(parts) => parts.iter().flat_map(Self::node_names).collect(),
+            Self::Not(part) => part.node_names(),
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// The caller has this role
 #[must_use]
 pub const fn role(role: Role) -> Available {
@@ -199,6 +212,16 @@ pub const fn natural_opening(length: u8) -> Available {
 #[must_use]
 pub fn last_bid_was(who: Who, node: &str) -> Available {
     Available::LastBidWas(who, node.to_owned())
+}
+
+/// A seat's latest bid came from any of these generic nodes
+///
+/// # Panics
+///
+/// When `nodes` is empty.
+#[must_use]
+pub fn last_bid_was_any(who: Who, nodes: &[&str]) -> Available {
+    nodes.iter().map(|node| last_bid_was(who, node)).reduce(Available::or).expect("at least one node")
 }
 
 /// A seat's latest call other than pass (a double, say) came from this

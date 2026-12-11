@@ -1,22 +1,13 @@
 //! The lines toward notrump games, after game forces, and after the weak
 //! twos' 2NT ask: example hands, and the game checks over them.
 
-use bridge_bidding::abstractions::state::{HandState, Universe};
-use bridge_bidding::prove::goals::{GoalCheck, Verdict, check_games};
-use bridge_bidding::system::calls;
-use bridge_bidding::system::compile::{Compiled, compile};
+use crate::common::*;
+use bridge_bidding::prove::goals::{GoalCheck, Verdict};
 use bridge_bidding::system::goal::Goal;
-use bridge_bidding::systems::leo_standard as mine;
 use std::sync::LazyLock;
 
-static UNIVERSE: LazyLock<Universe> = LazyLock::new(Universe::new);
-static COMPILED: LazyLock<Compiled> = LazyLock::new(|| compile(&mine::authored(), &UNIVERSE));
-static CHECKS: LazyLock<Vec<GoalCheck>> = LazyLock::new(|| check_games(&mine::authored(), &UNIVERSE));
+static CHECKS: LazyLock<Vec<GoalCheck>> = LazyLock::new(|| check_goals_in(&CONTEXT, &Goal::ALL));
 
-fn choose(auction: &str, hand: &str) -> String {
-    let state = HandState::of(hand.parse().unwrap()).unwrap();
-    COMPILED.system.choose(&calls(auction), &state).unwrap().call.to_string()
-}
 
 #[test]
 fn over_the_inverted_minor_majors_show_stoppers() {
@@ -75,6 +66,7 @@ fn after_the_weak_two_ask_responder_places_game() {
 
 /// Game-forcing auctions stop at 3NT or higher: the force is never dropped
 #[test]
+#[ignore = "slow tier: cargo test --release -- --ignored"]
 fn game_forcing_auctions_reach_game() {
     let dropped: Vec<String> = CHECKS
         .iter()

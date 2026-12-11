@@ -1,6 +1,7 @@
 //! The openings: what each node allows, which discriminators are needed, and
 //! what Pass is left proving.
 
+use crate::common::*;
 use bridge_bidding::abstractions::private::ShapeClass;
 use bridge_bidding::abstractions::state::{HandState, StateSet, Universe};
 use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp};
@@ -12,6 +13,7 @@ use bridge_bidding::system::calls;
 use bridge_bidding::blocks::constructive::openings as opening;
 use contract_bridge::Suit;
 use contract_bridge::auction::Call;
+use bridge_bidding::blocks::weak_twos::openings::WEAK_OPENING;
 
 /// Leo's openings, with natural weak twos
 fn authored() -> bridge_bidding::system::author::Authored {
@@ -30,9 +32,9 @@ fn hands<'a>(report: &'a Ambiguity, call: &str) -> &'a StateSet {
 
 /// Every finding about the first seat, from compiling and from checking
 fn findings(authored: &Authored) -> Vec<Finding> {
-    let universe = Universe::new();
-    let compiled = compile(authored, &universe);
-    let checked = check(&compiled.system, &vocabulary::all(), &universe);
+    let universe = &*UNIVERSE;
+    let compiled = compile(authored, universe);
+    let checked = check(&compiled.system, &vocabulary::all(), universe);
     compiled
         .findings
         .into_iter()
@@ -53,8 +55,8 @@ fn needs(found: &[Finding]) -> Vec<(Call, Call)> {
 
 #[test]
 fn each_node_allows_exactly_its_definition() {
-    let universe = Universe::new();
-    let report = report(&universe);
+    let universe = &*UNIVERSE;
+    let report = report(universe);
     let length = |suit, length| universe.set_where(move |s| s.hcp >= 12 && s.len(suit) >= length);
     let weak = |suit| universe.set_where(move |s| (6..=11).contains(&s.hcp) && s.len(suit) >= 6);
 
@@ -130,15 +132,15 @@ fn without_discriminators_the_compiler_asks_for_exactly_the_expected_ones() {
 
 #[test]
 fn weak_openings_never_compete_with_the_others() {
-    let universe = Universe::new();
-    let report = report(&universe);
+    let universe = &*UNIVERSE;
+    let report = report(universe);
 
     for (a, b, _) in &report.contests {
         let (a, b) = (&report.offers[*a].node, &report.offers[*b].node);
         // Only the three-level pre-empt shares hands with them.
         let preempt = opening::THREE_LEVEL_PREEMPT;
         assert!(
-            a == b || (a != "weak opening" && b != "weak opening") || a == preempt || b == preempt,
+            a == b || (a != WEAK_OPENING && b != WEAK_OPENING) || a == preempt || b == preempt,
             "{a} vs {b}"
         );
     }
@@ -166,8 +168,8 @@ fn every_hand_with_opening_strength_opens() {
     // 1♦ on three).  Natural weak
     // twos are in diamonds, hearts and spades only; seven clubs pre-empts
     // from 8.
-    let universe = Universe::new();
-    let report = report(&universe);
+    let universe = &*UNIVERSE;
+    let report = report(universe);
     assert_eq!(report.by_count[0], universe.set_where(|state| state.hcp < 6 || (6..=11).contains(&state.hcp) && [Suit::Spades, Suit::Hearts, Suit::Diamonds].iter().all(|&suit| state.len(suit) < 6) && !(state.hcp >= 8 && state.len(Suit::Clubs) >= 7)));
 }
 
@@ -191,8 +193,8 @@ fn longest_suit_is_a_choice_not_a_necessity() {
     let without = authored().without_discriminator("major opening: longest suit");
     assert!(needs(&findings(&without)).is_empty());
 
-    let universe = Universe::new();
-    let compiled = compile(&without, &universe);
+    let universe = &*UNIVERSE;
+    let compiled = compile(&without, universe);
     let six_hearts = HandState::of("AK432.AKQ432.2.2".parse().unwrap()).unwrap();
     assert_eq!(compiled.system.choose(&[], &six_hearts).unwrap().call.to_string(), "1♠");
 }
@@ -218,8 +220,8 @@ fn the_discriminated_opening_is_deterministic() {
 
 #[test]
 fn typical_hands_open_as_expected() {
-    let universe = Universe::new();
-    let compiled = compile(&authored(), &universe);
+    let universe = &*UNIVERSE;
+    let compiled = compile(&authored(), universe);
     let open = |hand: &str| {
         let state = HandState::of(hand.parse().unwrap()).unwrap();
         compiled.system.choose(&[], &state).unwrap().call.to_string()
@@ -240,11 +242,11 @@ fn typical_hands_open_as_expected() {
 /// 12-14 instead of a one-level suit
 #[test]
 fn a_weak_notrump_is_a_parameter() {
-    let universe = Universe::new();
+    let universe = &*UNIVERSE;
     let weak = opening::Params { one_notrump: bridge_bidding::abstractions::vocabulary::Points::range(12, 14), ..opening::Params::default() };
-    let system = compile(&opening::package(&weak), &universe).system;
+    let system = compile(&opening::package(&weak), universe).system;
     let state = HandState::of("KQ2.Q32.KJ32.Q32".parse().unwrap()).unwrap(); // 13, balanced
     assert_eq!(system.choose(&[], &state).unwrap().call.to_string(), "1NT");
-    let standard = compile(&opening::package(&opening::Params::default()), &universe).system;
+    let standard = compile(&opening::package(&opening::Params::default()), universe).system;
     assert_eq!(standard.choose(&[], &state).unwrap().call.to_string(), "1♦");
 }

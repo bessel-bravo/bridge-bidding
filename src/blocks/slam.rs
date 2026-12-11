@@ -39,11 +39,25 @@ use crate::abstractions::vocabulary::{key_cards, trump_queen};
 use crate::constraint::{Pred, all, any, not, partnership};
 use crate::system::author::{Authored, Discriminator, Forcing, GenericNode, SUIT, SuitRole, SuitedNode};
 use crate::system::available::{
-    Available, agreed_major, competitive, contract_below, game_forced, has_bid, last_bid_was, our_game, role,
+    Available, agreed_major, competitive, contract_below, game_forced, has_bid, last_bid_was, last_bid_was_any, our_game, role,
     slam_possible,
 };
 use crate::system::view::{AuctionView, Role, Who};
 use contract_bridge::{Strain, Suit};
+
+/// The node 'key cards: 1 or 4'
+pub const KEY_CARDS_ONE_OR_FOUR: &str = "key cards: 1 or 4";
+/// The node 'key cards: 0 or 3'
+pub const KEY_CARDS_0_OR_THREE: &str = "key cards: 0 or 3";
+/// The node 'key cards: 2 without the queen'
+pub const KEY_CARDS_TWO_WITHOUT_THE_QUEEN: &str = "key cards: 2 without the queen";
+/// The node 'key cards: 2 with the queen'
+pub const KEY_CARDS_TWO_WITH_THE_QUEEN: &str = "key cards: 2 with the queen";
+
+/// The node 'key cards: slam'
+pub const KEY_CARDS_SLAM: &str = "key cards: slam";
+/// The node 'key cards: sign off'
+pub const KEY_CARDS_SIGN_OFF: &str = "key cards: sign off";
 
 /// The ask's node name, for other blocks to follow
 pub const ASK: &str = "key card ask";
@@ -53,7 +67,7 @@ pub const SLAM_HCP: u8 = 28;
 
 /// The answers' node names: 5♣, 5♦, 5♥, 5♠
 pub const ANSWERS: [&str; 4] =
-    ["key cards: 1 or 4", "key cards: 0 or 3", "key cards: 2 without the queen", "key cards: 2 with the queen"];
+    [KEY_CARDS_ONE_OR_FOUR, KEY_CARDS_0_OR_THREE, KEY_CARDS_TWO_WITHOUT_THE_QUEEN, KEY_CARDS_TWO_WITH_THE_QUEEN];
 
 /// Where the ask can be made: our uncontested auction, both of us having
 /// bid, below 4NT, in a game-forcing auction or once we've bid game, with a
@@ -160,14 +174,14 @@ fn slam(view: &AuctionView<'_>, trumps: Suit) -> Pred {
 }
 
 fn deciding() -> Available {
-    let answered = ANSWERS.iter().map(|name| last_bid_was(Who::Partner, name)).reduce(Available::or).expect("answers");
+    let answered = last_bid_was_any(Who::Partner, &ANSWERS);
     answered.and(last_bid_was(Who::Me, ASK))
 }
 
 /// 6 of the major: 4+ key cards between us
 #[must_use]
 pub fn slam_bid() -> SuitedNode {
-    GenericNode::new("key cards: slam")
+    GenericNode::new(KEY_CARDS_SLAM)
         .notes("Four or more key cards between us, reading partner's answer: 6 of the major.")
         .available(deciding())
         .for_each_suit(SuitRole::AgreedMajor)
@@ -179,7 +193,7 @@ pub fn slam_bid() -> SuitedNode {
 /// Back to the major, cheapest: fewer than 4 key cards between us
 #[must_use]
 pub fn sign_off() -> SuitedNode {
-    GenericNode::new("key cards: sign off")
+    GenericNode::new(KEY_CARDS_SIGN_OFF)
         .notes("Fewer than four key cards between us: the major, cheapest (over 5♠ with hearts, 6♥ anyway).")
         .available(deciding())
         .for_each_suit(SuitRole::AgreedMajor)

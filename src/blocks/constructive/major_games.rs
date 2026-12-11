@@ -31,6 +31,44 @@ use contract_bridge::auction::Call;
 use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::openings::MINOR_OPENING;
 use crate::blocks::constructive::major_responses::{FORCING_NOTRUMP, SINGLE_RAISE};
+use crate::blocks::constructive::responses::MINOR_ONE_OVER_ONE;
+use crate::blocks::constructive::passed_hand::DRURY_TWO_M;
+use crate::blocks::constructive::responses::MAJOR_ONE_OVER_ONE;
+use crate::blocks::constructive::notrump_games::RESPONDER_INVITES_IN_A_FIT;
+
+/// The node 'raise to two in a fit'
+pub const RAISE_TO_TWO_IN_A_FIT: &str = "raise to two in a fit";
+/// The node 'opener invites in a fit'
+pub const OPENER_INVITES_IN_A_FIT: &str = "opener invites in a fit";
+/// The node 'NMF: three-card support'
+pub const NMF_THREE_CARD_SUPPORT: &str = "NMF: three-card support";
+/// The node 'NMF: other major'
+pub const NMF_OTHER_MAJOR: &str = "NMF: other major";
+
+/// The node '1M-1NT: rebid the major'
+pub const ONE_M_ONE_NT_REBID_THE_MAJOR: &str = "1M-1NT: rebid the major";
+/// The node '1M-1NT: five-five game force'
+pub const ONE_M_ONE_NT_FIVE_FIVE_GAME_FORCE: &str = "1M-1NT: five-five game force";
+/// The node '1M-1NT: notrump invite'
+pub const ONE_M_ONE_NT_NOTRUMP_INVITE: &str = "1M-1NT: notrump invite";
+/// The node '1M-1NT: 2NT'
+pub const ONE_M_ONE_NT_TWO_NT: &str = "1M-1NT: 2NT";
+/// The node '2NT: three-card support'
+pub const TWO_NT_THREE_CARD_SUPPORT: &str = "2NT: three-card support";
+/// The node '2NT: relay'
+pub const TWO_NT_RELAY: &str = "2NT: relay";
+/// The node 'relay: six-card major'
+pub const RELAY_SIX_CARD_MAJOR: &str = "relay: six-card major";
+/// The node 'relay: second suit'
+pub const RELAY_SECOND_SUIT: &str = "relay: second suit";
+/// The node 'relay: 3NT'
+pub const RELAY_THREE_NT: &str = "relay: 3NT";
+/// The node '1m-1y: 2NT'
+pub const ONE_M_ONE_Y_TWO_NT: &str = "1m-1y: 2NT";
+/// The node 'new minor forcing'
+pub const NEW_MINOR_FORCING: &str = "new minor forcing";
+/// The node 'NMF: no major'
+pub const NMF_NO_MAJOR: &str = "NMF: no major";
 
 /// The node '1M-1NT: invite', for other blocks to follow
 pub const FORCING_NOTRUMP_INVITE: &str = "1M-1NT: invite";
@@ -76,7 +114,7 @@ const fn the_other_major(major: Suit) -> Suit {
 /// Partner's bids after which opener may find a fit in partner's last major
 ///
 /// Not after the jump raise: [`jumps`](super::jumps) places that game.
-const FIT_SHOWN: [&str; 4] = [SINGLE_RAISE, "Drury: 2M", "major 1-over-1", "2NT: three-card support"];
+const FIT_SHOWN: [&str; 4] = [SINGLE_RAISE, DRURY_TWO_M, MAJOR_ONE_OVER_ONE, TWO_NT_THREE_CARD_SUPPORT];
 
 fn opener_in_the_fit(name: &str, notes: &str, level: u8, strength: Pred) -> SuitedNode {
     GenericNode::new(name)
@@ -92,14 +130,14 @@ fn opener_in_the_fit(name: &str, notes: &str, level: u8, strength: Pred) -> Suit
 #[must_use]
 pub fn raise_to_two(bands: &Bands) -> SuitedNode {
     let bands = *bands;
-    opener_in_the_fit("raise to two in a fit", &format!("{} HCP with a fit in partner's major.", bands.minimum()), 2, bands.opener_minimum())
+    opener_in_the_fit(RAISE_TO_TWO_IN_A_FIT, &format!("{} HCP with a fit in partner's major.", bands.minimum()), 2, bands.opener_minimum())
 }
 
 /// 3 of the major, with a fit: 15-17, inviting
 #[must_use]
 pub fn opener_invites(bands: &Bands) -> SuitedNode {
     let bands = *bands;
-    opener_in_the_fit("opener invites in a fit", &format!("{} HCP with a fit: invites game.", bands.opener_invite), 3, bands.opener_invite())
+    opener_in_the_fit(OPENER_INVITES_IN_A_FIT, &format!("{} HCP with a fit: invites game.", bands.opener_invite), 3, bands.opener_invite())
         .invites(GAME)
 }
 
@@ -108,16 +146,16 @@ pub fn opener_invites(bands: &Bands) -> SuitedNode {
 
 /// Opener's 2-level rebids after 1M-1NT that aren't the reverse: 12-14,
 /// or 12-17 (mostly 12-14) for a second suit
-const AFTER_FORCING_NOTRUMP: [&str; 3] = [OTHER_MAJOR, BETTER_MINOR, "1M-1NT: rebid the major"];
+const AFTER_FORCING_NOTRUMP: [&str; 3] = [OTHER_MAJOR, BETTER_MINOR, ONE_M_ONE_NT_REBID_THE_MAJOR];
 
 /// Opener's rebids that limit the hand: to 14, or to 17 for the second
 /// suits after 1M-1NT, which responder invites over all the same
 const LIMITED: [&str; 8] = [
     WALSH_MAJOR,
-    "raise to two in a fit",
+    RAISE_TO_TWO_IN_A_FIT,
     OTHER_MAJOR,
     BETTER_MINOR,
-    "1M-1NT: rebid the major",
+    ONE_M_ONE_NT_REBID_THE_MAJOR,
     MINOR_NOTRUMP_REBID,
     MINOR_SECOND_SUIT,
     MINOR_REBID,
@@ -138,7 +176,7 @@ fn responder_in_the_fit(name: &str, notes: &str, level: u8, strength: Pred) -> S
 pub fn responder_invites(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     responder_in_the_fit(
-        "responder invites in a fit",
+        RESPONDER_INVITES_IN_A_FIT,
         &format!("{} HCP with a fit in a major: invites game. Opener accepts with {}.", bands.responder_invite, bands.accepting()),
         3,
         bands.responder_invite(),
@@ -228,7 +266,7 @@ pub fn reverse(bands: &Bands) -> FixedNode {
 #[must_use]
 pub fn rebid_the_major(bands: &Bands) -> SuitedNode {
     let bands = *bands;
-    GenericNode::new("1M-1NT: rebid the major")
+    GenericNode::new(ONE_M_ONE_NT_REBID_THE_MAJOR)
         .notes(format!("{} HCP with six or more in the major.", bands.minimum()))
         .available(after_forcing_notrump())
         .for_each_suit(SuitRole::Own)
@@ -271,7 +309,7 @@ pub fn minor_raise(bands: &Bands) -> SuitedNode {
 #[must_use]
 pub fn five_five(bands: &Bands) -> SuitedNode {
     let bands = *bands;
-    GenericNode::new("1M-1NT: five-five game force")
+    GenericNode::new(ONE_M_ONE_NT_FIVE_FIVE_GAME_FORCE)
         .notes(format!("{} HCP with 5+ in the suit bid as well as the major, as a jump: game forcing.", bands.game()))
         .available(after_forcing_notrump())
         .for_each_suit(SuitRole::Unbid)
@@ -284,7 +322,7 @@ pub fn five_five(bands: &Bands) -> SuitedNode {
 #[must_use]
 pub fn notrump_invite(bands: &Bands) -> FixedNode {
     let bands = *bands;
-    GenericNode::new("1M-1NT: notrump invite")
+    GenericNode::new(ONE_M_ONE_NT_NOTRUMP_INVITE)
         .notes(format!(
             "{} HCP without a major fit: opener passes with {}, bids 3NT with {}.",
             bands.responder_invite,
@@ -303,7 +341,7 @@ pub fn notrump_invite(bands: &Bands) -> FixedNode {
 #[must_use]
 pub fn strong_notrump_rebid(bands: &Bands) -> FixedNode {
     let bands = *bands;
-    GenericNode::new("1M-1NT: 2NT")
+    GenericNode::new(ONE_M_ONE_NT_TWO_NT)
         .notes(format!(
             "{} HCP, any shape, game forcing. Responder bids 3♣, or 3M with {} and 3+ support.",
             bands.game(),
@@ -319,14 +357,14 @@ pub fn strong_notrump_rebid(bands: &Bands) -> FixedNode {
 // After 1M-1NT-2NT
 
 fn after_strong_notrump() -> Available {
-    after(Role::Responder, &["1M-1NT: 2NT"])
+    after(Role::Responder, &[ONE_M_ONE_NT_TWO_NT])
 }
 
 /// 3 of opener's major, 3+: 11-12, game forcing
 #[must_use]
 pub fn strong_notrump_support(bands: &Bands) -> SuitedNode {
     let bands = *bands;
-    GenericNode::new("2NT: three-card support")
+    GenericNode::new(TWO_NT_THREE_CARD_SUPPORT)
         .notes(format!("{} HCP with 3+ cards in opener's major. Game is proven, so it forces.", bands.responder_invite))
         .available(after_strong_notrump())
         .for_each_suit(SuitRole::Partner)
@@ -339,7 +377,7 @@ pub fn strong_notrump_support(bands: &Bands) -> SuitedNode {
 /// 3♣: anything else, asking opener to describe
 #[must_use]
 pub fn strong_notrump_relay() -> FixedNode {
-    GenericNode::new("2NT: relay")
+    GenericNode::new(TWO_NT_RELAY)
         .notes("Every other hand: asks opener for a six-card major, or the second suit.")
         .available(after_strong_notrump())
         .bid(3, Strain::Clubs)
@@ -349,13 +387,13 @@ pub fn strong_notrump_relay() -> FixedNode {
 }
 
 fn after_relay() -> Available {
-    after(Role::Opener, &["2NT: relay"])
+    after(Role::Opener, &[TWO_NT_RELAY])
 }
 
 /// 3 of the opened major over the relay, 6+
 #[must_use]
 pub fn relay_six_cards() -> SuitedNode {
-    GenericNode::new("relay: six-card major")
+    GenericNode::new(RELAY_SIX_CARD_MAJOR)
         .notes("6+ cards in the opened major.")
         .available(after_relay())
         .for_each_suit(SuitRole::Own)
@@ -366,7 +404,7 @@ pub fn relay_six_cards() -> SuitedNode {
 /// The longest other suit over the relay, 4+, as cheaply as possible
 #[must_use]
 pub fn relay_second_suit() -> SuitedNode<[Suit; 2]> {
-    GenericNode::new("relay: second suit")
+    GenericNode::new(RELAY_SECOND_SUIT)
         .notes("A four-card or longer suit other than the opened major (not clubs), at the lowest level.")
         .available(after_relay())
         // Not clubs: the relay was 3♣, so they'd be shown at 4, past 3NT.
@@ -381,7 +419,7 @@ pub fn relay_second_suit() -> SuitedNode<[Suit; 2]> {
 /// 3NT over the relay: no six-card major and no second suit to show
 #[must_use]
 pub fn relay_notrump() -> FixedNode {
-    GenericNode::new("relay: 3NT")
+    GenericNode::new(RELAY_THREE_NT)
         .notes("Balanced, or clubs as the second suit: neither a six-card major nor a four-card red suit or other major.")
         .available(after_relay())
         .bid(3, Strain::Notrump)
@@ -396,7 +434,7 @@ pub fn relay_notrump() -> FixedNode {
 /// The "1m-1y" nodes serve 1♥-1♠ too: 1NT, 2NT, a second suit (a minor),
 /// and rebidding hearts at 2 or 3.
 fn after_minor_one_over_one() -> Available {
-    after(Role::Opener, &["major 1-over-1", "minor 1-over-1"]).and(opening_was(MINOR_OPENING).or(opening_bid("1H")))
+    after(Role::Opener, &[MAJOR_ONE_OVER_ONE, MINOR_ONE_OVER_ONE]).and(opening_was(MINOR_OPENING).or(opening_bid("1H")))
 }
 
 /// 1NT: 12-14 balanced, even with four spades
@@ -414,7 +452,7 @@ pub fn minor_notrump_rebid(bands: &Bands) -> FixedNode {
 #[must_use]
 pub fn minor_two_notrump_rebid(bands: &Bands) -> FixedNode {
     let bands = *bands;
-    GenericNode::new("1m-1y: 2NT")
+    GenericNode::new(ONE_M_ONE_Y_TWO_NT)
         .notes(format!("{} HCP without a fit, any shape: game forcing.", bands.game()))
         .available(after_minor_one_over_one())
         .bid(2, Strain::Notrump)
@@ -507,7 +545,7 @@ pub fn opener_splinter(bands: &Bands) -> SuitedNode<[Suit; 2]> {
             "{} HCP with 4+ of partner's major and a singleton or void in the suit bid, as a double jump: game forcing.",
             bands.opener_game_force
         ))
-        .available(after(Role::Opener, &["major 1-over-1"]).and(opening_was(MINOR_OPENING)))
+        .available(after(Role::Opener, &[MAJOR_ONE_OVER_ONE]).and(opening_was(MINOR_OPENING)))
         .for_each_suit(SuitRole::Unbid)
         .with_suit(SuitRole::PartnerLast)
         .bid_jump(2, SUIT)
@@ -526,7 +564,7 @@ pub fn diamond_raise_invite(bands: &Bands) -> FixedNode {
     let bands = *bands;
     GenericNode::new(DIAMOND_RAISE_INVITE)
         .notes(format!("{} HCP with 4+ diamonds: invites.", bands.opener_invite))
-        .available(after(Role::Opener, &["minor 1-over-1"]).and(opening_bid("1C")))
+        .available(after(Role::Opener, &[MINOR_ONE_OVER_ONE]).and(opening_bid("1C")))
         .bid(3, Strain::Diamonds)
         .when(all(vec![bands.opener_invite(), at_least(Suit::Diamonds, 4)]))
         .invites(Goal::NotrumpGame)
@@ -578,7 +616,7 @@ pub fn walsh_major(bands: &Bands) -> SuitedNode {
             "{} HCP with 4+ in the major, up the line: responder's 1♦ may hide a four-card major.",
             bands.minimum()
         ))
-        .available(after(Role::Opener, &["minor 1-over-1"]).and(opening_bid("1C")))
+        .available(after(Role::Opener, &[MINOR_ONE_OVER_ONE]).and(opening_bid("1C")))
         .for_each_suit(SuitRole::Major)
         .bid(1, SUIT)
         .when(move |suit| all(vec![bands.opener_minimum(), at_least(suit, 4)]))
@@ -614,9 +652,9 @@ pub fn walsh_raise() -> SuitedNode {
 /// picks 4M or 3NT.
 #[must_use]
 pub fn new_minor_forcing() -> SuitedNode<[Suit; 2]> {
-    GenericNode::new("new minor forcing")
+    GenericNode::new(NEW_MINOR_FORCING)
         .notes("Game values with 4 cards in the other major, or 5 in mine: game forcing, asks for a fit.")
-        .available(after(Role::Responder, &[MINOR_NOTRUMP_REBID, "1m-1y: 2NT"]))
+        .available(after(Role::Responder, &[MINOR_NOTRUMP_REBID, ONE_M_ONE_Y_TWO_NT]))
         .for_each_suit(SuitRole::Minor)
         .within(SuitRole::Unbid)
         .with_suit(SuitRole::Own)
@@ -640,7 +678,7 @@ fn nmf_answer(name: &str, partners: bool) -> SuitedNode {
             "{length}+ cards in {} major.",
             if partners { "partner's" } else { "the other" }
         ))
-        .available(after(Role::Opener, &["new minor forcing"]))
+        .available(after(Role::Opener, &[NEW_MINOR_FORCING]))
         .for_each_suit(role)
         .within(SuitRole::Major)
         .bid_cheapest(SUIT)
@@ -650,20 +688,20 @@ fn nmf_answer(name: &str, partners: bool) -> SuitedNode {
 /// The NMF answers: three of partner's major or four of the other
 #[must_use]
 pub fn nmf_answers() -> Vec<SuitedNode> {
-    vec![nmf_answer("NMF: three-card support", true), nmf_answer("NMF: other major", false)]
+    vec![nmf_answer(NMF_THREE_CARD_SUPPORT, true), nmf_answer(NMF_OTHER_MAJOR, false)]
 }
 
 /// 2NT over NMF: neither major works
 #[must_use]
 pub fn nmf_no_major() -> FixedNode {
-    GenericNode::new("NMF: no major")
+    GenericNode::new(NMF_NO_MAJOR)
         .notes("Neither three cards in partner's major nor four in the other.")
-        .available(after(Role::Opener, &["new minor forcing"]))
+        .available(after(Role::Opener, &[NEW_MINOR_FORCING]))
         .bid(2, Strain::Notrump)
         .when(always())
 }
 
-const NMF_ANSWERS: [&str; 2] = ["NMF: three-card support", "NMF: other major"];
+const NMF_ANSWERS: [&str; 2] = [NMF_THREE_CARD_SUPPORT, NMF_OTHER_MAJOR];
 
 // ---------------------------------------------------------------------------
 
@@ -711,19 +749,19 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::prefer("hearts before rebidding six spades", &[OTHER_MAJOR], &["1M-1NT: rebid the major"]),
+        Discriminator::prefer("hearts before rebidding six spades", &[OTHER_MAJOR], &[ONE_M_ONE_NT_REBID_THE_MAJOR]),
         Discriminator::prefer("hearts or the reverse before the better minor", &[OTHER_MAJOR, REVERSE], &[BETTER_MINOR]),
-        Discriminator::prefer("five-five before 2NT", &["1M-1NT: five-five game force"], &["1M-1NT: 2NT"]),
-        Discriminator::prefer("support before the relay", &["2NT: three-card support"], &["2NT: relay"]),
-        Discriminator::in_order(&["relay: six-card major", "relay: second suit", "relay: 3NT"])
+        Discriminator::prefer("five-five before 2NT", &[ONE_M_ONE_NT_FIVE_FIVE_GAME_FORCE], &[ONE_M_ONE_NT_TWO_NT]),
+        Discriminator::prefer("support before the relay", &[TWO_NT_THREE_CARD_SUPPORT], &[TWO_NT_RELAY]),
+        Discriminator::in_order(&[RELAY_SIX_CARD_MAJOR, RELAY_SECOND_SUIT, RELAY_THREE_NT])
             .named("relay: six cards, then a second suit, then 3NT"),
         Discriminator::in_order(&[
             OPENER_SPLINTER,
-            "raise to two in a fit",
-            "opener invites in a fit",
+            RAISE_TO_TWO_IN_A_FIT,
+            OPENER_INVITES_IN_A_FIT,
             "opener bids game in a fit",
             MINOR_NOTRUMP_REBID,
-            "1m-1y: 2NT",
+            ONE_M_ONE_Y_TWO_NT,
             MINOR_REVERSE,
             MINOR_SECOND_SUIT,
             MINOR_SECOND_SUIT_JUMP,
@@ -736,7 +774,7 @@ pub fn discriminators() -> Vec<Discriminator> {
             (Call::Bid(x), Call::Bid(y)) if x < y => always(),
             _ => never(),
         }),
-        Discriminator::prefer("a major before notrump", &NMF_ANSWERS, &["NMF: no major"]),
+        Discriminator::prefer("a major before notrump", &NMF_ANSWERS, &[NMF_NO_MAJOR]),
         Discriminator::prefer(
             "Walsh: opener's four-card major first",
             &[WALSH_MAJOR],

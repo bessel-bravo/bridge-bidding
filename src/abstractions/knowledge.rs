@@ -4,7 +4,6 @@
 //! if every one satisfies it, denied if none does, and open otherwise.  This
 //! works the same way for every abstraction and every seat.
 
-use super::abstraction::Abstraction;
 use super::fit::{FIT_LENGTH, SidedFit};
 use super::state::{MAX_HCP, StateSet, Summary, Universe};
 use super::vocabulary::{at_least, hcp};
@@ -47,17 +46,6 @@ impl fmt::Display for Status {
     }
 }
 
-/// The status of each class of an abstraction among the possible hands
-#[must_use]
-pub fn class_statuses(abstraction: &Abstraction, possible: &StateSet, universe: &Universe) -> Vec<Status> {
-    (0..abstraction.classes.len())
-        .map(|class| {
-            let members = universe.set_where(|state| abstraction.classify(state) == Some(class));
-            Status::of(possible, &members)
-        })
-        .collect()
-}
-
 /// The range of combined HCP between two sets of hands
 #[must_use]
 pub fn combined_hcp(a: &StateSet, b: &StateSet, universe: &Universe) -> Option<(u8, u8)> {
@@ -88,12 +76,6 @@ pub fn fit(suit: Suit) -> Pred {
 #[must_use]
 pub fn game_values() -> Pred {
     named("game values", crate::constraint::partnership(PairFact::GameValues, Status::Proven))
-}
-
-/// No major fit is proven yet
-#[must_use]
-pub fn no_major_fit() -> Pred {
-    named("no major fit", all(vec![not(fit(Suit::Spades)), not(fit(Suit::Hearts))]))
 }
 
 /// The suit is an acceptable part score, given this hand and what partner

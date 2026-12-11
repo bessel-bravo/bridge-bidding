@@ -1,13 +1,14 @@
 //! Leo's weak twos: the multi 2♦, and 5-4s in the majors.
 
-use bridge_bidding::abstractions::state::{HandState, Universe};
+use crate::common::*;
+use bridge_bidding::abstractions::state::HandState;
 use bridge_bidding::system::calls;
-use bridge_bidding::system::compile::compile;
-use bridge_bidding::systems::leo_standard as mine;
+use bridge_bidding::blocks::weak_twos::responses::MULTI_MINIMUM_THREE_HEARTS;
+use bridge_bidding::blocks::weak_twos::responses::MULTI_MINIMUM_THREE_SPADES;
+use bridge_bidding::blocks::games::NOTRUMP_GRAND_SLAM;
 
 fn open(hand: &str) -> String {
-    let universe = Universe::new();
-    let system = compile(&mine::authored(), &universe).system;
+    let system = &compiled().system;
     let state = HandState::of(hand.parse().unwrap()).unwrap();
     system.choose(&calls(""), &state).unwrap().call.to_string()
 }
@@ -47,8 +48,7 @@ fn twenty_two_balanced_opens_the_multi() {
 }
 
 fn choose(auction: &str, hand: &str) -> String {
-    let universe = Universe::new();
-    let system = compile(&mine::authored(), &universe).system;
+    let system = &compiled().system;
     let state = HandState::of(hand.parse().unwrap()).unwrap();
     system.choose(&calls(auction), &state).unwrap().call.to_string()
 }
@@ -76,8 +76,8 @@ fn opener_answers_the_ask_by_suit_and_range() {
 
 #[test]
 fn two_hearts_is_pass_or_correct_except_with_longer_diamonds() {
-    use bridge_bidding::prove::check_pass_or_correct;
-    let checks = check_pass_or_correct(&mine::authored(), &Universe::new());
+    
+    let checks = check_pass_or_correct_in(&CONTEXT);
     let first = checks.iter().find(|check| check.auction == calls("2D P")).unwrap();
     // Known false: 6+ hearts and 7 diamonds passes 2♥.  Wow, so it may not matter.
     let error = first.outcome.clone().unwrap_err();
@@ -89,9 +89,8 @@ fn two_hearts_is_pass_or_correct_except_with_longer_diamonds() {
 /// through the generic notrump grand slam (37+ proven opposite 15+)
 #[test]
 fn opener_always_answers_the_ask() {
-    use bridge_bidding::prove::falls_back_to_pass;
-    let universe = Universe::new();
-    let found = falls_back_to_pass(&mine::authored(), &universe, &["notrump grand slam"]);
+    
+    let found = falls_back_to_pass_in(&CONTEXT, &[NOTRUMP_GRAND_SLAM]);
     assert!(found.iter().all(|(auction, _)| *auction != calls("2D P 2N P")), "{found:?}");
     assert_eq!(choose("2D P 2N P", "AKQ2.AK2.KQ2.J32"), "7NT");
 }
@@ -110,13 +109,11 @@ fn the_strong_arm_is_system_on() {
 /// the games take every hand (a 17 used to fall between them and pass 3♣)
 #[test]
 fn responder_never_passes_the_artificial_answers() {
-    use bridge_bidding::prove::falls_back_to_pass;
-    let universe = Universe::new();
-    let found = falls_back_to_pass(&mine::authored(), &universe, &["multi minimum: 3♥", "multi minimum: 3♠"]);
+    
+    let found = falls_back_to_pass_in(&CONTEXT, &[MULTI_MINIMUM_THREE_HEARTS, MULTI_MINIMUM_THREE_SPADES]);
     assert_eq!(found, Vec::new());
 
-    let universe = Universe::new();
-    let system = compile(&mine::authored(), &universe).system;
+    let system = &compiled().system;
     let state = HandState::of("Q76.982.AKQT.KQJ".parse().unwrap()).unwrap();
     assert_eq!(system.choose(&calls("2D P 2N P 3C P"), &state).unwrap().call.to_string(), "3♥"); // 17
 }

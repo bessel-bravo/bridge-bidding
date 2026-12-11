@@ -21,6 +21,13 @@ use crate::system::available::{Available, last_bid_was};
 use crate::system::view::Who;
 use contract_bridge::{Strain, Suit};
 
+/// The node 'Stayman: no major'
+pub const STAYMAN_NO_MAJOR: &str = "Stayman: no major";
+/// The node 'Stayman: hearts'
+pub const STAYMAN_HEARTS: &str = "Stayman: hearts";
+/// The node 'Stayman: spades'
+pub const STAYMAN_SPADES: &str = "Stayman: spades";
+
 /// The node 'transfer', for other blocks to follow
 pub const TRANSFER: &str = "transfer";
 /// The node 'transfer completion', for other blocks to follow
@@ -64,13 +71,13 @@ fn stayman_reply(stayman: &[&str], name: &str, strain: Strain, when: Pred) -> Fi
 #[must_use]
 pub fn stayman_replies(stayman: &[&str]) -> Vec<FixedNode> {
     vec![
-        stayman_reply(stayman, "Stayman: no major", Strain::Diamonds, not(four_card_major()))
+        stayman_reply(stayman, STAYMAN_NO_MAJOR, Strain::Diamonds, not(four_card_major()))
             .notes("No 4-card major.")
             .artificial(),
         stayman_reply(stayman, "Stayman: hearts", Strain::Hearts, at_least(Suit::Hearts, 4)).notes("4+ hearts."),
         stayman_reply(
             stayman,
-            "Stayman: spades",
+            STAYMAN_SPADES,
             Strain::Spades,
             all(vec![at_least(Suit::Spades, 4), not(at_least(Suit::Hearts, 4))]),
         )
