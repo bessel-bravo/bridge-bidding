@@ -44,6 +44,8 @@ Usage: bridge-bidding [--system NAME] <COMMAND>
   bridge-bidding games            Report how the bidding reaches or misses major, notrump and forced games (indicative)
   bridge-bidding deals <COUNT> [SEED]
                                   Bid random deals, North dealing
+  bridge-bidding frequency [COUNT] [SEED]
+                                  How often random deals use each generic node (default 1000 deals, seed 1)
   bridge-bidding bid <HAND> [CALL...]
                                   Choose a call for a hand after these calls
   bridge-bidding practice [SEED] [--silent]  Bid as South; N, E and W bid the system (--silent: E-W pass).
@@ -87,6 +89,9 @@ fn main() -> ExitCode {
         ["bid", hand, ref calls @ ..] => print_bid(hand, calls),
         ["deals", count] => print_deals(count, None),
         ["deals", count, seed] => print_deals(count, Some(seed)),
+        ["frequency"] => print_frequency("1000", "1"),
+        ["frequency", count] => print_frequency(count, "1"),
+        ["frequency", count, seed] => print_frequency(count, seed),
         ["practice"] => practice::practice(None, false),
         ["practice", "--silent"] => practice::practice(None, true),
         ["practice", seed] => practice::practice(Some(seed), false),
@@ -539,6 +544,73 @@ fn print_deals(count: &str, seed: Option<&str>) -> Result<ExitCode, Box<dyn Erro
         for reason in reasons {
             println!("  {reason}");
         }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Bid random deals as `deals` does and count how often each generic node
+/// makes a call.  A call several nodes share credits every node naming it.
+fn print_frequency(count: &str, seed: &str) -> Result<ExitCode, Box<dyn Error>> {
+    use std::collections::{HashMap, HashSet};
+    const UNAUTHORED: &str = "unauthored pass";
+    let count: usize = count.parse()?;
+    let seed: u64 = seed.parse()?;
+    let mut rng = StdRng::seed_from_u64(seed);
+    let loaded = Loaded::mine();
+    let rules: HashMap<(&[Call], Call), &bridge_bidding::system::Rule> = loaded
+        .system
+        .positions
+        .iter()
+        .flat_map(|position| position.rules.iter().map(|rule| ((position.auction.as_slice(), rule.call), rule)))
+        .collect();
+
+    // name -> (deals using it, total uses)
+    let mut tally: HashMap<String, (usize, usize)> = HashMap::new();
+    for _ in 0..count {
+        let mut board = Board::new(Seat::North, AbsoluteVulnerability::NONE, full_deal(&mut rng));
+        let mut used = HashSet::new();
+        while let Some(seat) = board.to_act() {
+            let calls = board.auction.to_vec();
+            let state = HandState::of(board.deal[seat])?;
+            let position = loaded.flat_at(&calls);
+            let call = position.as_ref().and_then(|position| position.choose(&state)).map_or(Call::Pass, |branch| branch.call);
+            // The nodes whose own condition this hand meets, where the rule
+            // keeps them; else every node naming the call, or the pass's record.
+            let rule = rules.get(&(calls.as_slice(), call));
+            let met: Vec<&str> = rule
+                .map(|rule| rule.why.iter().filter(|why| why.eligible.holds(&state)).map(|why| why.node.as_str()).collect())
+                .unwrap_or_default();
+            let origin = rule
+                .and_then(|rule| rule.origin.as_deref())
+                .or_else(|| loaded.passes.get(&calls).map(|record| record.origin.as_str()))
+                .unwrap_or(UNAUTHORED);
+            let nodes: Vec<&str> =
+                if met.is_empty() { origin.split(bridge_bidding::system::ORIGIN_SEPARATOR).collect() } else { met };
+            for node in nodes {
+                tally.entry(node.to_owned()).or_default().1 += 1;
+                used.insert(node.to_owned());
+            }
+            board.auction.try_push(call)?;
+        }
+        for node in used {
+            tally.entry(node).or_default().0 += 1;
+        }
+    }
+
+    let mut rows: Vec<(String, usize, usize)> = tally.iter().map(|(name, &(deals, uses))| (name.clone(), deals, uses)).collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)).then(a.0.cmp(&b.0)));
+    println!("{count} deals, North dealing, nobody vulnerable (seed {seed})");
+    println!("{:>6} {:>7} {:>6}  node", "deals", "share", "uses");
+    for (name, deals, uses) in &rows {
+        #[allow(clippy::cast_precision_loss)]
+        let share = 100.0 * *deals as f64 / count.max(1) as f64;
+        println!("{deals:>6} {share:>6.1}% {uses:>6}  {name}");
+    }
+    let never: Vec<&str> =
+        loaded.authored.nodes.iter().map(|node| node.name.as_str()).filter(|name| !tally.contains_key(*name)).collect();
+    println!("\nNever used ({} of {} nodes):", never.len(), loaded.authored.nodes.len());
+    for name in never {
+        println!("  {name}");
     }
     Ok(ExitCode::SUCCESS)
 }
