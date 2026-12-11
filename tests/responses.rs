@@ -11,7 +11,7 @@ use bridge_bidding::system::author::MAJORS;
 use bridge_bidding::system::author::{Authored, Forcing, GenericNode};
 use bridge_bidding::system::available::{has_bid, opening_was, role};
 use bridge_bidding::system::compile::compile;
-use bridge_bidding::systems::leo_standard::opening::{self, opening_length};
+use bridge_bidding::blocks::constructive::openings::{self as opening, opening_length};
 use bridge_bidding::system::view::{Role, Who};
 use bridge_bidding::system::calls;
 use bridge_bidding::systems::leo_standard as mine;
@@ -31,8 +31,16 @@ fn offered(auction: &str) -> BTreeSet<(String, String)> {
         .rules
         .iter()
         .filter_map(|rule| Some((rule.origin.clone()?, rule.call.to_string())))
-        .filter(|(origin, _)| origin != "default pass")
+        // The generic passes (to play, say) aren't responses.
+        .filter(|(origin, _)| !origin.split(" / ").all(generic_pass))
         .collect()
+}
+
+/// A pass every position may have: one of the generic passes, or none named
+fn generic_pass(node: &str) -> bool {
+    use bridge_bidding::blocks::passes;
+    use bridge_bidding::system::compile::{NO_PASS, UNAUTHORED_PASS};
+    passes::nodes().iter().any(|pass| pass.name == node) || [NO_PASS, UNAUTHORED_PASS].contains(&node)
 }
 
 fn calls_from(auction: &str, node: &str) -> BTreeSet<String> {
@@ -48,9 +56,9 @@ fn set(calls: &[&str]) -> BTreeSet<String> {
 }
 
 #[test]
-fn opening_length_is_five_in_a_major_four_in_diamonds_two_in_clubs() {
+fn opening_length_is_five_in_a_major_three_in_a_minor() {
     let lengths = [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs].map(opening_length);
-    assert_eq!(lengths, [5, 5, 4, 2]);
+    assert_eq!(lengths, [5, 5, 3, 3]);
 }
 
 #[test]
@@ -158,8 +166,8 @@ fn forcing_bids_without_continuations_are_caught_by_outcome() {
 
 #[test]
 fn a_forcing_bid_without_the_points_is_caught() {
-    let mut nodes = opening::nodes();
-    nodes.extend(bridge_bidding::systems::conventions::weak_twos::natural().nodes);
+    let mut nodes = opening::nodes(&opening::Params::default());
+    nodes.extend(bridge_bidding::blocks::weak_twos::openings::natural(&bridge_bidding::blocks::weak_twos::openings::Params::default()).nodes);
     nodes.push(
         GenericNode::new("weak forcing raise")
             .available(role(Role::Responder).and(opening_was("weak opening")).and(!has_bid(Who::Me)))

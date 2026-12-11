@@ -10,18 +10,20 @@ use bridge_bidding::prove::{Assertion, assert_proves};
 use bridge_bidding::system::compile::compile;
 use bridge_bidding::system::author::Authored;
 use bridge_bidding::system::calls;
-use bridge_bidding::systems::leo_standard::{self as mine, major_responses, opening};
+use bridge_bidding::blocks::constructive::strength::Bands;
+use bridge_bidding::blocks::constructive::{major_responses, openings as opening};
+use bridge_bidding::systems::leo_standard as mine;
 use contract_bridge::Suit;
 use contract_bridge::auction::Call;
 
 /// The openings with the raises, 1NT forcing and Jacoby, and nothing else
 fn majors_only() -> Authored {
-    let mut nodes = opening::nodes();
+    let mut nodes = opening::nodes(&opening::Params::default());
     nodes.extend([
-        major_responses::single_raise().into(),
-        major_responses::jump_raise().into(),
-        major_responses::notrump_response().into(),
-        major_responses::jacoby_two_notrump().into(),
+        major_responses::single_raise(&Bands::default()).into(),
+        major_responses::jump_raise(&Bands::default()).into(),
+        major_responses::notrump_response(&Bands::default()).into(),
+        major_responses::jacoby_two_notrump(&Bands::default()).into(),
     ]);
     Authored::new(nodes, opening::discriminators())
 }
@@ -118,7 +120,7 @@ fn the_notrump_response_proves_six_to_twelve() {
 
 #[test]
 fn every_response_node_carries_notes() {
-    for node in bridge_bidding::systems::leo_standard::major_responses::nodes() {
+    for node in bridge_bidding::blocks::constructive::major_responses::nodes(&Bands::default()) {
         assert!(!node.notes().is_empty(), "{}", node.name);
     }
 }

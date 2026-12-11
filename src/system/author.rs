@@ -69,6 +69,9 @@ pub enum SuitRole {
     CheapestAtMost(u8),
     /// The suit of the contract so far, if it's a suit
     Contract,
+    /// The major both partners have shown 8+ cards in between them (with
+    /// both, the longer, then spades)
+    AgreedMajor,
 }
 
 impl SuitRole {
@@ -104,6 +107,7 @@ impl SuitRole {
                 })
                 .collect(),
             Self::Contract => view.contract.and_then(|bid| bid.strain.suit()).into_iter().collect(),
+            Self::AgreedMajor => view.agreed_major().into_iter().collect(),
             Self::CheapestAtMost(level) => {
                 Suit::DESC.into_iter().filter(|&suit| cheapest_level(view, suit).is_some_and(|at| at <= level)).collect()
             }
@@ -209,12 +213,30 @@ impl SuitDiscriminator {
     pub fn lower_ranking() -> Self {
         Self::new("lower-ranking suit", |x, y| if x < y { always() } else { never() })
     }
+
+    /// Between minors of equal length, the better minor: diamonds with
+    /// four or more, else clubs (agreed 2026-12-10)
+    #[must_use]
+    pub fn better_minor() -> Self {
+        Self::new("better minor", |x, y| match (x, y) {
+            (Suit::Diamonds, Suit::Clubs) => crate::abstractions::vocabulary::at_least(Suit::Diamonds, 4),
+            (Suit::Clubs, Suit::Diamonds) => not(crate::abstractions::vocabulary::at_least(Suit::Diamonds, 4)),
+            _ => never(),
+        })
+    }
 }
 
 /// Longest suit first; with equal length, the higher-ranking
 #[must_use]
 pub fn longest_then_higher() -> Vec<SuitDiscriminator> {
     vec![SuitDiscriminator::longest(), SuitDiscriminator::higher_ranking()]
+}
+
+/// Longest suit first; with equal minors, the better minor (diamonds at
+/// four or more, else clubs); otherwise the higher-ranking
+#[must_use]
+pub fn longest_then_better_minor() -> Vec<SuitDiscriminator> {
+    vec![SuitDiscriminator::longest(), SuitDiscriminator::better_minor(), SuitDiscriminator::higher_ranking()]
 }
 
 /// The suits a generic node binds, each from a role: a suit, or several
@@ -409,6 +431,52 @@ struct Extra {
     /// Only names the pass where other bids are on offer: never makes a
     /// position on its own
     label: bool,
+    /// Reads the key-card layer: compiled there, and its calls keep the
+    /// line there
+    key_cards: bool,
+    /// What a pass node's pass means
+    pass_kind: Option<PassKind>,
+    /// Only names the pass where no bid is on offer
+    nothing_else: bool,
+}
+
+/// What a pass means (agreed 2026-12-08).  Every pass is one of these: a
+/// pass no node names is unauthored, and reported
+/// ([`crate::system::compile::Compiled::passes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PassKind {
+    /// Passed on purpose where the system has nothing better yet, and the
+    /// node says why: no defence to notrump yet, no development coded
+    Authored,
+    /// Partner's natural, non-forcing bid, or nobody has opened: we'd rather
+    /// play it than pay for the development on offer.  Only where some bid
+    /// is on offer.
+    ToPlay,
+    /// The opponents made the last call, and we can't afford the competing
+    /// bids on offer.  Only where some bid is on offer.
+    CantCompete,
+    /// Partner has doubled their contract, and we defend it
+    Punitive,
+}
+
+impl PassKind {
+    /// Whether this kind names a pass only where some bid is on offer: a
+    /// pass to play or not competing declines something
+    #[must_use]
+    pub const fn declines(self) -> bool {
+        matches!(self, Self::ToPlay | Self::CantCompete)
+    }
+}
+
+impl core::fmt::Display for PassKind {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Authored => "authored",
+            Self::ToPlay => "to play",
+            Self::CantCompete => "can't compete",
+            Self::Punitive => "punitive",
+        })
+    }
 }
 
 /// A generic node before its bid is chosen
@@ -506,6 +574,18 @@ impl GenericNode {
         self.extra.preemptive
     }
 
+    /// Whether this node reads the key-card layer
+    #[must_use]
+    pub const fn reads_key_cards(&self) -> bool {
+        self.extra.key_cards
+    }
+
+    /// What this node's pass means, if it passes
+    #[must_use]
+    pub const fn pass_kind(&self) -> Option<PassKind> {
+        self.extra.pass_kind
+    }
+
     /// Where this node is available
     #[must_use]
     pub const fn availability(&self) -> &Available {
@@ -587,6 +667,8 @@ impl GenericNode {
             Bound {
                 node: self.name.clone(),
                 label: self.extra.label,
+                pass_kind: self.extra.pass_kind,
+                nothing_else: self.extra.nothing_else,
                 suits,
                 call,
                 forcing: self.forcing,
@@ -684,10 +766,12 @@ impl NodeStart {
         self.make(Level::At(0), Target::Double)
     }
 
-    /// Pass, on purpose: it shares the position's default pass
+    /// Pass, on purpose, meaning this: it shares the position's pass
     #[must_use]
-    pub fn pass(self) -> FixedNode {
-        self.make(Level::At(0), Target::Pass)
+    pub fn pass(self, kind: PassKind) -> FixedNode {
+        let mut node = self.make(Level::At(0), Target::Pass);
+        node.extra.pass_kind = Some(kind);
+        node
     }
 
     fn bid_at(self, level: Level, strain: Strain) -> FixedNode {
@@ -761,10 +845,13 @@ impl<B: Binding> GenericStart<B> {
         self.bid_at(Level::At(0), Target::Double)
     }
 
-    /// Pass on purpose, once per binding: a penalty pass binding their suit, say
+    /// Pass on purpose, once per binding, meaning this: a penalty pass
+    /// binding their suit, say
     #[must_use]
-    pub fn pass(self) -> SuitedNode<B> {
-        self.bid_at(Level::At(0), Target::Pass)
+    pub fn pass(self, kind: PassKind) -> SuitedNode<B> {
+        let mut node = self.bid_at(Level::At(0), Target::Pass);
+        node.extra.pass_kind = Some(kind);
+        node
     }
 
     fn bid_at(self, level: Level, target: Target) -> SuitedNode<B> {
@@ -936,6 +1023,14 @@ impl<B: Binding> SuitedNode<B> {
         self.extra.stops_their_suits = true;
         self
     }
+
+    /// Reads key cards (the key-card layer): positions where it's on offer
+    /// are compiled in that layer, and its calls keep the line there
+    #[must_use]
+    pub const fn key_cards(mut self) -> Self {
+        self.extra.key_cards = true;
+        self
+    }
 }
 
 impl FixedNode {
@@ -1076,6 +1171,14 @@ impl FixedNode {
         self
     }
 
+    /// Reads key cards (the key-card layer): positions where it's on offer
+    /// are compiled in that layer, and its calls keep the line there
+    #[must_use]
+    pub const fn key_cards(mut self) -> Self {
+        self.extra.key_cards = true;
+        self
+    }
+
     /// A deliberate pass that only names the default pass where other bids
     /// are on offer, and never makes a position on its own: for passes
     /// everywhere in a large region (the messy auction), where recording
@@ -1083,6 +1186,16 @@ impl FixedNode {
     #[must_use]
     pub const fn label(mut self) -> Self {
         self.extra.label = true;
+        self
+    }
+
+    /// A deliberate pass that names the pass only where no bid is on offer
+    /// and no other node names it (no development coded, say): a label that
+    /// never names a pass beside other bids or passes
+    #[must_use]
+    pub const fn nothing_else(mut self) -> Self {
+        self.extra.label = true;
+        self.extra.nothing_else = true;
         self
     }
 }
@@ -1160,6 +1273,10 @@ pub struct Bound {
     pub node: String,
     /// Whether its node only names the pass where other bids are on offer
     pub label: bool,
+    /// What its pass means, for a pass node
+    pub pass_kind: Option<PassKind>,
+    /// Whether it names the pass only where no bid is on offer
+    pub nothing_else: bool,
     /// The suits it was bound to, in order; none for a fixed bid
     pub suits: Vec<Suit>,
     /// The call
@@ -1341,6 +1458,18 @@ impl Discriminator {
             name: name.into(),
             scope: Scope::Between(names(winners), names(losers)),
             beats: Arc::new(move |x, _| if preferred.contains(&x.node) { always() } else { never() }),
+        }
+    }
+
+    /// These beat every node not named: for bids that come before anything
+    /// else, like a slam ask
+    #[must_use]
+    pub fn first(name: impl Into<String>, winners: &[&str]) -> Self {
+        let first = names(winners);
+        Self {
+            name: name.into(),
+            scope: Scope::AnyOver(names(winners)),
+            beats: Arc::new(move |x, _| if first.contains(&x.node) { always() } else { never() }),
         }
     }
 

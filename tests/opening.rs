@@ -9,13 +9,13 @@ use bridge_bidding::prove::{Assertion, assert_proves};
 use bridge_bidding::system::author::Authored;
 use bridge_bidding::system::compile::{Ambiguity, ambiguity, compile};
 use bridge_bidding::system::calls;
-use bridge_bidding::systems::leo_standard::opening;
+use bridge_bidding::blocks::constructive::openings as opening;
 use contract_bridge::Suit;
 use contract_bridge::auction::Call;
 
 /// Leo's openings, with natural weak twos
 fn authored() -> bridge_bidding::system::author::Authored {
-    opening::authored().with(bridge_bidding::systems::conventions::weak_twos::natural())
+    opening::package(&opening::Params::default()).with(bridge_bidding::blocks::weak_twos::openings::natural(&bridge_bidding::blocks::weak_twos::openings::Params::default()))
 }
 
 
@@ -60,8 +60,10 @@ fn each_node_allows_exactly_its_definition() {
 
     assert_eq!(*hands(&report, "1S"), length(Suit::Spades, 5));
     assert_eq!(*hands(&report, "1H"), length(Suit::Hearts, 5));
-    assert_eq!(*hands(&report, "1D"), length(Suit::Diamonds, 4));
-    assert_eq!(*hands(&report, "1C"), length(Suit::Clubs, 2));
+    // Every minor of three or more is eligible: the better minor is chosen
+    // between them by a suit discriminator.
+    assert_eq!(*hands(&report, "1D"), length(Suit::Diamonds, 3));
+    assert_eq!(*hands(&report, "1C"), length(Suit::Clubs, 3));
     assert_eq!(
         *hands(&report, "1N"),
         universe.set_where(|s| (15..=17).contains(&s.hcp) && s.shape() == ShapeClass::Balanced)
@@ -141,7 +143,8 @@ fn pass_proves_eleven_or_fewer() {
 
 #[test]
 fn every_hand_with_opening_strength_opens() {
-    // With 2+ clubs enough for 1♣, even 4=4=3=2 has an opening.  Natural weak
+    // Without a five-card major, a hand has a three-card minor (4=4=3=2 opens
+    // 1♦ on three).  Natural weak
     // twos are in diamonds, hearts and spades only.
     let universe = Universe::new();
     let report = report(&universe);
@@ -152,7 +155,7 @@ fn every_hand_with_opening_strength_opens() {
 fn the_tie_breakers_are_needed_for_determinism() {
     for name in [
         "major opening: higher-ranking suit",
-        "minor opening: higher-ranking suit",
+        "minor opening: better minor",
         "weak opening: higher-ranking suit",
         "1NT opening > 2NT opening > strong 2♣ > major opening > minor opening",
     ] {
@@ -210,4 +213,17 @@ fn typical_hands_open_as_expected() {
     assert_eq!(open("AK3.Q32.Q2.K5432"), "1♣"); // 5 clubs beat 2 diamonds
     assert_eq!(open("KQJ432.32.32.432"), "2♠");
     assert_eq!(open("KQJ432.2.QJ5432."), "2♠"); // 6-6: higher-ranking
+}
+
+/// A block's numbers are its parameters: a weak notrump opens 1NT with
+/// 12-14 instead of a one-level suit
+#[test]
+fn a_weak_notrump_is_a_parameter() {
+    let universe = Universe::new();
+    let weak = opening::Params { one_notrump: bridge_bidding::abstractions::vocabulary::Points::range(12, 14), ..opening::Params::default() };
+    let system = compile(&opening::package(&weak), &universe).system;
+    let state = HandState::of("KQ2.Q32.KJ32.Q32".parse().unwrap()).unwrap(); // 13, balanced
+    assert_eq!(system.choose(&[], &state).unwrap().call.to_string(), "1NT");
+    let standard = compile(&opening::package(&opening::Params::default()), &universe).system;
+    assert_eq!(standard.choose(&[], &state).unwrap().call.to_string(), "1♦");
 }

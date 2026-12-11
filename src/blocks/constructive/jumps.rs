@@ -10,9 +10,10 @@
 //! Responder accepts through the generic games (24 proven opposite an
 //! invitation: 6-7), and otherwise signs off in 3M over 2NT or 3m.
 
-use super::major_games::after;
+use crate::system::available::after;
 use crate::abstractions::knowledge::{fit, game_values};
-use crate::abstractions::vocabulary::{at_least, hcp};
+use super::strength::Bands;
+use crate::abstractions::vocabulary::at_least;
 use crate::constraint::{all, not};
 use crate::system::author::{
     Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher,
@@ -20,63 +21,81 @@ use crate::system::author::{
 use crate::system::goal::Goal;
 use crate::system::view::Role;
 use contract_bridge::{Strain, Suit};
+use crate::blocks::constructive::responses::PREEMPTIVE_MAJOR;
 
 fn after_preempt() -> crate::system::available::Available {
-    after(Role::Opener, &["pre-emptive major"])
+    after(Role::Opener, &[PREEMPTIVE_MAJOR])
 }
 
 /// 3M: 18-19 with a fit, inviting
 #[must_use]
-pub fn preempt_raise() -> SuitedNode {
+pub fn preempt_raise(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("pre-empt: 3M")
-        .notes("18-19 HCP with two or more in partner's major: invites.")
+        .notes(format!("{} HCP with two or more in partner's major: invites.", bands.opener_game_force))
         .available(after_preempt())
         .for_each_suit(SuitRole::PartnerLast)
         .bid(3, SUIT)
-        .when(|suit| all(vec![hcp(18..=19), fit(suit)]))
+        .when(move |suit| all(vec![bands.opener_game_force.hands(), fit(suit)]))
         .invites(Goal::MajorGame)
 }
 
 /// 3m: 18-19, no fit, five or more in the minor
 #[must_use]
-pub fn preempt_minor() -> SuitedNode<[Suit; 2]> {
+pub fn preempt_minor(bands: &Bands) -> SuitedNode<[Suit; 2]> {
+    let bands = *bands;
     GenericNode::new("pre-empt: 3m")
-        .notes("18-19 HCP without a fit, and five or more in the minor bid (so 5-4 or 6+): invites.")
+        .notes(format!(
+            "{} HCP without a fit, and five or more in the minor bid (so 5-4 or 6+): invites.",
+            bands.opener_game_force
+        ))
         .available(after_preempt())
         .for_each_suit(SuitRole::Minor)
         .with_suit(SuitRole::PartnerLast)
         .bid(3, SUIT)
-        .when(|[minor, major]| all(vec![hcp(18..=19), not(fit(major)), at_least(minor, 5)]))
+        .when(move |[minor, major]| all(vec![bands.opener_game_force.hands(), not(fit(major)), at_least(minor, 5)]))
         .discriminate_suits(longest_then_higher())
         .invites(Goal::NotrumpGame)
 }
 
 /// 2NT: any other 18-19, inviting
 #[must_use]
-pub fn preempt_notrump() -> FixedNode {
+pub fn preempt_notrump(bands: &Bands) -> FixedNode {
+    let bands = *bands;
     GenericNode::new("pre-empt: 2NT")
-        .notes("18-19 HCP without a fit or a minor to show: invites.")
+        .notes(format!("{} HCP without a fit or a minor to show: invites.", bands.opener_game_force))
         .available(after_preempt())
         .bid(2, Strain::Notrump)
-        .when(hcp(18..=19))
+        .when(bands.opener_game_force.hands())
         .invites(Goal::NotrumpGame)
 }
 
 /// 3M over 2NT or 3m: without game values, back to the six-card major
 #[must_use]
-pub fn preempt_sign_off() -> SuitedNode {
+pub fn preempt_sign_off(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("pre-empt: sign off")
-        .notes("Without game values (5 opposite 18-19): 3 of my major.")
+        .notes(format!(
+            "Without game values ({} opposite {}): 3 of my major.",
+            bands.preemptive_major.min,
+            bands.opener_game_force
+        ))
         .available(after(Role::Responder, &["pre-empt: 2NT", "pre-empt: 3m"]))
         .for_each_suit(SuitRole::Own)
         .bid(3, SUIT)
-        .when(|_| not(game_values()))
+        .when(move |_| not(game_values()))
 }
 
 /// Every node in these lines
 #[must_use]
-pub fn nodes() -> Vec<GenericNode> {
-    vec![preempt_raise().into(), preempt_minor().into(), preempt_notrump().into(), preempt_sign_off().into()]
+pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
+    let bands = *bands;
+    vec![
+        preempt_raise(&bands).into(),
+        preempt_minor(&bands).into(),
+        preempt_notrump(&bands).into(),
+        preempt_sign_off(&bands).into(),
+    ]
 }
 
 /// The choices between these nodes
@@ -86,4 +105,10 @@ pub fn discriminators() -> Vec<Discriminator> {
         Discriminator::in_order(&["pre-empt: 3M", "pre-empt: 3m", "pre-empt: 2NT"])
             .named("pre-empt: a fit, then a minor, then 2NT"),
     ]
+}
+
+/// This block's nodes and discriminators, as a package
+#[must_use]
+pub fn package(bands: &Bands) -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(bands), discriminators())
 }

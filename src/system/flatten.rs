@@ -132,6 +132,6 @@ fn flatten_node_of(node: &Position, analysis: &Analysis, universe: &Universe) ->
 
     (!rules.is_empty()).then(|| FlatPosition {
         auction: node.auction.clone(),
-        branches: flatten_node(&rules, universe),
+        branches: flatten_node(&rules, universe.layer(node.layer)),
     })
 }

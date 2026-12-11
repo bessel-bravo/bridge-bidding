@@ -14,7 +14,7 @@ use crate::constraint::{Pred, all};
 use crate::abstractions::knowledge::combined_hcp;
 use crate::system::author::{Authored, Forcing, GenericNode};
 use crate::system::goal::Goal;
-use crate::system::compile::{DEFAULT_PASS, compile};
+use crate::system::compile::{UNAUTHORED_PASS, compile};
 use crate::system::calls;
 use crate::system::System;
 use contract_bridge::auction::{Auction, Call};
@@ -82,6 +82,7 @@ pub fn prove(assertions: &[Assertion], analysis: &Analysis, universe: &Universe)
                 return Outcome::Unreachable;
             };
 
+            let universe = universe.layer(proof.layer);
             let satisfying = assertion.proves.resolve(&proof.partner, universe).set(universe);
             let breaking = proof.hands.minus(&satisfying);
             if breaking.is_empty() {
@@ -151,11 +152,11 @@ fn changed(before: &System, analysis: &Analysis, after: &System, universe: &Univ
     let mut counted = HashSet::new();
     let mut changes = 0;
 
-    for (auction, knowledge) in &analysis.positions {
+    for (auction, knowledge, layer) in &analysis.positions {
         if !counted.insert(auction.clone()) || !before.positions.iter().any(|node| node.auction == *auction) {
             continue;
         }
-        for state in universe.iter(&knowledge[auction.len() % 4]) {
+        for state in universe.layer(*layer).iter(&knowledge[auction.len() % 4]) {
             let call = |system: &System| system.choose(auction, state).map(|rule| rule.call);
             changes += usize::from(call(before) != call(after));
         }
@@ -228,7 +229,7 @@ pub struct ForcingCheck {
 }
 
 /// Whether a final bid is game
-fn is_game(bid: Bid) -> bool {
+pub(crate) fn is_game(bid: Bid) -> bool {
     match bid.strain {
         Strain::Notrump => bid.level.get() >= 3,
         Strain::Spades | Strain::Hearts => bid.level.get() >= 4,
@@ -298,7 +299,7 @@ fn partner_bids(system: &System, analysis: &Analysis, universe: &Universe, after
 #[must_use]
 pub fn check_forcing(authored: &Authored, universe: &Universe) -> Vec<ForcingCheck> {
     let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe);
+    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
     let mut checks = Vec::new();
 
     for proof in &analysis.proofs {
@@ -402,7 +403,7 @@ fn passes_only_in_their_suit(
 #[must_use]
 pub fn check_pass_or_correct(authored: &Authored, universe: &Universe) -> Vec<PassOrCorrectCheck> {
     let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe);
+    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
     let mut checks = Vec::new();
 
     for proof in &analysis.proofs {
@@ -477,7 +478,7 @@ impl ArtificialCheck {
 #[must_use]
 pub fn check_artificial(authored: &Authored, universe: &Universe) -> Vec<ArtificialCheck> {
     let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe);
+    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
     analysis
         .proofs
         .iter()
@@ -495,22 +496,22 @@ pub fn check_artificial(authored: &Authored, universe: &Universe) -> Vec<Artific
         .collect()
 }
 
-/// Where these nodes are available, the hands left with the default pass
+/// Where these nodes are available, the hands left to an unauthored pass
 ///
 /// Wherever a named node has a rule, every hand should have a call authored
-/// for it; any falling back to the compiler's default pass are returned, by
-/// position.  Empty means the nodes answer every hand that reaches them.
+/// for it; any left to a pass no node names are returned, by position.
+/// Empty means the nodes answer every hand that reaches them.
 #[must_use]
 pub fn falls_back_to_pass(authored: &Authored, universe: &Universe, nodes: &[&str]) -> Vec<(Vec<Call>, StateSet)> {
     let system = compile(authored, universe).system;
-    let analysis = check(&system, &vocabulary::all(), universe);
+    let analysis = check(&system, &vocabulary::all(), universe).in_base(universe);
     let origin = |rule: &crate::system::Rule| rule.origin.clone().unwrap_or_default();
 
     system
         .positions
         .iter()
         .filter(|position| position.rules.iter().any(|rule| nodes.contains(&origin(rule).as_str())))
-        .filter(|position| position.rules.iter().any(|rule| rule.call == Call::Pass && crate::system::origin_includes(&origin(rule), DEFAULT_PASS)))
+        .filter(|position| position.rules.iter().any(|rule| rule.call == Call::Pass && crate::system::origin_includes(&origin(rule), UNAUTHORED_PASS)))
         .filter_map(|position| {
             let passes = analysis
                 .proofs

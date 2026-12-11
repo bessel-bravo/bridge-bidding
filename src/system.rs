@@ -68,6 +68,34 @@ pub struct Rule {
     /// like a 13+ response by a passed hand.  That's only a problem if it can't
     /// fire anywhere, which compiling checks instead.
     pub origin: Option<String>,
+    /// Why each generic node making this call makes it, for explaining a
+    /// choice: empty for a literal rule
+    pub why: Vec<Why>,
+}
+
+/// One generic node's case for a call: who may make it, and how it beats
+/// each other bid on offer
+#[derive(Debug, Clone)]
+pub struct Why {
+    /// The node
+    pub node: String,
+    /// Which hands may make it, ignoring the other bids
+    pub eligible: Pred,
+    /// Every other bid on offer and how they're decided
+    pub rivals: Vec<Rival>,
+}
+
+/// Another bid on offer where a node's call is, and the discriminator steps between them
+#[derive(Debug, Clone)]
+pub struct Rival {
+    /// Its node
+    pub node: String,
+    /// Its call
+    pub call: Call,
+    /// Which hands may make it
+    pub eligible: Pred,
+    /// Each step in order: its name, the hands where ours wins, where theirs does
+    pub steps: Vec<(String, Pred, Pred)>,
 }
 
 impl Rule {
@@ -79,6 +107,7 @@ impl Rule {
             when: When::Pred(pred),
             claims: Vec::new(),
             origin: None,
+            why: Vec::new(),
         }
     }
 
@@ -90,6 +119,7 @@ impl Rule {
             when: When::Otherwise,
             claims: Vec::new(),
             origin: None,
+            why: Vec::new(),
         }
     }
 
@@ -115,6 +145,18 @@ pub struct Position {
     pub auction: Vec<Call>,
     /// The calls available
     pub rules: Vec<Rule>,
+    /// The universe layer its rules and proofs are in
+    pub layer: crate::abstractions::state::Layer,
+    /// The layer each rule's call leads into, by rule (empty: this one's)
+    pub leads_into: Vec<crate::abstractions::state::Layer>,
+}
+
+impl Position {
+    /// The layer a rule's call leads into
+    #[must_use]
+    pub fn layer_after(&self, rule: usize) -> crate::abstractions::state::Layer {
+        self.leads_into.get(rule).copied().unwrap_or(self.layer)
+    }
 }
 
 /// Parse a space-separated list of calls

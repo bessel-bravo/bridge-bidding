@@ -19,10 +19,11 @@
 //! the 2 level, 2NT (waiting), so opener can show a sixth card or support;
 //! else the generic games.
 
-use super::major_games::after;
+use crate::system::available::after;
 use crate::abstractions::knowledge::fit;
 use crate::abstractions::private::ShapeClass;
-use crate::abstractions::vocabulary::{at_least, exactly, hcp, shape};
+use super::strength::Bands;
+use crate::abstractions::vocabulary::{at_least, exactly, shape};
 use crate::constraint::{Pred, all, always, any, not};
 use crate::system::author::{
     Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
@@ -30,6 +31,9 @@ use crate::system::author::{
 use crate::system::available::Available;
 use crate::system::view::Role;
 use contract_bridge::{Strain, Suit};
+use crate::blocks::constructive::major_responses::JACOBY;
+use crate::blocks::constructive::strong_two_clubs::OPENER_SUIT_REBIDS;
+use crate::blocks::constructive::responses::{TWO_DIAMONDS_OVER_CLUBS, TWO_OVER_ONE_RESPONSE};
 
 /// The other major, or `None` for a minor
 const fn other_major(suit: Suit) -> Option<Suit> {
@@ -48,7 +52,7 @@ fn major_six_four(mine: Suit) -> Pred {
     }
 }
 
-const TWO_OVER_ONE: [&str; 2] = ["2-over-1", "2♦ over 1♣"];
+const TWO_OVER_ONE: [&str; 2] = [TWO_OVER_ONE_RESPONSE, TWO_DIAMONDS_OVER_CLUBS];
 
 fn after_two_over_one() -> Available {
     after(Role::Opener, &TWO_OVER_ONE)
@@ -78,18 +82,17 @@ pub fn six_card_rebid() -> SuitedNode {
         .when(|suit| all(vec![at_least(suit, 6), not(major_six_four(suit))]))
 }
 
-/// 3 of partner's minor, with four
-///
-/// Partner's minor may be four cards, so this doesn't prove a fit.
+/// 3 of partner's minor: proves an 8+ fit, from what partner's 2/1 showed
+/// (2♣ 3+, 2♦ 4+), so five over 2♣ and four over 2♦
 #[must_use]
 pub fn raise_minor() -> SuitedNode {
     GenericNode::new("2/1: raise a minor")
-        .notes("Four or more in partner's minor.")
+        .notes("Proves an 8+ fit in partner's minor, from what partner has shown (2♣ 3+, 2♦ 4+).")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::PartnerLast)
         .within(SuitRole::Minor)
         .bid_cheapest(SUIT)
-        .when(|suit| at_least(suit, 4))
+        .when(fit)
 }
 
 /// A jump to 3 in a new suit: 5-5
@@ -142,7 +145,8 @@ const OPENER_REBIDS: [&str; 5] =
 pub fn confirm_fit() -> SuitedNode {
     GenericNode::new("2/1: confirm the fit")
         .notes("A fit in opener's major (three opposite five): 3 of it, below game.")
-        .available(after(Role::Responder, &OPENER_REBIDS))
+        // And after the strong 2♣ opener's suit (agreed 2026-12-11).
+        .available(after(Role::Responder, &OPENER_REBIDS).or(after(Role::Responder, &OPENER_SUIT_REBIDS)))
         .for_each_suit(SuitRole::Partner)
         .within(SuitRole::Major)
         .bid(3, SUIT)
@@ -195,13 +199,14 @@ pub fn waiting_support() -> SuitedNode {
 
 /// 3 of the major: extras, slam interest
 #[must_use]
-pub fn jacoby_extras() -> SuitedNode {
+pub fn jacoby_extras(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
     GenericNode::new("Jacoby: extras")
-        .notes("15+ HCP: slam interest. Slam bidding is to come; responder bids game.")
-        .available(after(Role::Opener, &["Jacoby 2NT"]))
+        .notes(format!("{} HCP: slam interest. Slam bidding is to come; responder bids game.", bands.extras()))
+        .available(after(Role::Opener, &[JACOBY]))
         .for_each_suit(SuitRole::Own)
         .bid(3, SUIT)
-        .when(|_| hcp(15..))
+        .when(move |_| bands.extras().hands())
         .forcing(Forcing::Game)
 }
 
@@ -212,7 +217,8 @@ pub fn jacoby_extras() -> SuitedNode {
 
 /// Every node in these lines
 #[must_use]
-pub fn nodes() -> Vec<GenericNode> {
+pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
+    let bands = *bands;
     vec![
         raise_major().into(),
         six_card_rebid().into(),
@@ -224,7 +230,7 @@ pub fn nodes() -> Vec<GenericNode> {
         waiting().into(),
         waiting_six_cards().into(),
         waiting_support().into(),
-        jacoby_extras().into(),
+        jacoby_extras(&bands).into(),
     ]
 }
 
@@ -244,4 +250,10 @@ pub fn discriminators() -> Vec<Discriminator> {
         Discriminator::prefer("2/1: confirm a fit before waiting", &["2/1: confirm the fit"], &["2/1: waiting 2NT"]),
         Discriminator::prefer("2/1 2NT: the sixth card before support", &["2/1 2NT: six cards"], &["2/1 2NT: support"]),
     ]
+}
+
+/// This block's nodes and discriminators, as a package
+#[must_use]
+pub fn package(bands: &Bands) -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(bands), discriminators())
 }

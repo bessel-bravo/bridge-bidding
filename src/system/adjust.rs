@@ -35,28 +35,48 @@ pub enum Cost {
     /// Each level above two that partner must bid to name the lowest unbid
     /// suit: a takeout double (1♥ and 1♦ cost nothing, 2♠ one level, 3♠ two)
     Advance,
-    /// Each level of the contract so far above this one: a double priced by
-    /// the level of what it doubles (1♠-X and 1♣-(1♠)-X: nothing; 2♥-X: one
-    /// level; 3♠-X: two)
-    Contract(u8),
+    /// The rank of the contract so far, in steps of five strains that break
+    /// at the majors: a double priced by what it doubles, stated at 1♥.
+    ///
+    /// | Contract     | Levels |
+    /// |--------------|--------|
+    /// | 1♣, 1♦       | -1     |
+    /// | 1♥ .. 2♦     | 0      |
+    /// | 2♥ .. 3♦     | 1      |
+    /// | 3♥ .. 4♦     | 2      |
+    /// | 4♥ .. 5♦     | 3      |
+    /// | ...          | ...    |
+    Rank,
 }
 
 impl Cost {
     /// How many levels this call costs here
     #[must_use]
-    pub fn levels(self, view: &AuctionView<'_>, call: Call) -> u8 {
+    pub fn levels(self, view: &AuctionView<'_>, call: Call) -> i8 {
+        let unsigned = |levels: u8| i8::try_from(levels).unwrap_or(i8::MAX);
         match (self, call) {
             (Self::Free, _) => 0,
-            (Self::Above(base), Call::Bid(bid)) => bid.level.get().saturating_sub(base),
+            (Self::Above(base), Call::Bid(bid)) => unsigned(bid.level.get().saturating_sub(base)),
             (Self::Above(_), _) => 0,
-            (Self::Contract(base), _) => view.contract.map_or(0, |contract| contract.level.get().saturating_sub(base)),
+            (Self::Rank, _) => view.contract.map_or(0, |contract| {
+                // Strains from 1♣ = 0 upward, so 1♥ = 2 starts step 0.
+                let strain = match contract.strain {
+                    Strain::Clubs => 0,
+                    Strain::Diamonds => 1,
+                    Strain::Hearts => 2,
+                    Strain::Spades => 3,
+                    Strain::Notrump => 4,
+                };
+                let rank = (i16::from(contract.level.get()) - 1) * 5 + strain;
+                i8::try_from((rank + 3).div_euclid(5) - 1).unwrap_or(i8::MAX)
+            }),
             (Self::Advance, _) => {
                 let lowest = view.unbid_suits().last().copied();
                 match (lowest, view.contract) {
                     (Some(suit), Some(contract)) => {
                         let level = contract.level.get();
                         let cheapest = if Strain::from(suit) > contract.strain { level } else { level + 1 };
-                        cheapest.saturating_sub(2)
+                        unsigned(cheapest.saturating_sub(2))
                     }
                     _ => 0,
                 }
@@ -155,7 +175,7 @@ impl fmt::Display for Strength {
             Cost::Above(1) => f.write_str(", more for each level above one"),
             Cost::Above(base) => write!(f, ", more for each level above {base}"),
             Cost::Advance => f.write_str(", more when partner must answer above two"),
-            Cost::Contract(base) => write!(f, ", more for each level of the contract above {base}"),
+            Cost::Rank => f.write_str(" over 1♥ to 2♦: 3 fewer over 1♣/1♦, 3 more over 2♥ to 3♦, and so on"),
         }
     }
 }
@@ -233,7 +253,7 @@ mod tests {
     use crate::system::available::balancing;
     use crate::system::calls;
 
-    fn levels(auction: &str, cost: Cost, call: &str) -> u8 {
+    fn levels(auction: &str, cost: Cost, call: &str) -> i8 {
         let universe = Universe::new();
         let shown: [StateSet; 4] = core::array::from_fn(|_| universe.all());
         let view = AuctionView::new(&calls(auction), &universe, &shown);
@@ -255,10 +275,21 @@ mod tests {
         assert_eq!(levels("1H", Cost::Above(1), "2C"), 1);
         assert_eq!(levels("2S 3H P", Cost::Above(2), "4H"), 2);
         assert_eq!(levels("1H", Cost::Free, "2C"), 0);
-        assert_eq!(levels("1S", Cost::Contract(1), "X"), 0);
-        assert_eq!(levels("2H", Cost::Contract(1), "X"), 1);
-        assert_eq!(levels("1C 1H P P", Cost::Contract(1), "X"), 0);
-        assert_eq!(levels("1S 2H P P", Cost::Contract(1), "X"), 1);
+    }
+
+    #[test]
+    fn a_double_costs_the_rank_of_what_it_doubles() {
+        assert_eq!(levels("1C", Cost::Rank, "X"), -1);
+        assert_eq!(levels("1D", Cost::Rank, "X"), -1);
+        assert_eq!(levels("1H", Cost::Rank, "X"), 0);
+        assert_eq!(levels("1S", Cost::Rank, "X"), 0);
+        assert_eq!(levels("2D", Cost::Rank, "X"), 0);
+        assert_eq!(levels("2H", Cost::Rank, "X"), 1);
+        assert_eq!(levels("3D", Cost::Rank, "X"), 1);
+        assert_eq!(levels("3H", Cost::Rank, "X"), 2);
+        assert_eq!(levels("4H", Cost::Rank, "X"), 3);
+        assert_eq!(levels("1C 1H P P", Cost::Rank, "X"), 0);
+        assert_eq!(levels("1S 2H P P", Cost::Rank, "X"), 1);
     }
 
     #[test]

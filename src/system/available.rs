@@ -12,6 +12,7 @@ use crate::abstractions::knowledge::Status;
 use crate::abstractions::vocabulary::at_least;
 use crate::constraint::Pred;
 use contract_bridge::Bid;
+use contract_bridge::auction::Call;
 use core::fmt;
 use core::ops::Not;
 
@@ -62,8 +63,20 @@ pub enum Available {
     TheirContract,
     /// Our side has made a game-forcing bid, and nobody has bid game since
     GameForced,
+    /// My most HCP and partner's fewest, as shown, reach this between us
+    SlamPossible(u8),
+    /// Both of us have shown 8+ cards in a major between us
+    AgreedMajor,
+    /// The contract is ours, at game or higher
+    OurGame,
     /// The latest bid was declared artificial: not a contract to play
     LastBidArtificial,
+    /// The latest bid forces partner to bid on, for a round or to game
+    LastBidForcing,
+    /// The latest call other than pass was partner's bid
+    PartnerBidLast,
+    /// The latest call other than pass was the opponents'
+    TheyCalledLast,
     /// A seat's calls give this status to a fact about its hand
     Shows {
         /// The seat
@@ -203,6 +216,21 @@ pub const fn shows(who: Who, fact: Pred) -> Available {
     }
 }
 
+/// This player has this role, and partner's latest bid came from one of these nodes
+///
+/// # Panics
+///
+/// With no nodes.
+#[must_use]
+pub fn after(me: Role, nodes: &[&str]) -> Available {
+    let last = nodes
+        .iter()
+        .map(|node| last_bid_was(Who::Partner, node))
+        .reduce(Available::or)
+        .expect("at least one node");
+    role(me).and(last)
+}
+
 /// The calls from the opening bid on follow this line, such as `1M P 2M`
 /// (see [`Line`])
 #[must_use]
@@ -222,6 +250,24 @@ pub const fn their_contract() -> Available {
     Available::TheirContract
 }
 
+/// The contract is ours, at game or higher
+#[must_use]
+pub const fn our_game() -> Available {
+    Available::OurGame
+}
+
+/// Both of us have shown 8+ cards in a major between us
+#[must_use]
+pub const fn agreed_major() -> Available {
+    Available::AgreedMajor
+}
+
+/// My most HCP and partner's fewest, as shown, reach this between us
+#[must_use]
+pub const fn slam_possible(hcp: u8) -> Available {
+    Available::SlamPossible(hcp)
+}
+
 /// Our side has made a game-forcing bid, and nobody has bid game since
 #[must_use]
 pub const fn game_forced() -> Available {
@@ -232,6 +278,24 @@ pub const fn game_forced() -> Available {
 #[must_use]
 pub const fn last_bid_artificial() -> Available {
     Available::LastBidArtificial
+}
+
+/// The latest bid forces partner to bid on, for a round or to game
+#[must_use]
+pub const fn last_bid_forcing() -> Available {
+    Available::LastBidForcing
+}
+
+/// The latest call other than pass was partner's bid
+#[must_use]
+pub const fn partner_bid_last() -> Available {
+    Available::PartnerBidLast
+}
+
+/// The latest call other than pass was the opponents' (a bid, double or redouble)
+#[must_use]
+pub const fn they_called_last() -> Available {
+    Available::TheyCalledLast
 }
 
 /// A seat's calls give this status to a fact about its hand
@@ -278,7 +342,16 @@ impl Available {
             Self::Line(line) => line.matches(view.from_opening()),
             Self::TheirContract => view.their_contract(),
             Self::GameForced => view.game_forced(),
+            Self::AgreedMajor => view.agreed_major().is_some(),
+            Self::OurGame => view.our_game(),
+            Self::SlamPossible(hcp) => {
+                let (Some((mine, _)), Some((partners, _))) = (view.ranges(Who::Me), view.ranges(Who::Partner)) else { return false };
+                mine.1 + partners.0 >= *hcp
+            }
             Self::LastBidArtificial => view.last_bid_artificial(),
+            Self::LastBidForcing => view.last_bid_forcing(),
+            Self::PartnerBidLast => matches!(view.last_call(), Some((Who::Partner, Call::Bid(_)))),
+            Self::TheyCalledLast => matches!(view.last_call(), Some((Who::Lho | Who::Rho, _))),
             Self::Shows { who, fact, status } => view.status(*who, fact) == *status,
             Self::All(parts) => parts.iter().all(|part| part.holds(view)),
             Self::Any(parts) => parts.iter().any(|part| part.holds(view)),
@@ -386,7 +459,13 @@ impl fmt::Display for Available {
             Self::Line(line) => write!(f, "the auction is {line}"),
             Self::TheirContract => f.write_str("the contract is theirs"),
             Self::GameForced => f.write_str("we're forced to game"),
+            Self::SlamPossible(hcp) => write!(f, "{hcp} HCP between us is possible"),
+            Self::AgreedMajor => f.write_str("we've agreed a major"),
+            Self::OurGame => f.write_str("we've bid game"),
             Self::LastBidArtificial => f.write_str("the latest bid was artificial"),
+            Self::LastBidForcing => f.write_str("the latest bid forces"),
+            Self::PartnerBidLast => f.write_str("partner bid last"),
+            Self::TheyCalledLast => f.write_str("the opponents called last"),
             Self::Shows { who, fact, status: Status::Proven } => write!(f, "{who} showed {fact}"),
             Self::Shows { who, fact, status } => write!(f, "{who}'s {fact} is {status}"),
             Self::All(parts) => join(f, parts, " and "),

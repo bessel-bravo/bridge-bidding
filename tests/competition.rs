@@ -157,8 +157,9 @@ fn every_double_is_answered_alike() {
     // Over a negative double, opener (12+): 12-14 cheapest, 15-17 a jump,
     // six of mine rebid, notrump with their suit stopped.
     assert_eq!(choose("1C 1H X P", "K432.32.AQ2.KJ32"), "1♠");
-    assert_eq!(choose("1C 1H X P", "AK32.32.AQ2.KJ32"), "2♠"); // 17: opposite 5+, no game values yet
-    assert_eq!(choose("1C 1H X P", "AK32.32.KQ2.KJ32"), "2♠"); // 16: a jump
+    assert_eq!(choose("1C 1D X P", "AK32.32.AQ2.KJ32"), "2♠"); // 17: opposite 5+ (over 1♦), no game values yet
+    assert_eq!(choose("1C 1H X P", "AK32.32.AQ2.KJ32"), "2♥"); // 17 opposite 8+ over 1♥: game values, cue bid
+    assert_eq!(choose("1C 1H X P", "AK32.32.KJ2.KJ32"), "2♠"); // 15: a jump (16+ opposite 8+ cue-bids)
     assert_eq!(choose("1C 1H X P", "K2.32.A32.AKJ432"), "2♣"); // six clubs
     assert_eq!(choose("1C 1H X P", "K32.KJ2.Q32.AJ32"), "1NT"); // 14, hearts stopped
 }

@@ -5,28 +5,40 @@ use contract_bridge::{Hand, Suit};
 use core::fmt;
 use thiserror::Error;
 
-/// Broad shape category.  Every pattern falls in exactly one.
+/// Broad shape category.  Every pattern falls in exactly one (agreed
+/// 2026-12-07): a description of the hand, for showing facts about it.
+///
+/// What bidding aims to show (a six-card suit, a second suit) are named
+/// predicates instead ([`six_card_suit`](super::vocabulary::six_card_suit),
+/// [`two_four_card_suits`](super::vocabulary::two_four_card_suits)), since
+/// they cut across these classes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ShapeClass {
-    /// 4333, 4432, 5332
+    /// 4-3-3-3, 4-4-3-2, 5-3-3-2
     Balanced,
-    /// At least one suit of 6+
+    /// 4-4-4-1, 5-4-2-2, 5-4-3-1, 5-4-4-0, 5-5-2-1, 5-5-3-0
+    Unbalanced,
+    /// 6-3-2-2, 6-3-3-1, 6-4-2-1, 7-2-2-2, 7-3-2-1
     Long,
-    /// 4441, 5422, 5431, 5440, 5521, 5530
-    UnbalancedUnlong,
+    /// 6-4-3-0, 6-5-1-1, 6-5-2-0, 6-6-1-0, 7-4-1-1, a seven-card suit with a
+    /// void, and every 8+ ([`is_wow`])
+    Wow,
 }
 
 impl ShapeClass {
     /// Every class, in declaration order
-    pub const ALL: [Self; 3] = [Self::Balanced, Self::Long, Self::UnbalancedUnlong];
+    pub const ALL: [Self; 4] = [Self::Balanced, Self::Unbalanced, Self::Long, Self::Wow];
 
     /// Classify a pattern sorted longest first
     #[must_use]
     pub const fn of(pattern: [u8; 4]) -> Self {
+        if is_wow(pattern) {
+            return Self::Wow;
+        }
         match pattern {
             [4, 3, 3, 3] | [4, 4, 3, 2] | [5, 3, 3, 2] => Self::Balanced,
             [6..=13, _, _, _] => Self::Long,
-            _ => Self::UnbalancedUnlong,
+            _ => Self::Unbalanced,
         }
     }
 }
@@ -35,8 +47,9 @@ impl fmt::Display for ShapeClass {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Balanced => "balanced",
+            Self::Unbalanced => "unbalanced",
             Self::Long => "long",
-            Self::UnbalancedUnlong => "unbalanced-unlong",
+            Self::Wow => "wow",
         })
     }
 }
@@ -48,16 +61,20 @@ pub fn sorted_pattern(mut lengths: [u8; 4]) -> [u8; 4] {
     lengths
 }
 
-/// A long hand with at least one other suit of 4+
+/// A six-card or longer suit with at least one other suit of 4+
 #[must_use]
 pub const fn is_second_suited(pattern: [u8; 4]) -> bool {
     pattern[0] >= 6 && pattern[1] >= 4
 }
 
-/// A long hand of 8+, or 7+ and 2nd-suited, or 6-5+
+/// A wow shape: 8+; 7 with a four-card suit or a void; 6-5 or longer; or
+/// 6-4 with a void
 #[must_use]
 pub const fn is_wow(pattern: [u8; 4]) -> bool {
-    pattern[0] >= 8 || (pattern[0] >= 7 && pattern[1] >= 4) || (pattern[0] >= 6 && pattern[1] >= 5)
+    let void = pattern[3] == 0;
+    pattern[0] >= 8
+        || (pattern[0] == 7 && (pattern[1] >= 4 || void))
+        || (pattern[0] == 6 && (pattern[1] >= 5 || (pattern[1] == 4 && void)))
 }
 
 /// Error returned when facts are requested for an incomplete hand
@@ -128,9 +145,6 @@ impl fmt::Display for HandFacts {
         if is_second_suited(self.pattern) {
             f.write_str(", 2nd-suited")?;
         }
-        if is_wow(self.pattern) {
-            f.write_str(", wow!")?;
-        }
         f.write_str(")")
     }
 }
@@ -165,28 +179,31 @@ mod tests {
     }
 
     #[test]
-    fn classifies_every_pattern_family() {
-        use ShapeClass::{Balanced, Long, UnbalancedUnlong};
-        for (pattern, class) in [
-            ([4, 3, 3, 3], Balanced),
-            ([4, 4, 3, 2], Balanced),
-            ([5, 3, 3, 2], Balanced),
-            ([4, 4, 4, 1], UnbalancedUnlong),
-            ([5, 4, 2, 2], UnbalancedUnlong),
-            ([5, 4, 3, 1], UnbalancedUnlong),
-            ([5, 4, 4, 0], UnbalancedUnlong),
-            ([5, 5, 2, 1], UnbalancedUnlong),
-            ([5, 5, 3, 0], UnbalancedUnlong),
-            ([6, 3, 2, 2], Long),
-            ([7, 2, 2, 2], Long),
-            ([13, 0, 0, 0], Long),
-        ] {
-            assert_eq!(ShapeClass::of(pattern), class, "{pattern:?}");
+    fn classifies_all_39_patterns_as_agreed() {
+        use ShapeClass::{Balanced, Long, Unbalanced, Wow};
+        let listed: [(&[[u8; 4]], ShapeClass); 4] = [
+            (&[[4, 4, 3, 2], [5, 3, 3, 2], [4, 3, 3, 3]], Balanced),
+            (&[[4, 4, 4, 1], [5, 4, 2, 2], [5, 4, 3, 1], [5, 4, 4, 0], [5, 5, 2, 1], [5, 5, 3, 0]], Unbalanced),
+            (&[[6, 3, 2, 2], [6, 3, 3, 1], [6, 4, 2, 1], [7, 2, 2, 2], [7, 3, 2, 1]], Long),
+            (&[[6, 4, 3, 0], [6, 5, 1, 1], [6, 5, 2, 0], [6, 6, 1, 0], [7, 4, 1, 1], [7, 6, 0, 0], [7, 5, 1, 0], [7, 4, 2, 0], [7, 3, 3, 0]], Wow),
+        ];
+        let patterns = crate::abstractions::vocabulary::patterns();
+        assert_eq!(patterns.len(), 39);
+        for pattern in patterns {
+            // Every pattern is listed, but 8+, which is all wow.
+            let expected = match listed.iter().find(|(listed, _)| listed.contains(&pattern)) {
+                Some((_, class)) => *class,
+                None => {
+                    assert!(pattern[0] >= 8, "{pattern:?} isn't classified");
+                    Wow
+                }
+            };
+            assert_eq!(ShapeClass::of(pattern), expected, "{pattern:?}");
         }
     }
 
     #[test]
-    fn long_subtypes_overlap_as_defined() {
+    fn second_suited_and_wow_overlap_as_defined() {
         for (pattern, second, wow) in [
             ([6, 3, 2, 2], false, false),
             ([6, 4, 2, 1], true, false),
@@ -195,6 +212,8 @@ mod tests {
             ([7, 4, 1, 1], true, true),
             ([8, 3, 1, 1], false, true),
             ([8, 4, 1, 0], true, true),
+            ([6, 4, 3, 0], true, true),
+            ([7, 3, 3, 0], false, true),
         ] {
             assert_eq!(is_second_suited(pattern), second, "{pattern:?}");
             assert_eq!(is_wow(pattern), wow, "{pattern:?}");

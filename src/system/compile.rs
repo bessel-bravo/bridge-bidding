@@ -10,20 +10,25 @@
 //! a discriminator, which discriminators do nothing or conflict, and which
 //! generic nodes are never available or can never fire.
 
-use super::author::{Authored, Bound, FitAction, FitEffect, GenericNode};
+use super::author::{Authored, Bound, FitAction, FitEffect, GenericNode, PassKind};
 use crate::abstractions::fit::SIDED_FITS;
 use crate::abstractions::knowledge::Status;
 use contract_bridge::Suit;
-use super::view::AuctionView;
+use super::view::{AuctionView, Who};
 use super::{Position, Rule, System};
-use crate::abstractions::state::{StateSet, Universe};
+use crate::abstractions::state::{Layer, StateSet, Universe};
 use crate::check::{Finding, node_name};
 use crate::constraint::{Pred, all, any, never, not};
 use contract_bridge::auction::{Auction, Call};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The origin of the pass compiled wherever no generic node's bid is chosen
-pub const DEFAULT_PASS: &str = "default pass";
+/// The origin of a pass no node names: every pass should say what it means
+/// ([`PassKind`](super::author::PassKind)), so these are reported
+pub const UNAUTHORED_PASS: &str = "unauthored pass";
+
+/// The origin of a pass no hand makes, where no node names one: a forced
+/// answer, say
+pub const NO_PASS: &str = "no hand passes";
 
 /// The output of compiling
 #[derive(Debug, Clone, Default)]
@@ -32,6 +37,27 @@ pub struct Compiled {
     pub system: System,
     /// Problems only visible before compiling
     pub findings: Vec<Finding>,
+    /// Every pass, compiled or implicit, and which nodes name it
+    pub passes: Vec<PassRecord>,
+}
+
+/// A pass at one point in the auction, and what names it
+#[derive(Debug, Clone)]
+pub struct PassRecord {
+    /// The calls before the pass
+    pub auction: Vec<Call>,
+    /// Whether no bid was on offer, so the point isn't compiled: an
+    /// implicit pass
+    pub implicit: bool,
+    /// The nodes naming the pass, joined, or [`UNAUTHORED_PASS`]
+    pub origin: String,
+    /// The hands passing that no node names
+    pub unauthored: usize,
+    /// One of them
+    pub example: Option<crate::abstractions::state::HandState>,
+    /// Where it is, for grouping: who called last and what kind of call,
+    /// filled in only where some pass is unauthored
+    pub situation: String,
 }
 
 /// Compile an authored system
@@ -45,9 +71,10 @@ pub fn compile(authored: &Authored, universe: &Universe) -> Compiled {
         lengths: length_sets(universe),
         live: BTreeMap::new(),
         index: std::collections::HashMap::new(),
+        key_card_lengths: std::collections::HashMap::new(),
     };
 
-    compiler.descend(&[], core::array::from_fn(|_| universe.all()), false);
+    compiler.descend(&[], core::array::from_fn(|_| universe.all()), Layer::Base, false);
 
     let mut findings = core::mem::take(&mut compiler.compiled.findings);
     for name in authored.discriminator_names() {
@@ -153,16 +180,14 @@ fn bids(
     if auction.try_extend(calls.iter().copied()).is_err() || auction.has_ended() {
         return Vec::new();
     }
-    let forced = game_forced(authored, calls, &history);
-    let artificial = last_bid_artificial(authored, calls, &history);
-    let view = AuctionView::new(calls, universe, shown)
-        .with_history(history)
-        .with_game_forced(forced)
-        .with_last_bid_artificial(artificial);
+    let view = view_of(authored, calls, universe, shown, history);
     let bar = authored.game_bar(&view);
+    // Nodes reading key cards bind only in the key-card layer.
+    let base = universe.layer_of() == Layer::Base;
     authored
         .nodes
         .iter()
+        .filter(|node| !(base && node.reads_key_cards()))
         .filter(|node| node.is_available(&view))
         .filter(|node| !node.is_preemptive() || authored.adjustments.preempt_allowed(&view))
         .flat_map(|node| node.bind(&view, &auction, &authored.adjustments))
@@ -173,11 +198,54 @@ fn bids(
         .collect()
 }
 
+/// The auction as the player to call sees it, with what only the compiler knows
+fn view_of<'u>(
+    authored: &Authored,
+    calls: &[Call],
+    universe: &'u Universe,
+    shown: &'u [StateSet; 4],
+    history: Vec<Option<String>>,
+) -> AuctionView<'u> {
+    let forced = game_forced(authored, calls, &history);
+    let artificial = last_bid_artificial(authored, calls, &history);
+    let forcing = last_bid_forcing(authored, calls, &history);
+    AuctionView::new(calls, universe, shown)
+        .with_history(history)
+        .with_game_forced(forced)
+        .with_last_bid_artificial(artificial)
+        .with_last_bid_forcing(forcing)
+}
+
 /// Whether the latest bid came from a node declared artificial
 fn last_bid_artificial(authored: &Authored, calls: &[Call], history: &[Option<String>]) -> bool {
     let Some(index) = calls.iter().rposition(|call| matches!(call, Call::Bid(_))) else { return false };
     history.get(index).and_then(Option::as_deref).is_some_and(|origin| {
         authored.nodes.iter().any(|node| node.is_artificial() && super::origin_includes(origin, &node.name))
+    })
+}
+
+/// Where a pass is, for grouping unauthored passes: who called last, and
+/// what kind of call
+fn pass_situation(view: &AuctionView<'_>) -> String {
+    let level = if view.contract.is_some_and(crate::prove::is_game) { "game or higher" } else { "below game" };
+    match view.last_call() {
+        None => "nobody has opened".to_owned(),
+        Some((Who::Partner, Call::Bid(_))) if view.last_bid_forcing() => "partner's forcing bid".to_owned(),
+        Some((Who::Partner, Call::Bid(_))) if view.game_forced() => "partner's bid, game forced".to_owned(),
+        Some((Who::Partner, Call::Bid(_))) if view.last_bid_artificial() => "partner's artificial bid".to_owned(),
+        Some((Who::Partner, Call::Bid(_))) => format!("partner's natural bid, {level}"),
+        Some((Who::Partner, _)) => "partner's double".to_owned(),
+        Some((Who::Me, _)) => "my own call, passed round".to_owned(),
+        Some((_, Call::Bid(_))) => format!("their bid, {level}"),
+        Some(_) => "their double".to_owned(),
+    }
+}
+
+/// Whether the latest bid came from a node that forces
+fn last_bid_forcing(authored: &Authored, calls: &[Call], history: &[Option<String>]) -> bool {
+    let Some(index) = calls.iter().rposition(|call| matches!(call, Call::Bid(_))) else { return false };
+    history.get(index).and_then(Option::as_deref).is_some_and(|origin| {
+        authored.nodes.iter().any(|node| node.forcing().is_some() && super::origin_includes(origin, &node.name))
     })
 }
 
@@ -248,6 +316,7 @@ pub fn fit_actions(hands: &StateSet, partner: &StateSet, lengths: &[(Suit, u8, S
 }
 
 /// One discriminator's opinion on a pair of bids
+#[derive(Clone)]
 struct Step {
     name: String,
     x_wins: Pred,
@@ -284,6 +353,8 @@ struct Compiler<'a> {
     live: BTreeMap<(String, String), (Call, bool)>,
     /// Where each compiled position is, by its auction
     index: std::collections::HashMap<Vec<Call>, usize>,
+    /// `lengths` in each key-card layer, worked out when first needed
+    key_card_lengths: std::collections::HashMap<Layer, Vec<(Suit, u8, StateSet)>>,
 }
 
 impl Compiler<'_> {
@@ -304,8 +375,8 @@ impl Compiler<'_> {
     /// like that (generic games are available almost everywhere) isn't
     /// compiled at all: it's an implicit pass.  Dropped bids are still
     /// recorded, so a node that can never be made anywhere is still found.
-    fn live_bids(&mut self, calls: &[Call], knowledge: &[StateSet; 4]) -> Vec<Bound> {
-        let universe = self.universe;
+    fn live_bids(&mut self, calls: &[Call], knowledge: &[StateSet; 4], layer: Layer) -> Vec<Bound> {
+        let universe = self.universe.layer(layer);
         let position = calls.len() % 4;
         let reach = &knowledge[position];
         let partner = &knowledge[(position + 2) % 4];
@@ -319,13 +390,6 @@ impl Compiler<'_> {
                 live.push(bid);
             }
         }
-        // Labels never make a position on their own.
-        if live.iter().all(|bid| bid.label) {
-            for bid in &live {
-                self.live.entry((bid.node.clone(), bid.call.to_string())).or_insert((bid.call, false)).1 = true;
-            }
-            live.clear();
-        }
         live
     }
 
@@ -335,21 +399,116 @@ impl Compiler<'_> {
     /// say) is quiet, like one with no bids at all: it's recorded, so the
     /// pass says why, but two quiet points in a row end the line, as two
     /// silent seats always have.  `quiet` says the point before was quiet.
-    fn descend(&mut self, calls: &[Call], knowledge: [StateSet; 4], quiet: bool) {
-        let bids = self.live_bids(calls, &knowledge);
-        if !bids.is_empty() {
-            self.compile_position(calls, knowledge, bids, quiet);
+    ///
+    /// `layer` is the universe layer `knowledge` is in.  A point where a node
+    /// reading key cards is on offer is compiled in the key-card layer.
+    fn descend(&mut self, calls: &[Call], knowledge: [StateSet; 4], layer: Layer, quiet: bool) {
+        // Labels never make a position on their own.
+        let (knowledge, layer) = self.enter(calls, knowledge, layer);
+        let bids = self.live_bids(calls, &knowledge, layer);
+        if bids.iter().any(|bid| !bid.label) {
+            self.compile_position(calls, knowledge, bids, quiet, layer);
             return;
         }
+        self.implicit_pass(calls, &knowledge, &bids, layer);
         if quiet {
             return;
         }
 
         let mut next = calls.to_vec();
         next.push(Call::Pass);
-        let bids = self.live_bids(&next, &knowledge);
-        if !bids.is_empty() {
-            self.compile_position(&next, knowledge, bids, true);
+        let (knowledge, layer) = self.enter(&next, knowledge, layer);
+        let bids = self.live_bids(&next, &knowledge, layer);
+        if bids.iter().any(|bid| !bid.label) {
+            self.compile_position(&next, knowledge, bids, true, layer);
+        } else {
+            self.implicit_pass(&next, &knowledge, &bids, layer);
+        }
+    }
+
+    /// Name a pass where no bid is on offer: only authored and punitive
+    /// passes can (a pass to play or not competing declines bids on offer),
+    /// and any hands they don't take are unauthored
+    fn implicit_pass(&mut self, calls: &[Call], knowledge: &[StateSet; 4], bids: &[Bound], layer: Layer) {
+        let universe = self.universe.layer(layer);
+        let reach = &knowledge[calls.len() % 4];
+        let ended = calls.len() >= 4 && calls[calls.len() - 3..].iter().all(|call| *call == Call::Pass);
+        if reach.is_empty() || ended {
+            return;
+        }
+        let naming: Vec<&Bound> =
+            bids.iter().filter(|bid| bid.call == Call::Pass && bid.pass_kind.is_some_and(|kind| !kind.declines())).collect();
+        // A pass naming only what's left stands aside where another names it.
+        let others = naming.iter().any(|bid| !bid.nothing_else);
+        let mut covered = universe.none();
+        let mut names: Vec<&str> = Vec::new();
+        for bid in naming.into_iter().filter(|bid| !(others && bid.nothing_else)) {
+            self.live.entry((bid.node.clone(), bid.call.to_string())).or_insert((bid.call, false)).1 = true;
+            covered = covered.or(&bid.eligible.set(universe).and(reach));
+            if !names.contains(&bid.node.as_str()) {
+                names.push(&bid.node);
+            }
+        }
+        let origin = names.join(super::ORIGIN_SEPARATOR);
+        let left = reach.minus(&covered);
+        self.record_pass(calls, knowledge, layer, true, origin, &left);
+    }
+
+    /// Record a pass, and what's unauthored about it
+    fn record_pass(&mut self, calls: &[Call], knowledge: &[StateSet; 4], layer: Layer, implicit: bool, origin: String, left: &StateSet) {
+        let universe = self.universe.layer(layer);
+        let situation = if left.is_empty() {
+            String::new()
+        } else {
+            let history = self.history(calls);
+            pass_situation(&view_of(self.authored, calls, universe, knowledge, history))
+        };
+        let origin = match (origin.is_empty(), left.is_empty()) {
+            (true, true) => NO_PASS.to_owned(),
+            (true, false) => UNAUTHORED_PASS.to_owned(),
+            (false, true) => origin,
+            (false, false) => format!("{origin}{}{UNAUTHORED_PASS}", super::ORIGIN_SEPARATOR),
+        };
+        self.compiled.passes.push(PassRecord {
+            auction: calls.to_vec(),
+            implicit,
+            origin,
+            unauthored: left.count(),
+            example: universe.example(left).map(|state| state.base()),
+            situation,
+        });
+    }
+
+    /// The knowledge and layer to compile this point in: lifted to the
+    /// key-card layer if a node reading key cards is on offer here
+    fn enter(&self, calls: &[Call], knowledge: [StateSet; 4], layer: Layer) -> ([StateSet; 4], Layer) {
+        if layer != Layer::Base || !self.authored.nodes.iter().any(GenericNode::reads_key_cards) {
+            return (knowledge, layer);
+        }
+        let mut auction = Auction::new();
+        if auction.try_extend(calls.iter().copied()).is_err() || auction.has_ended() {
+            return (knowledge, layer);
+        }
+        let view = view_of(self.authored, calls, self.universe, &knowledge, self.history(calls));
+        let needed = self.authored.nodes.iter().any(|node| node.reads_key_cards() && node.is_available(&view));
+        // The layer of the major agreed: key cards are for trumps.
+        let Some(trumps) = view.agreed_major().filter(|_| needed) else {
+            return (knowledge, layer);
+        };
+        let to = Layer::KeyCards(trumps);
+        let mut lifted = knowledge.map(|set| self.universe.convert(&set, Layer::Base, to));
+        self.universe.layer(to).within_deal(&mut lifted);
+        (lifted, to)
+    }
+
+    /// The hands holding each sided-fit length, in a layer
+    fn lengths(&mut self, layer: Layer) -> Vec<(Suit, u8, StateSet)> {
+        match layer {
+            Layer::Base => self.lengths.clone(),
+            Layer::KeyCards(_) => {
+                let universe = self.universe;
+                self.key_card_lengths.entry(layer).or_insert_with(|| length_sets(universe.layer(layer))).clone()
+            }
         }
     }
 
@@ -387,17 +546,25 @@ impl Compiler<'_> {
             .collect()
     }
 
-    fn compile_position(&mut self, calls: &[Call], knowledge: [StateSet; 4], mut bids: Vec<Bound>, quiet_before: bool) {
-        let quiet = bids.iter().all(|bid| bid.call == Call::Pass);
-        let universe = self.universe;
+    fn compile_position(&mut self, calls: &[Call], knowledge: [StateSet; 4], mut bids: Vec<Bound>, quiet_before: bool, layer: Layer) {
+        // A pass to play or not competing declines the bids on offer, and a
+        // pass naming only what's left with nothing on offer stands aside
+        // where something is.
+        let developing = bids.iter().any(|bid| bid.call != Call::Pass);
+        bids.retain(|bid| developing || !bid.pass_kind.is_some_and(PassKind::declines));
+        let others = bids.iter().any(|bid| !bid.nothing_else);
+        bids.retain(|bid| !(others && bid.nothing_else));
+        let quiet = !developing;
+        let universe = self.universe.layer(layer);
         let name = node_name(calls);
         let position = calls.len() % 4;
         let reach = knowledge[position].clone();
         let partner = &knowledge[(position + 2) % 4];
 
+        let lengths = self.lengths(layer);
         for bid in &mut bids {
             let hands = bid.eligible.set(universe).and(&reach);
-            bid.fits = fit_actions(&hands, partner, &self.lengths);
+            bid.fits = fit_actions(&hands, partner, &lengths);
         }
 
         let eligible: Vec<StateSet> = bids
@@ -414,7 +581,7 @@ impl Compiler<'_> {
                     continue;
                 }
                 let pair = self.steps(x, y);
-                self.decide(&name, &pair, x, y, eligible[index].and(&eligible[offset]));
+                self.decide(&name, &pair, x, y, eligible[index].and(&eligible[offset]), universe);
                 steps.insert((index, offset), pair);
             }
         }
@@ -423,15 +590,26 @@ impl Compiler<'_> {
         let mut sets: Vec<StateSet> = Vec::new();
         for (index, x) in bids.iter().enumerate() {
             let mut parts = vec![x.eligible.clone()];
+            let mut rivals = Vec::new();
 
             for (offset, y) in bids.iter().enumerate().filter(|(_, y)| y.call != x.call) {
-                let beaten = if index < offset {
-                    beats(&swapped(&steps[&(index, offset)]))
-                } else {
-                    beats(&steps[&(offset, index)])
-                };
+                // From Y's side: the hands where Y wins.
+                let theirs = if index < offset { swapped(&steps[&(index, offset)]) } else { steps[&(offset, index)].clone() };
+                let beaten = beats(&theirs);
                 parts.push(any(vec![not(y.eligible.clone()), not(beaten)]));
+                rivals.push(super::Rival {
+                    node: y.node.clone(),
+                    call: y.call,
+                    eligible: y.eligible.resolve(partner, universe),
+                    steps: theirs
+                        .iter()
+                        .map(|step| {
+                            (step.name.clone(), step.y_wins.resolve(partner, universe), step.x_wins.resolve(partner, universe))
+                        })
+                        .collect(),
+                });
             }
+            let why = super::Why { node: x.node.clone(), eligible: x.eligible.resolve(partner, universe), rivals };
 
             let pred = all(parts).resolve(partner, universe);
             let hands = pred.set(universe).and(&reach);
@@ -447,15 +625,18 @@ impl Compiler<'_> {
                 }
                 let origin = rule.origin.take().unwrap_or_default();
                 rule.origin = Some(format!("{origin}{}{}", super::ORIGIN_SEPARATOR, x.node));
+                rule.why.push(why);
                 sets[same] = sets[same].or(&hands);
                 continue;
             }
             sets.push(hands);
-            rules.push(Rule::new(x.call, pred).from_generic(x.node.clone()));
+            let mut rule = Rule::new(x.call, pred).from_generic(x.node.clone());
+            rule.why.push(why);
+            rules.push(rule);
         }
 
-        let won = sets.iter().fold(self.empty(), |so_far, set| so_far.or(set));
-        let contested = eligible.iter().fold(self.empty(), |so_far, set| so_far.or(set));
+        let won = sets.iter().fold(universe.none(), |so_far, set| so_far.or(set));
+        let contested = eligible.iter().fold(universe.none(), |so_far, set| so_far.or(set));
         let lost = contested.minus(&won);
 
         if let Some(example) = universe.example(&lost) {
@@ -466,54 +647,71 @@ impl Compiler<'_> {
             });
         }
 
-        // The default: never authored, so never a mistake if nothing reaches
-        // it.  A pass made on purpose (a penalty pass) joins it: its hands
-        // are already beaten nowhere else, so the default takes them too.
-        let mut origin = DEFAULT_PASS.to_owned();
+        // The pass takes every hand no bid takes.  The pass nodes name it
+        // (to play, say); hands none of them takes are unauthored.
+        let mut origin = String::new();
+        let mut named = universe.none();
         if let Some(index) = rules.iter().position(|rule| rule.call == Call::Pass) {
-            let chosen = rules.remove(index);
-            sets.remove(index);
-            origin = format!("{}{}{DEFAULT_PASS}", chosen.origin.unwrap_or_default(), super::ORIGIN_SEPARATOR);
+            origin = rules.remove(index).origin.unwrap_or_default();
+            named = sets.remove(index);
         }
-        let won = sets.iter().fold(self.empty(), |so_far, set| so_far.or(set));
+        let won = sets.iter().fold(universe.none(), |so_far, set| so_far.or(set));
+        let passes = reach.minus(&won);
+        self.record_pass(calls, &knowledge, layer, false, origin, &passes.minus(&named));
+        let origin = self.compiled.passes.last().map(|record| record.origin.clone()).unwrap_or_default();
         rules.push(Rule::otherwise(Call::Pass).from_generic(origin));
-        sets.push(reach.minus(&won));
+        sets.push(passes);
 
-        let children: Vec<(Call, StateSet)> = rules.iter().map(|rule| rule.call).zip(sets).collect();
+        // In the key-card layer, only the calls of nodes reading key cards
+        // keep the line there; the rest go back to the base, so ordinary
+        // lines don't pay for the layer.  The cost: a call there proves
+        // something about key cards (a 4♠ that didn't ask holds none), which
+        // the base forgets, so a few lines below it no deal reaches.
+        let keeps = |rule: &Rule| {
+            layer != Layer::Base
+                && rule.origin.as_deref().is_some_and(|origin| {
+                    self.authored.nodes.iter().any(|node| node.reads_key_cards() && super::origin_includes(origin, &node.name))
+                })
+        };
+        let leads_into: Vec<Layer> =
+            rules.iter().map(|rule| if keeps(rule) { layer } else { Layer::Base }).collect();
+        let children: Vec<(Call, StateSet, Layer)> =
+            rules.iter().map(|rule| rule.call).zip(sets).zip(leads_into.iter().copied()).map(|((call, set), next)| (call, set, next)).collect();
 
         self.index.insert(calls.to_vec(), self.compiled.system.positions.len());
         self.compiled.system.positions.push(Position {
             auction: calls.to_vec(),
             rules,
+            layer,
+            leads_into,
         });
 
         if quiet && quiet_before {
             return;
         }
-        for (call, hands) in children {
+        for (call, hands, next_layer) in children {
             if !hands.is_empty() {
                 let mut after = knowledge.clone();
                 after[position] = hands;
                 universe.within_deal(&mut after);
+                if next_layer != layer {
+                    after = after.map(|set| self.universe.convert(&set, layer, next_layer));
+                }
 
                 let mut next = calls.to_vec();
                 next.push(call);
-                self.descend(&next, after, quiet);
+                self.descend(&next, after, next_layer, quiet);
             }
         }
     }
 
-    fn empty(&self) -> StateSet {
-        self.universe.set_where(|_| false)
-    }
-
     /// Run the steps over the contested hands, reporting any left undecided
-    fn decide(&mut self, position: &str, steps: &[Step], x: &Bound, y: &Bound, contested: StateSet) {
+    fn decide(&mut self, position: &str, steps: &[Step], x: &Bound, y: &Bound, contested: StateSet, universe: &Universe) {
         let mut remaining = contested;
 
         for step in steps {
             let opinion = any(vec![step.x_wins.clone(), step.y_wins.clone()]);
-            let decided = remaining.and(&opinion.set(self.universe));
+            let decided = remaining.and(&opinion.set(universe));
 
             if !decided.is_empty() {
                 self.used.insert(step.name.clone());
@@ -521,7 +719,7 @@ impl Compiler<'_> {
             }
         }
 
-        if let Some(example) = self.universe.example(&remaining) {
+        if let Some(example) = universe.example(&remaining) {
             self.compiled.findings.push(Finding::NeedsDiscriminator {
                 node: position.to_owned(),
                 first: x.call,

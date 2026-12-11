@@ -24,14 +24,13 @@
 //! the invitational jumps, 2NT over a minor) keeps its meaning.
 
 use super::major_responses::first_response_to_a_major;
-use super::major_games::after;
-use super::strength::{opener_invite, opener_low, opener_min, opener_minimum};
+use super::strength::Bands;
 use crate::abstractions::knowledge::fit;
 use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{at_least, exactly, hcp, shape};
 use crate::constraint::{Pred, all, not};
 use crate::system::author::{Discriminator, Forcing, GenericNode, SUIT, SuitRole, SuitedNode};
-use crate::system::available::{Available, passed_hand};
+use crate::system::available::{Available, after, passed_hand};
 use crate::system::goal::Goal;
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
@@ -128,55 +127,55 @@ pub fn two_notrump() -> SuitedNode {
 // ---------------------------------------------------------------------------
 // Opener over Drury 2♣ and 2♦
 
-fn opener_over(drury: &'static str, name: &str, notes: &str, level: u8, strength: fn() -> Pred) -> SuitedNode {
+fn opener_over(drury: &'static str, name: &str, notes: &str, level: u8, strength: Pred) -> SuitedNode {
     GenericNode::new(name)
         .notes(notes)
         .available(after(Role::Opener, &[drury]))
         .for_each_suit(SuitRole::Own)
         .within(SuitRole::Major)
         .bid(level, SUIT)
-        .when(move |suit| all(vec![strength(), fit(suit)]))
+        .when(move |suit| all(vec![strength.clone(), fit(suit)]))
 }
 
 /// 2M over Drury 2♣: 12, signing off
 #[must_use]
-pub fn clubs_sign_off() -> SuitedNode {
-    opener_over("Drury: 2♣", "Drury 2♣: sign off", "12 HCP: game is out opposite 10-12.", 2, opener_min)
+pub fn clubs_sign_off(bands: &Bands) -> SuitedNode {
+    opener_over("Drury: 2♣", "Drury 2♣: sign off", "12 HCP: game is out opposite 10-12.", 2, bands.opener_min())
 }
 
 /// 3M over Drury 2♣: 13-14, inviting
 #[must_use]
-pub fn clubs_invite() -> SuitedNode {
-    opener_over("Drury: 2♣", "Drury 2♣: invite", "13-14 HCP: invites; responder accepts with the top of 10-12.", 3, opener_low)
+pub fn clubs_invite(bands: &Bands) -> SuitedNode {
+    opener_over("Drury: 2♣", "Drury 2♣: invite", "13-14 HCP: invites; responder accepts with the top of 10-12.", 3, bands.opener_low())
         .invites(Goal::MajorGame)
 }
 
 /// 2M over Drury 2♦: 12-14, signing off
 #[must_use]
-pub fn diamonds_sign_off() -> SuitedNode {
-    opener_over("Drury: 2♦", "Drury 2♦: sign off", "12-14 HCP: game is out opposite 6-9.", 2, opener_minimum)
+pub fn diamonds_sign_off(bands: &Bands) -> SuitedNode {
+    opener_over("Drury: 2♦", "Drury 2♦: sign off", "12-14 HCP: game is out opposite 6-9.", 2, bands.opener_minimum())
 }
 
 /// 3M over Drury 2♦: 15-17, inviting
 #[must_use]
-pub fn diamonds_invite() -> SuitedNode {
-    opener_over("Drury: 2♦", "Drury 2♦: invite", "15-17 HCP: invites; responder accepts with 8-9.", 3, opener_invite)
+pub fn diamonds_invite(bands: &Bands) -> SuitedNode {
+    opener_over("Drury: 2♦", "Drury 2♦: invite", "15-17 HCP: invites; responder accepts with 8-9.", 3, bands.opener_invite())
         .invites(Goal::MajorGame)
 }
 
 /// Every passed-hand node
 #[must_use]
-pub fn nodes() -> Vec<GenericNode> {
+pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
     vec![
         drury_single_raise().into(),
         drury_clubs().into(),
         drury_diamonds().into(),
         drury_jump_raise().into(),
         two_notrump().into(),
-        clubs_sign_off().into(),
-        clubs_invite().into(),
-        diamonds_sign_off().into(),
-        diamonds_invite().into(),
+        clubs_sign_off(bands).into(),
+        clubs_invite(bands).into(),
+        diamonds_sign_off(bands).into(),
+        diamonds_invite(bands).into(),
     ]
 }
 
@@ -186,4 +185,10 @@ pub fn discriminators() -> Vec<Discriminator> {
     vec![
         Discriminator::prefer("passed hand: a 1-over-1 before 2NT", &["major 1-over-1"], &["passed hand: 2NT"]),
     ]
+}
+
+/// The passed-hand block
+#[must_use]
+pub fn package(bands: &Bands) -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(bands), discriminators())
 }

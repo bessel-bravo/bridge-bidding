@@ -2,10 +2,11 @@
 
 use super::abstraction::Abstraction;
 use super::fit::length_thresholds;
-use super::private::{ShapeClass, is_second_suited, is_wow};
+use super::private::{ShapeClass, is_second_suited};
 use super::state::{MAX_HCP, STOPPER_SUITS};
-use crate::constraint::Pred;
+use crate::constraint::{Pred, any, named};
 use contract_bridge::Suit;
+use core::fmt;
 use core::ops::{Bound, RangeBounds};
 use std::sync::Arc;
 
@@ -16,7 +17,7 @@ pub fn hcp_abstraction() -> Arc<Abstraction> {
     Arc::new(Abstraction::new("hcp", classes, |state| state.hcp as usize))
 }
 
-/// Shape kind: balanced, long, or unbalanced-unlong
+/// Shape kind: balanced, unbalanced, long or wow
 #[must_use]
 pub fn shape_abstraction() -> Arc<Abstraction> {
     let classes = ShapeClass::ALL.map(|shape| shape.to_string()).to_vec();
@@ -56,22 +57,15 @@ fn yes_no() -> Vec<String> {
     vec!["yes".to_owned(), "no".to_owned()]
 }
 
-fn long_subtype(name: &str, test: fn([u8; 4]) -> bool) -> Arc<Abstraction> {
-    Arc::new(Abstraction::scoped(name, yes_no(), shape(ShapeClass::Long), move |state| {
-        (state.shape() == ShapeClass::Long).then(|| usize::from(!test(state.pattern())))
-    }))
-}
-
-/// 2nd-suited, defined only within long hands
+/// 2nd-suited (a 6+ suit and another of 4+), defined only within hands with
+/// a six-card suit: long and wow
 #[must_use]
 pub fn second_suited_abstraction() -> Arc<Abstraction> {
-    long_subtype("2nd-suited", is_second_suited)
-}
-
-/// Wow shape, defined only within long hands
-#[must_use]
-pub fn wow_abstraction() -> Arc<Abstraction> {
-    long_subtype("wow", is_wow)
+    let six = |shape: ShapeClass| matches!(shape, ShapeClass::Long | ShapeClass::Wow);
+    let scope = crate::constraint::any(vec![shape(ShapeClass::Long), shape(ShapeClass::Wow)]);
+    Arc::new(Abstraction::scoped("2nd-suited", yes_no(), scope, move |state| {
+        six(state.shape()).then(|| usize::from(!is_second_suited(state.pattern())))
+    }))
 }
 
 /// Length of one suit, in the bands that decide which fits it can join
@@ -119,7 +113,6 @@ pub fn all() -> Vec<Arc<Abstraction>> {
         shape_abstraction(),
         pattern_abstraction(),
         second_suited_abstraction(),
-        wow_abstraction(),
     ];
     all.extend(Suit::DESC.map(length_abstraction));
     all.extend(STOPPER_SUITS.map(stopper_abstraction));
@@ -152,6 +145,98 @@ pub fn hcp(range: impl RangeBounds<u8>) -> Pred {
     Pred::classes(hcp_abstraction(), (low..=high).map(usize::from).collect(), label)
 }
 
+/// An HCP range, as a block's parameter: from a minimum, up to a maximum
+/// or open-ended
+///
+/// It's `Copy`, so nodes' `when` closures can keep it, and it's a range
+/// ([`RangeBounds`]), so it goes wherever a range does: [`hcp`], or a
+/// node's strength.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Points {
+    /// The fewest HCP
+    pub min: u8,
+    /// The most HCP, if there's a limit
+    pub max: Option<u8>,
+}
+
+impl Points {
+    /// From `min` to `max`, both included
+    #[must_use]
+    pub const fn range(min: u8, max: u8) -> Self {
+        Self { min, max: Some(max) }
+    }
+
+    /// From `min` up, with no limit
+    #[must_use]
+    pub const fn from(min: u8) -> Self {
+        Self { min, max: None }
+    }
+
+    /// Up to `max`, from nothing
+    #[must_use]
+    pub const fn up_to(max: u8) -> Self {
+        Self { min: 0, max: Some(max) }
+    }
+
+    /// The hands holding this many HCP
+    #[must_use]
+    pub fn hands(self) -> Pred {
+        hcp(self)
+    }
+}
+
+impl RangeBounds<u8> for Points {
+    fn start_bound(&self) -> Bound<&u8> {
+        Bound::Included(&self.min)
+    }
+
+    fn end_bound(&self) -> Bound<&u8> {
+        self.max.as_ref().map_or(Bound::Unbounded, Bound::Included)
+    }
+}
+
+impl fmt::Display for Points {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.max {
+            None => write!(f, "{}+", self.min),
+            Some(max) if max == self.min => write!(f, "{max}"),
+            Some(max) => write!(f, "{}-{max}", self.min),
+        }
+    }
+}
+
+/// Key cards for a major as trumps (the four aces and its king), in the
+/// key-card layer only: base states aren't classified
+#[must_use]
+pub fn key_cards_abstraction(trumps: Suit) -> Arc<Abstraction> {
+    let classes = (0..=5).map(|count| format!("{count} {trumps} key cards")).collect();
+    Arc::new(Abstraction::scoped(format!("{trumps} key cards"), classes, crate::constraint::always(), move |state| {
+        state.key_cards(trumps).map(usize::from)
+    }))
+}
+
+/// Holding a major's queen, in the key-card layer only
+#[must_use]
+pub fn trump_queen_abstraction(trumps: Suit) -> Arc<Abstraction> {
+    let classes = vec![format!("no {trumps}Q"), format!("{trumps}Q")];
+    Arc::new(Abstraction::scoped(format!("{trumps} queen"), classes, crate::constraint::always(), move |state| {
+        state.holds_queen(trumps).map(usize::from)
+    }))
+}
+
+/// This many key cards (any of `counts`) for a major as trumps
+#[must_use]
+pub fn key_cards(trumps: Suit, counts: &[u8]) -> Pred {
+    let label = format!("{} {trumps} key cards", counts.iter().map(ToString::to_string).collect::<Vec<_>>().join(" or "));
+    Pred::classes(key_cards_abstraction(trumps), counts.iter().map(|count| usize::from(*count)).collect(), label)
+}
+
+/// Holding a major's queen
+#[must_use]
+pub fn trump_queen(trumps: Suit) -> Pred {
+    Pred::classes(trump_queen_abstraction(trumps), vec![1], format!("{trumps}Q"))
+}
+
 /// A shape kind
 #[must_use]
 pub fn shape(class: ShapeClass) -> Pred {
@@ -164,10 +249,30 @@ pub fn second_suited() -> Pred {
     Pred::classes(second_suited_abstraction(), vec![0], "2nd-suited".to_owned())
 }
 
-/// A wow shape
+/// A wow shape: its own shape class
 #[must_use]
 pub fn wow() -> Pred {
-    Pred::classes(wow_abstraction(), vec![0], "wow shape".to_owned())
+    shape(ShapeClass::Wow)
+}
+
+// What bidding aims to show, across the shape classes (agreed 2026-12-07):
+// like confirming a fit or inviting, these are aims, not descriptions.
+
+/// A six-card or longer suit: long and wow hands
+#[must_use]
+pub fn six_card_suit() -> Pred {
+    named("a six-card suit", any(Suit::DESC.map(|suit| at_least(suit, 6)).to_vec()))
+}
+
+/// Two suits of four or more cards
+#[must_use]
+pub fn two_four_card_suits() -> Pred {
+    let pairs = Suit::DESC
+        .iter()
+        .enumerate()
+        .flat_map(|(index, &high)| Suit::DESC[index + 1..].iter().map(move |&low| crate::constraint::all(vec![at_least(high, 4), at_least(low, 4)])))
+        .collect();
+    named("two four-card suits", any(pairs))
 }
 
 /// A stopper in a suit: an A, Kx or Qxx, or 4+ cards
@@ -241,6 +346,34 @@ pub fn at_least_as_long(a: Suit, b: Suit) -> Pred {
 mod tests {
     use super::*;
     use crate::abstractions::state::Universe;
+
+    #[test]
+    fn bidding_aims_cut_across_the_shape_classes() {
+        let universe = Universe::new();
+        let holds = |pred: &Pred, pattern: [u8; 4]| {
+            universe.iter(&pred.set(&universe)).any(|state| state.pattern() == pattern)
+        };
+        let six = six_card_suit();
+        let two = two_four_card_suits();
+        for (pattern, six_card, two_four) in [
+            ([6, 3, 2, 2], true, false),  // long
+            ([6, 4, 2, 1], true, true),   // long
+            ([6, 4, 3, 0], true, true),   // wow
+            ([5, 4, 2, 2], false, true),  // unbalanced
+            ([4, 4, 3, 2], false, true),  // balanced
+            ([5, 3, 3, 2], false, false), // balanced
+            ([8, 3, 1, 1], true, false),  // wow
+        ] {
+            assert_eq!(holds(&six, pattern), six_card, "{pattern:?}");
+            assert_eq!(holds(&two, pattern), two_four, "{pattern:?}");
+            assert_eq!(holds(&not_pred(&six), pattern), !six_card, "{pattern:?}");
+        }
+        assert_eq!(wow().to_string(), "wow");
+    }
+
+    fn not_pred(pred: &Pred) -> Pred {
+        crate::constraint::not(pred.clone())
+    }
 
     #[test]
     fn there_are_39_patterns_and_every_hand_has_one() {

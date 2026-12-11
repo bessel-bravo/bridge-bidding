@@ -27,10 +27,19 @@
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
 use crate::constraint::{Pred, all, partnership};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
-use crate::system::available::{Available, competitive, has_acted, has_bid, last_bid_was, opening_was, role};
+use crate::system::available::{Available, competitive, contract_below, has_acted, has_bid, last_bid_was, opening_was, role};
 use crate::system::goal::{Goal, Margin};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
+use crate::blocks::constructive::openings::{STRONG_TWO_CLUBS, TWO_NOTRUMP};
+use crate::blocks::constructive::major_responses::SPLINTER;
+use crate::blocks::constructive::major_games::{
+    FORCING_NOTRUMP_INVITE, MINOR_JUMP_REBID, MINOR_RAISE, MINOR_REVERSE, MINOR_SECOND_SUIT_JUMP, OPENER_SPLINTER,
+    REVERSE,
+};
+use crate::blocks::competitive::overcalls::STRONG_DOUBLE_NOTRUMP;
+use crate::blocks::weak_twos::responses::{FIVE_FOUR_MAXIMUM, FIVE_FOUR_MINIMUM};
+use crate::blocks::weak_twos::openings::MULTI_STRONG_REBID;
 
 /// The generic game and notrump slam nodes' names
 pub const GAMES: [&str; 4] = ["major game", "notrump game", "notrump small slam", "notrump grand slam"];
@@ -79,7 +88,9 @@ pub fn notrump_game() -> FixedNode {
 fn notrump_slam(name: &str, level: u8, hcp: u8) -> FixedNode {
     GenericNode::new(name)
         .notes(format!("{hcp}+ HCP between us proven: {level}NT, whatever the shape. TODO: suited slams."))
-        .available(our_auction())
+        // Only by points, before 4NT: after a key-card ask the slam is placed
+        // there.  TODO: quantitative 4NT and 5NT.
+        .available(our_auction().and(contract_below("4NT")))
         .bid(level, Strain::Notrump)
         .when(combined(hcp))
 }
@@ -96,6 +107,16 @@ pub fn nodes() -> Vec<GenericNode> {
     nodes
 }
 
+/// The generic games, ending every line below every other bid of a system's
+/// nodes: in competition a proven major game or notrump slam comes before
+/// the contested ones, so this package takes the rest of the system
+#[must_use]
+pub fn package(system: &crate::system::author::Authored) -> crate::system::author::Authored {
+    let contested: Vec<&str> =
+        system.nodes.iter().filter(|node| node.is_contested()).map(|node| node.name.as_str()).collect();
+    crate::system::author::Authored::new(nodes(), discriminators(&contested))
+}
+
 /// Every other node outranks the generic games, except that in competition
 /// a proven major game comes before every competitive bid: the opponents
 /// take room, so get there (`contested` names the competitive nodes)
@@ -108,7 +129,7 @@ pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
         Discriminator::prefer(
             "game values: 3NT before the strong double's rebid",
             &["notrump game"],
-            &["strong double: major", "strong double: minor", "strong double: notrump"],
+            &["strong double: major", "strong double: minor", STRONG_DOUBLE_NOTRUMP],
         ),
         Discriminator::last("any other bid before a generic game", &GAMES),
         Discriminator::prefer("a major game before 3NT", &["major game"], &["notrump game"]),
@@ -122,18 +143,18 @@ pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
 }
 
 /// Opener's 15-17 invitations
-const OPENER_INVITES: [&str; 5] =
-    ["opener invites in a fit", "Drury 2♦: invite", "1M-1NT: invite", "1m-1y: second suit jump", "1m-1y: jump in the minor"];
+const OPENER_INVITES: [&str; 7] =
+    ["opener invites in a fit", "Drury 2♦: invite", FORCING_NOTRUMP_INVITE, MINOR_SECOND_SUIT_JUMP, MINOR_JUMP_REBID, REVERSE, MINOR_REVERSE];
 
 /// Where game values need less than the usual bars, as combined HCP proven
 ///
 /// - Accepting opener's 15-17 invitation with 8: 23, which shape will make
 ///   good (agreed 2026-11-11).
+/// - Accepting 1M-1NT-2m-3m (9-10) with 15: 24, by 3NT for now.
 /// - After a splinter: 22, since the shortness is worth the rest.
-/// - After Drury 3M (10-11 with 4+): 24, so opener bids game with 14; there's
-///   no room to invite.
-/// - After strong 2♣: 22, so responder with anything bids 3NT.  TODO: work
-///   on this later; 2♣ is where slam lives.
+/// - After a strong 2♣ opening, all the way: 22, so the 2♣ opener's game
+///   force reaches game opposite anything (and 2♣-2♦-2NT, 24+, can't be
+///   passed).  TODO: slam bidding after 2♣ (cue bids, responder's controls).
 /// - After a 2NT opening, and after the weak twos' 2NT asks are answered: 24,
 ///   since there's no room left to invite (Leo: 4+ opposite 2NT is game).
 ///
@@ -144,11 +165,15 @@ pub fn margin(margin: Margin) -> Margin {
     let invited = OPENER_INVITES.iter().map(|node| last_bid_was(Who::Partner, node)).reduce(Available::or).expect("invitations");
     margin
         .wider_for_bidding(role(Role::Responder).and(invited), 23)
-        .wider_for_bidding(last_bid_was(Who::Partner, "splinter"), 22)
+        .wider_for_bidding(last_bid_was(Who::Partner, SPLINTER), 22)
+        .wider_for_bidding(last_bid_was(Who::Partner, OPENER_SPLINTER), 22)
+        // After Drury 3M (10-11, 4+) there's no room to invite: game with 14.
         .wider_for_bidding(last_bid_was(Who::Partner, "Drury: 3M"), 24)
-        .wider_for_bidding(last_bid_was(Who::Partner, "strong 2♣"), 22)
-        .wider_for_bidding(opening_was("2NT opening"), 24)
-        .wider_for_bidding(last_bid_was(Who::Partner, "multi strong rebid"), 24)
+        // 1M-1NT-2m-3m (9-10): opener bids 3NT with 15+ (agreed 2026-12-10).
+        .wider_for_bidding(role(Role::Opener).and(last_bid_was(Who::Partner, MINOR_RAISE)), 24)
+        .wider_for_bidding(opening_was(STRONG_TWO_CLUBS), 22)
+        .wider_for_bidding(opening_was(TWO_NOTRUMP), 24)
+        .wider_for_bidding(last_bid_was(Who::Partner, MULTI_STRONG_REBID), 24)
         .wider_for_bidding(ASK_ANSWERS.iter().map(|node| last_bid_was(Who::Partner, node)).reduce(Available::or).expect("answers"), 24)
 }
 
@@ -158,6 +183,6 @@ const ASK_ANSWERS: [&str; 6] = [
     "multi ask: minimum spades",
     "multi ask: maximum hearts",
     "multi ask: maximum spades",
-    "five-four ask: minimum",
-    "five-four ask: maximum",
+    FIVE_FOUR_MINIMUM,
+    FIVE_FOUR_MAXIMUM,
 ];

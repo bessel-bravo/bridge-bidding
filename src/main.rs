@@ -3,7 +3,7 @@
 use bridge_bidding::abstractions::fit::{SIDED_FITS, sided_status};
 use bridge_bidding::abstractions::knowledge::Status;
 use bridge_bidding::abstractions::private::HandFacts;
-use bridge_bidding::abstractions::state::{HandState, StateSet, Summary, Universe};
+use bridge_bidding::abstractions::state::{HandState, StateSet, Universe};
 use bridge_bidding::abstractions::vocabulary;
 use bridge_bidding::board::Board;
 use bridge_bidding::check::{Analysis, Finding, Proof, check, node_name};
@@ -24,8 +24,9 @@ use contract_bridge::{AbsoluteVulnerability, FullDeal, Hand, Seat, Suit};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use std::error::Error;
-use std::io::{BufRead, Write};
 use std::process::ExitCode;
+
+mod practice;
 
 const USAGE: &str = "\
 Usage: bridge-bidding [--system NAME] <COMMAND>
@@ -37,11 +38,14 @@ Usage: bridge-bidding [--system NAME] <COMMAND>
   bridge-bidding ambiguity        Show which discriminators the openings need
   bridge-bidding check            Prove the system consistent, and test its discriminators
   bridge-bidding findings         Prove the system consistent: the fast part of check
+  bridge-bidding passes           Report what names each pass, and where a pass is unauthored
   bridge-bidding tree [CALL...]   Print a position as an if/else list
   bridge-bidding proofs [CALL...] Print what each call at a position proves
   bridge-bidding games            Report how the bidding reaches or misses major, notrump and forced games (indicative)
   bridge-bidding deals <COUNT> [SEED]
                                   Bid random deals, North dealing
+  bridge-bidding frequency [COUNT] [SEED]
+                                  How often random deals use each generic node (default 1000 deals, seed 1)
   bridge-bidding bid <HAND> [CALL...]
                                   Choose a call for a hand after these calls
   bridge-bidding practice [SEED] [--silent]  Bid as South; N, E and W bid the system (--silent: E-W pass).
@@ -81,13 +85,17 @@ fn main() -> ExitCode {
         ["ambiguity"] => print_ambiguity(),
         ["games"] => print_games(),
         ["findings"] => print_findings(),
+        ["passes"] => print_passes(),
         ["bid", hand, ref calls @ ..] => print_bid(hand, calls),
         ["deals", count] => print_deals(count, None),
         ["deals", count, seed] => print_deals(count, Some(seed)),
-        ["practice"] => practice(None, false),
-        ["practice", "--silent"] => practice(None, true),
-        ["practice", seed] => practice(Some(seed), false),
-        ["practice", seed, "--silent"] | ["practice", "--silent", seed] => practice(Some(seed), true),
+        ["frequency"] => print_frequency("1000", "1"),
+        ["frequency", count] => print_frequency(count, "1"),
+        ["frequency", count, seed] => print_frequency(count, seed),
+        ["practice"] => practice::practice(None, false),
+        ["practice", "--silent"] => practice::practice(None, true),
+        ["practice", seed] => practice::practice(Some(seed), false),
+        ["practice", seed, "--silent"] | ["practice", "--silent", seed] => practice::practice(Some(seed), true),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
@@ -129,6 +137,8 @@ struct Loaded {
     system: System,
     findings: Vec<Finding>,
     analysis: Analysis,
+    /// Every pass, by the auction before it, and what names it
+    passes: std::collections::HashMap<Vec<Call>, bridge_bidding::system::compile::PassRecord>,
     /// Positions flattened so far: flattening is only done where asked
     flat: std::cell::RefCell<std::collections::HashMap<Vec<Call>, Option<FlatPosition>>>,
 }
@@ -138,6 +148,7 @@ impl Loaded {
         let universe = Universe::new();
         let compiled = compile(authored, &universe);
         let analysis = check(&compiled.system, &vocabulary::all(), &universe);
+        let passes = compiled.passes.into_iter().map(|record| (record.auction.clone(), record)).collect();
         let findings = compiled.findings.into_iter().chain(analysis.findings.clone()).collect();
 
         Self {
@@ -146,6 +157,7 @@ impl Loaded {
             system: compiled.system,
             findings,
             analysis,
+            passes,
             flat: std::cell::RefCell::default(),
         }
     }
@@ -207,6 +219,56 @@ fn print_findings() -> Result<ExitCode, Box<dyn Error>> {
         loaded.analysis.proofs.len()
     );
     Ok(if first.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+/// What names each pass (first seat only), then the unauthored passes by
+/// situation, the most common first
+fn print_passes() -> Result<ExitCode, Box<dyn Error>> {
+    use bridge_bidding::system::compile::{PassRecord, compile};
+    use std::collections::BTreeMap;
+
+    let universe = Universe::new();
+    let authored = systems::by_name(system_name()).expect("the system name was checked");
+    let compiled = compile(&authored, &universe);
+    let passes: Vec<&PassRecord> =
+        compiled.passes.iter().filter(|record| record.auction.first() != Some(&Call::Pass)).collect();
+    let show = |calls: &[Call]| {
+        let mut shown: Vec<String> = calls.iter().map(ToString::to_string).collect();
+        shown.push("?".to_owned());
+        shown.join(" ")
+    };
+
+    let mut by_origin: BTreeMap<&str, [usize; 2]> = BTreeMap::new();
+    for record in &passes {
+        by_origin.entry(&record.origin).or_default()[usize::from(record.implicit)] += 1;
+    }
+    println!("What names each pass: points beside bids, and implicit points (nothing on offer)");
+    for (origin, [beside, implicit]) in &by_origin {
+        println!("  {beside:>6} {implicit:>6}  {origin}");
+    }
+
+    let mut groups: BTreeMap<(&str, bool), (usize, usize, Vec<&PassRecord>)> = BTreeMap::new();
+    for record in passes.iter().filter(|record| record.unauthored > 0) {
+        let group = groups.entry((&record.situation, record.implicit)).or_default();
+        group.0 += 1;
+        group.1 += record.unauthored;
+        if group.2.len() < 5 {
+            group.2.push(record);
+        }
+    }
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by_key(|(_, (points, _, _))| core::cmp::Reverse(*points));
+    let total: usize = groups.iter().map(|(_, (points, _, _))| points).sum();
+    println!("\nUnauthored passes: {total} points");
+    for ((situation, implicit), (points, hands, examples)) in &groups {
+        let kind = if *implicit { "nothing on offer" } else { "beside bids" };
+        println!("  {points} points ({hands} hand states): {situation}, {kind}");
+        for record in examples {
+            let example = record.example.map(|state| format!("  e.g. {state}")).unwrap_or_default();
+            println!("      {}  ({} states){example}", show(&record.auction), record.unauthored);
+        }
+    }
+    Ok(if total == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 fn print_check() -> Result<ExitCode, Box<dyn Error>> {
@@ -355,7 +417,7 @@ fn print_proof(loaded: &Loaded, proof: &Proof, branch: Option<&Branch>) {
         .map_or_else(|| "otherwise".to_owned(), ToString::to_string);
     println!("  {:<4} when {when}", proof.call.to_string());
 
-    if let Some(summary) = public_summary(loaded, &proof.auction, &proof.hands) {
+    if let Some(summary) = loaded.universe.summary(&proof.hands) {
         println!("       proves {summary}");
     }
 
@@ -486,6 +548,73 @@ fn print_deals(count: &str, seed: Option<&str>) -> Result<ExitCode, Box<dyn Erro
     Ok(ExitCode::SUCCESS)
 }
 
+/// Bid random deals as `deals` does and count how often each generic node
+/// makes a call.  A call several nodes share credits every node naming it.
+fn print_frequency(count: &str, seed: &str) -> Result<ExitCode, Box<dyn Error>> {
+    use std::collections::{HashMap, HashSet};
+    const UNAUTHORED: &str = "unauthored pass";
+    let count: usize = count.parse()?;
+    let seed: u64 = seed.parse()?;
+    let mut rng = StdRng::seed_from_u64(seed);
+    let loaded = Loaded::mine();
+    let rules: HashMap<(&[Call], Call), &bridge_bidding::system::Rule> = loaded
+        .system
+        .positions
+        .iter()
+        .flat_map(|position| position.rules.iter().map(|rule| ((position.auction.as_slice(), rule.call), rule)))
+        .collect();
+
+    // name -> (deals using it, total uses)
+    let mut tally: HashMap<String, (usize, usize)> = HashMap::new();
+    for _ in 0..count {
+        let mut board = Board::new(Seat::North, AbsoluteVulnerability::NONE, full_deal(&mut rng));
+        let mut used = HashSet::new();
+        while let Some(seat) = board.to_act() {
+            let calls = board.auction.to_vec();
+            let state = HandState::of(board.deal[seat])?;
+            let position = loaded.flat_at(&calls);
+            let call = position.as_ref().and_then(|position| position.choose(&state)).map_or(Call::Pass, |branch| branch.call);
+            // The nodes whose own condition this hand meets, where the rule
+            // keeps them; else every node naming the call, or the pass's record.
+            let rule = rules.get(&(calls.as_slice(), call));
+            let met: Vec<&str> = rule
+                .map(|rule| rule.why.iter().filter(|why| why.eligible.holds(&state)).map(|why| why.node.as_str()).collect())
+                .unwrap_or_default();
+            let origin = rule
+                .and_then(|rule| rule.origin.as_deref())
+                .or_else(|| loaded.passes.get(&calls).map(|record| record.origin.as_str()))
+                .unwrap_or(UNAUTHORED);
+            let nodes: Vec<&str> =
+                if met.is_empty() { origin.split(bridge_bidding::system::ORIGIN_SEPARATOR).collect() } else { met };
+            for node in nodes {
+                tally.entry(node.to_owned()).or_default().1 += 1;
+                used.insert(node.to_owned());
+            }
+            board.auction.try_push(call)?;
+        }
+        for node in used {
+            tally.entry(node).or_default().0 += 1;
+        }
+    }
+
+    let mut rows: Vec<(String, usize, usize)> = tally.iter().map(|(name, &(deals, uses))| (name.clone(), deals, uses)).collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)).then(a.0.cmp(&b.0)));
+    println!("{count} deals, North dealing, nobody vulnerable (seed {seed})");
+    println!("{:>6} {:>7} {:>6}  node", "deals", "share", "uses");
+    for (name, deals, uses) in &rows {
+        #[allow(clippy::cast_precision_loss)]
+        let share = 100.0 * *deals as f64 / count.max(1) as f64;
+        println!("{deals:>6} {share:>6.1}% {uses:>6}  {name}");
+    }
+    let never: Vec<&str> =
+        loaded.authored.nodes.iter().map(|node| node.name.as_str()).filter(|name| !tally.contains_key(*name)).collect();
+    println!("\nNever used ({} of {} nodes):", never.len(), loaded.authored.nodes.len());
+    for name in never {
+        println!("  {name}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 /// A call typed by the player: 1H, 1h, 2NT, 2N, P, pass
 fn parse_typed_call(text: &str) -> Option<Call> {
     let text = text.trim().to_ascii_uppercase();
@@ -494,161 +623,6 @@ fn parse_typed_call(text: &str) -> Option<Call> {
         _ => text.replace("NT", "N"),
     };
     parse_calls(&[text.as_str()]).ok()?.first().copied()
-}
-
-/// The system's call for a hand here, with the node that makes it and why
-struct Advice {
-    call: Call,
-    node: Option<String>,
-    reason: String,
-}
-
-fn advise(loaded: &Loaded, calls: &[Call], state: &HandState) -> Advice {
-    let position = loaded.flat_at(calls);
-    let branch = position.as_ref().and_then(|position| position.choose(state));
-    let Some(branch) = branch else {
-        return Advice { call: Call::Pass, node: None, reason: "nothing is authored here: pass".to_owned() };
-    };
-    let rule = loaded
-        .system
-        .positions
-        .iter()
-        .find(|position| position.auction == calls)
-        .and_then(|position| position.rules.iter().find(|rule| rule.call == branch.call));
-    let reason = branch
-        .condition
-        .as_ref()
-        .map_or_else(|| "no earlier call applies".to_owned(), ToString::to_string);
-    Advice { call: branch.call, node: rule.and_then(|rule| rule.origin.clone()), reason }
-}
-
-/// What a call at this point proves, in one line
-fn proves(loaded: &Loaded, calls: &[Call], call: Call) -> String {
-    loaded
-        .analysis
-        .proofs
-        .iter()
-        .find(|proof| proof.auction == calls && proof.call == call)
-        .and_then(|proof| public_summary(loaded, calls, &proof.hands))
-        .map_or_else(|| "isn't authored here, so it shows nothing new".to_owned(), |summary| format!("proves {summary}"))
-}
-
-/// What these hands, calling after `calls`, are known to hold: the engine
-/// already bounds each seat by the deal (40 HCP, 13 cards a suit)
-fn public_summary(loaded: &Loaded, _calls: &[Call], hands: &StateSet) -> Option<Summary> {
-    loaded.universe.summary(hands)
-}
-
-fn describe_node(loaded: &Loaded, node: Option<&str>) -> String {
-    let Some(name) = node else { return "no node".to_owned() };
-    let notes = loaded.authored.nodes.iter().find(|node| node.name == name).map(|node| node.notes().to_owned());
-    match notes {
-        Some(notes) if !notes.is_empty() => format!("node \"{name}\": {notes}"),
-        _ => format!("node \"{name}\""),
-    }
-}
-
-/// Bid as South against the system: North follows it, East and West pass
-fn practice(seed: Option<&str>, silent: bool) -> Result<ExitCode, Box<dyn Error>> {
-    let seed: u64 = match seed {
-        Some(seed) => seed.parse()?,
-        None => rand::random(),
-    };
-    let mut rng = StdRng::seed_from_u64(seed);
-    let loaded = Loaded::mine();
-    let mut input = std::io::stdin().lock().lines();
-    let (mut asked, mut matched) = (0, 0);
-
-    let opponents = if silent { "East and West pass" } else { "East and West bid it too" };
-    println!("Practice as South (seed {seed}). Partner North bids the system; {opponents}.");
-    println!("Type calls like 1H, 2NT or P. q quits.");
-    for number in 1.. {
-        let dealer = Seat::ALL[(number - 1) % 4];
-        let mut board = Board::new(dealer, AbsoluteVulnerability::NONE, full_deal(&mut rng));
-        let hand = board.deal[Seat::South];
-        let state = HandState::of(hand)?;
-        println!("\nDeal {number}, {dealer} deals");
-        println!("South  {hand}  {}", brief(hand)?);
-
-        while let Some(seat) = board.to_act() {
-            let calls = board.auction.to_vec();
-            let call = match seat {
-                Seat::East | Seat::West if silent => Call::Pass,
-                Seat::North | Seat::East | Seat::West => advise(&loaded, &calls, &HandState::of(board.deal[seat])?).call,
-                Seat::South => {
-                    let advice = advise(&loaded, &calls, &state);
-                    let typed = loop {
-                        print!("{}South? ", auction_table(&board, true));
-                        std::io::stdout().flush()?;
-                        let Some(line) = input.next().transpose()? else {
-                            println!();
-                            return Ok(summary(asked, matched));
-                        };
-                        if line.trim().eq_ignore_ascii_case("q") {
-                            return Ok(summary(asked, matched));
-                        }
-                        match parse_typed_call(&line) {
-                            Some(call) if board.auction.clone().try_push(call).is_ok() => break call,
-                            Some(call) => println!("{call} isn't legal here"),
-                            None => println!("didn't understand {:?}: try 1H, 2NT or P", line.trim()),
-                        }
-                    };
-                    asked += 1;
-                    if typed == advice.call {
-                        matched += 1;
-                        println!("  ✓ {typed}: {}", describe_node(&loaded, advice.node.as_deref()));
-                    } else {
-                        println!("  ✗ you bid {typed}; the system bids {}", advice.call);
-                        println!("    because {}", advice.reason);
-                        println!("    {}", describe_node(&loaded, advice.node.as_deref()));
-                        println!("    {} {}", advice.call, proves(&loaded, &calls, advice.call));
-                        println!("    {typed} {}", proves(&loaded, &calls, typed));
-                        println!("    (the auction goes on with {})", advice.call);
-                    }
-                    advice.call
-                }
-            };
-            board.auction.try_push(call)?;
-        }
-
-        println!();
-        for seat in Seat::ALL {
-            println!("{seat}  {:<19} {}", board.deal[seat].to_string(), brief(board.deal[seat])?);
-        }
-        println!();
-        print!("{}", auction_table(&board, false));
-        println!("{}", outcome(&board));
-        println!("What each call proved:");
-        let calls = board.auction.to_vec();
-        let mut seat = dealer;
-        for (index, call) in calls.iter().enumerate() {
-            if matches!(seat, Seat::North | Seat::South) {
-                println!("  {seat} {call} {}", proves(&loaded, &calls[..index], *call));
-            }
-            seat = seat.lho();
-        }
-        print!("Enter for the next deal, q to quit: ");
-        std::io::stdout().flush()?;
-        match input.next().transpose()? {
-            Some(line) if !line.trim().eq_ignore_ascii_case("q") => {}
-            _ => return Ok(summary(asked, matched)),
-        }
-    }
-    Ok(summary(asked, matched))
-}
-
-fn summary(asked: usize, matched: usize) -> ExitCode {
-    println!("\n{matched} of {asked} calls matched the system.");
-    ExitCode::SUCCESS
-}
-
-/// A hand's HCP and shape, without the losing-trick counts
-fn brief(hand: Hand) -> Result<String, Box<dyn Error>> {
-    let facts = HandFacts::new(hand)?;
-    let full = facts.to_string();
-    // "12 HCP  LTC 7  NLTC 7.5  4=3=3=3 (...)": keep HCP and the shape.
-    let shape = full.split("  ").skip(3).collect::<Vec<_>>().join("  ");
-    Ok(format!("{:>2} HCP  {shape}", facts.hcp))
 }
 
 /// The auction as a table, a column per seat and the first call under the

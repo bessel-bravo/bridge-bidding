@@ -5,12 +5,12 @@ use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp};
 use bridge_bidding::check::check;
 use bridge_bidding::prove::{Assertion, Outcome, necessity, prove};
 use bridge_bidding::system::compile::compile;
-use bridge_bidding::systems::leo_standard::opening;
+use bridge_bidding::blocks::constructive::openings as opening;
 use contract_bridge::Suit;
 
 /// Leo's openings, with natural weak twos
 fn authored() -> bridge_bidding::system::author::Authored {
-    opening::authored().with(bridge_bidding::systems::conventions::weak_twos::natural())
+    opening::package(&opening::Params::default()).with(bridge_bidding::blocks::weak_twos::openings::natural(&bridge_bidding::blocks::weak_twos::openings::Params::default()))
 }
 
 
@@ -24,21 +24,21 @@ fn outcomes(assertions: &[Assertion]) -> (Universe, Vec<Outcome>) {
 
 #[test]
 fn a_false_assertion_is_disproved_by_exactly_the_hands_that_break_it() {
-    // 1♣ needs only 2 clubs, so it doesn't prove 3.
-    let (universe, outcomes) = outcomes(&[Assertion::proves("", "1C", at_least(Suit::Clubs, 3))]);
+    // 4=4=3=2 opens 1♦ on three, so 1♦ doesn't prove 4.
+    let (universe, outcomes) = outcomes(&[Assertion::proves("", "1D", at_least(Suit::Diamonds, 4))]);
     let Outcome::Disproved(hands) = &outcomes[0] else {
         panic!("expected a disproof, got {:?}", outcomes[0]);
     };
 
     assert!(!hands.is_empty());
-    assert!(universe.iter(hands).all(|state| state.len(Suit::Clubs) == 2));
+    assert!(universe.iter(hands).all(|state| state.len(Suit::Diamonds) == 3 && state.len(Suit::Clubs) == 2 && state.len(Suit::Spades) == 4));
 }
 
 #[test]
 fn true_assertions_are_proved() {
     let (_, outcomes) = outcomes(&[
-        Assertion::proves("", "1C", at_least(Suit::Clubs, 2)),
-        Assertion::proves("", "1D", at_least(Suit::Diamonds, 4)),
+        Assertion::proves("", "1C", at_least(Suit::Clubs, 3)),
+        Assertion::proves("", "1D", at_least(Suit::Diamonds, 3)),
         Assertion::proves("", "2H", hcp(6..=11)),
         Assertion::proves("P", "1S", hcp(12..)),
     ]);
@@ -60,7 +60,9 @@ fn only_the_tie_breakers_are_needed() {
     for node in ["major opening", "minor opening", "weak opening"] {
         let longest = named(&format!("{node}: longest suit"));
         assert!(!longest.is_needed() && longest.changes > 0, "{node}");
-        assert!(named(&format!("{node}: higher-ranking suit")).is_needed(), "{node}");
+        // The minors' tie-breaker is the better minor.
+        let tie = if node == "minor opening" { "better minor" } else { "higher-ranking suit" };
+        assert!(named(&format!("{node}: {tie}")).is_needed(), "{node}");
     }
     assert!(named("1NT opening > 2NT opening > strong 2♣ > major opening > minor opening").is_needed());
     assert_eq!(found.len(), 7);

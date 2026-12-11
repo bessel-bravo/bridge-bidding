@@ -19,15 +19,19 @@
 
 use super::overcalls;
 use crate::constraint::{always, never};
-use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
+use crate::system::author::{
+    Discriminator, FixedNode, GenericNode, PassKind, SUIT, SuitRole, SuitedNode, longest_then_higher,
+};
 use crate::system::available::{
     Available, competitive, complex, contract_at_most, game_forced, has_acted, has_bid, last_bid_artificial,
-    last_bid_was, opening_level, opening_was, role, their_contract,
+    last_bid_was, opening_level, opening_was, partner_bid_last, role, their_contract,
 };
 use crate::system::part_score::competes;
 use crate::system::view::{MULTI, Role, Who};
 use contract_bridge::auction::Call;
 use contract_bridge::Strain;
+use crate::blocks::constructive::openings::{ONE_NOTRUMP, TWO_NOTRUMP};
+use crate::blocks::constructive::major_games::MINOR_NOTRUMP_REBID;
 
 /// Defending, and our side hasn't acted
 fn silent_defender() -> Available {
@@ -36,7 +40,7 @@ fn silent_defender() -> Available {
 
 /// Their notrump openings
 fn over_their_notrump() -> Available {
-    opening_was("1NT opening").or(opening_was("2NT opening"))
+    opening_was(ONE_NOTRUMP).or(opening_was(TWO_NOTRUMP))
 }
 
 /// Directly over the multi, before their major shows
@@ -52,7 +56,7 @@ pub fn wait_over_the_multi() -> FixedNode {
     GenericNode::new("multi 2♦: wait")
         .notes("Pass over the multi and wait: once their major shows, it's a weak two. TODO: a direct defence.")
         .available(silent_defender().and(over_the_multi()))
-        .pass()
+        .pass(PassKind::Authored)
         .when(always())
 }
 
@@ -64,7 +68,7 @@ pub fn no_defence_to_notrump() -> FixedNode {
     GenericNode::new("no defence to notrump yet")
         .notes("Over their notrump, and its Stayman and transfers: pass. TODO: a defence to notrump.")
         .available(silent_defender().and(over_their_notrump()))
-        .pass()
+        .pass(PassKind::Authored)
         .when(always())
 }
 
@@ -82,7 +86,7 @@ pub fn no_defence_yet() -> FixedNode {
                 .and(!over_their_notrump())
                 .and(!over_the_multi()),
         )
-        .pass()
+        .pass(PassKind::Authored)
         .when(always())
 }
 
@@ -95,8 +99,9 @@ pub fn no_defence_yet() -> FixedNode {
 pub fn messy_pass() -> FixedNode {
     GenericNode::new("messy: pass")
         .notes("Three or more players have acted, and nothing else applies: pass. TODO: messy nodes.")
-        .available(complex())
-        .pass()
+        // Where partner bid last, a pass is to play.
+        .available(complex().and(!partner_bid_last()))
+        .pass(PassKind::Authored)
         .when(always())
         .contested()
         .label()
@@ -186,8 +191,8 @@ pub fn forced_game_in_competition() -> FixedNode {
 pub fn dont_escape_one_notrump_rebid() -> FixedNode {
     GenericNode::new("1m-1y-1NT: don't escape")
         .notes("Nothing else to say over opener's 1NT rebid: pass. TODO: escape to a suit with a poor notrump hand.")
-        .available(role(Role::Responder).and(last_bid_was(Who::Partner, "1m-1y: 1NT")).and(!competitive()))
-        .pass()
+        .available(role(Role::Responder).and(last_bid_was(Who::Partner, MINOR_NOTRUMP_REBID)).and(!competitive()))
+        .pass(PassKind::Authored)
         .when(always())
 }
 
@@ -198,8 +203,8 @@ pub fn dont_escape_one_notrump_rebid() -> FixedNode {
 pub fn dont_escape_one_notrump() -> FixedNode {
     GenericNode::new("1NT: don't escape")
         .notes("Nothing else to say over partner's 1NT: pass. TODO: escapes beyond the transfers.")
-        .available(role(Role::Responder).and(opening_was("1NT opening")).and(!has_bid(Who::Me)).and(!competitive()))
-        .pass()
+        .available(role(Role::Responder).and(opening_was(ONE_NOTRUMP)).and(!has_bid(Who::Me)).and(!competitive()))
+        .pass(PassKind::Authored)
         .when(always())
 }
 
@@ -244,4 +249,10 @@ pub fn discriminators() -> Vec<Discriminator> {
         ])
         .named("forced to game, else compete to our limit, before the messy pass"),
     ]
+}
+
+/// This block's nodes and discriminators, as a package
+#[must_use]
+pub fn package() -> crate::system::author::Authored {
+    crate::system::author::Authored::new(nodes(), discriminators())
 }

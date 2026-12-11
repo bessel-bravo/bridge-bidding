@@ -1,0 +1,398 @@
+//! Practice: bid South against the system, on one screen redrawn in place.
+//!
+//! The screen shows, top to bottom: the deal's header, my hand (or all four
+//! once the bidding is over), a table per player of what their calls have
+//! proved publicly, the auction, what was said about the latest call, and
+//! the prompt.  Every call redraws it, so the prompt stays in one place.
+
+use crate::{Loaded, auction_table, outcome, parse_typed_call};
+use bridge_bidding::abstractions::state::{HandState, Summary};
+use bridge_bidding::board::Board;
+use bridge_bidding::system::compile::UNAUTHORED_PASS;
+use contract_bridge::auction::Call;
+use contract_bridge::deck::full_deal;
+use contract_bridge::{AbsoluteVulnerability, Hand, Seat, Suit};
+use rand::SeedableRng;
+use rand::rngs::StdRng;
+use std::error::Error;
+use std::io::{BufRead, Write};
+use std::process::ExitCode;
+
+const BOLD: &str = "\x1b[1m";
+const PLAIN: &str = "\x1b[0m";
+const CLEAR: &str = "\x1b[2J\x1b[H";
+
+const HELP: &str = "\
+Commands:
+  1H, 2NT, P, X ...  make a call (pass, double and redouble too)
+  help, -help, ?     this list
+  q                  quit
+Once the bidding is over:
+  Enter              the next deal
+  explain            walk through the bidding a call at a time (Enter: next call)";
+
+/// The suits top down, as tables and hands show them
+const SUITS: [Suit; 4] = [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs];
+
+/// One deal being practised
+struct Deal<'a> {
+    loaded: &'a Loaded,
+    header: String,
+    board: Board,
+    /// How many of the auction's calls the tables reflect
+    shown: usize,
+    /// Whether the true values and all four hands are shown
+    revealed: bool,
+    /// What was said about the latest call
+    feedback: Vec<String>,
+}
+
+/// Bid as South against the system: North follows it, and East and West do
+/// too unless `silent`
+pub fn practice(seed: Option<&str>, silent: bool) -> Result<ExitCode, Box<dyn Error>> {
+    let seed: u64 = match seed {
+        Some(seed) => seed.parse()?,
+        None => rand::random(),
+    };
+    let mut rng = StdRng::seed_from_u64(seed);
+    let loaded = Loaded::mine();
+    let mut input = std::io::stdin().lock().lines();
+    let (mut asked, mut matched) = (0, 0);
+    let opponents = if silent { "East and West pass" } else { "East and West bid it too" };
+
+    for number in 1.. {
+        let dealer = Seat::ALL[(number - 1) % 4];
+        let board = Board::new(dealer, AbsoluteVulnerability::NONE, full_deal(&mut rng));
+        let header = format!("Practice as South (seed {seed}): partner bids the system; {opponents}.  Deal {number}, {dealer} deals.");
+        let mut deal = Deal { loaded: &loaded, header, board, shown: 0, revealed: false, feedback: vec!["help lists the commands".to_owned()] };
+        let state = HandState::of(deal.board.deal[Seat::South])?;
+
+        while let Some(seat) = deal.board.to_act() {
+            let calls = deal.board.auction.to_vec();
+            let call = match seat {
+                Seat::East | Seat::West if silent => Call::Pass,
+                Seat::North | Seat::East | Seat::West => {
+                    advise(&loaded, &calls, &HandState::of(deal.board.deal[seat])?).call
+                }
+                Seat::South => {
+                    let advice = advise(&loaded, &calls, &state);
+                    let typed = loop {
+                        deal.shown = deal.board.auction.len();
+                        deal.draw(&format!("[{matched}/{asked} matched] South? "))?;
+                        let Some(line) = input.next().transpose()? else {
+                            println!();
+                            return Ok(summary(asked, matched));
+                        };
+                        let line = line.trim();
+                        if line.eq_ignore_ascii_case("q") {
+                            return Ok(summary(asked, matched));
+                        }
+                        if ["help", "-help", "?"].contains(&line.to_ascii_lowercase().as_str()) {
+                            deal.feedback = HELP.lines().map(ToOwned::to_owned).collect();
+                            continue;
+                        }
+                        match parse_typed_call(line) {
+                            Some(call) if deal.board.auction.clone().try_push(call).is_ok() => break call,
+                            Some(call) => deal.feedback = vec![format!("{call} isn't legal here")],
+                            None => deal.feedback = vec![format!("didn't understand {line:?}: try 1H, 2NT or P (help lists commands)")],
+                        }
+                    };
+                    asked += 1;
+                    deal.feedback = if typed == advice.call {
+                        matched += 1;
+                        let mut lines = vec![format!("✓ {typed}")];
+                        lines.extend(advice.lines());
+                        lines
+                    } else {
+                        let mut lines = vec![format!("✗ you bid {typed}; the system bids {}", advice.call)];
+                        lines.extend(advice.lines());
+                        lines.push(format!("(the auction goes on with {})", advice.call));
+                        lines
+                    };
+                    advice.call
+                }
+            };
+            deal.board.auction.try_push(call)?;
+        }
+
+        // The bidding is over: reveal, then the next deal or a walk through.
+        deal.revealed = true;
+        deal.shown = deal.board.auction.len();
+        deal.feedback.push(outcome(&deal.board));
+        loop {
+            deal.draw("Enter for the next deal, explain to walk through the bidding, q to quit: ")?;
+            let Some(line) = input.next().transpose()? else { return Ok(summary(asked, matched)) };
+            match line.trim().to_ascii_lowercase().as_str() {
+                "q" => return Ok(summary(asked, matched)),
+                "explain" => {
+                    if !deal.explain(&mut input)? {
+                        return Ok(summary(asked, matched));
+                    }
+                }
+                "help" | "-help" | "?" => deal.feedback = HELP.lines().map(ToOwned::to_owned).collect(),
+                _ => break,
+            }
+        }
+    }
+    Ok(summary(asked, matched))
+}
+
+fn summary(asked: usize, matched: usize) -> ExitCode {
+    println!("\n{matched} of {asked} calls matched the system.");
+    ExitCode::SUCCESS
+}
+
+impl Deal<'_> {
+    /// Step through the auction a call at a time; false if the player quit
+    fn explain(&mut self, input: &mut impl Iterator<Item = std::io::Result<String>>) -> Result<bool, Box<dyn Error>> {
+        let calls = self.board.auction.to_vec();
+        for index in 0..calls.len() {
+            let seat = seat_of(self.board.dealer, index);
+            let call = calls[index];
+            let advice = advise(self.loaded, &calls[..index], &HandState::of(self.board.deal[seat])?);
+            let mut lines = vec![format!("Call {} of {}: {seat} {call}", index + 1, calls.len())];
+            if advice.call == call {
+                lines.extend(advice.lines());
+            } else {
+                // A silent opponent, or South's own miss (the auction went on
+                // with the system's call, so this doesn't happen for South).
+                lines.push(format!("the system would bid {} with this hand ({seat} called {call} instead)", advice.call));
+                lines.extend(advice.lines());
+            }
+            self.feedback = lines;
+            self.shown = index + 1;
+            self.draw("Enter for the next call, q to stop: ")?;
+            match input.next().transpose()? {
+                Some(line) if line.trim().eq_ignore_ascii_case("q") => break,
+                Some(_) => {}
+                None => return Ok(false),
+            }
+        }
+        self.shown = calls.len();
+        self.feedback = vec![outcome(&self.board)];
+        Ok(true)
+    }
+
+    /// Redraw the whole screen, ending with the prompt
+    ///
+    /// The tables sit like a bridge diagram, about 80 columns wide: North
+    /// on top, West and East side by side, South below, then the auction.
+    /// Each hand sits to the right of its table (mine always, everyone's
+    /// once the bidding ends), its HCP and shape level with TP|HCP and each
+    /// suit level with that suit's row.
+    fn draw(&self, prompt: &str) -> Result<(), Box<dyn Error>> {
+        let calls = &self.board.auction.to_vec()[..self.shown];
+        let block = |seat: Seat| -> Result<Vec<String>, Box<dyn Error>> {
+            let table = self.table(seat, calls)?;
+            if !(self.revealed || seat == Seat::South) {
+                return Ok(table);
+            }
+            let hand = self.board.deal[seat];
+            let state = HandState::of(hand)?;
+            let shape = SUITS.iter().map(|suit| state.len(*suit).to_string()).collect::<Vec<_>>().join("-");
+            let mut beside = vec![String::new(); TABLE_HEAD];
+            beside.push(format!("{} HCP  {shape}", state.hcp));
+            beside.extend(newspaper(hand));
+            Ok(table
+                .iter()
+                .enumerate()
+                .map(|(row, line)| match beside.get(row).filter(|text| !text.is_empty()) {
+                    Some(text) => format!("{line}  {text}"),
+                    None => line.clone(),
+                })
+                .collect())
+        };
+        let mut shown = self.board.clone();
+        shown.auction = contract_bridge::auction::Auction::new();
+        for call in calls {
+            shown.auction.try_push(*call)?;
+        }
+        let auction = auction_table(&shown, !self.revealed);
+
+        let mut out = String::from(CLEAR);
+        out.push_str(&self.header);
+        out.push_str("\n\n");
+        let indent = " ".repeat(COLUMN / 2);
+        for line in block(Seat::North)? {
+            out.push_str(&format!("{indent}{line}\n"));
+        }
+        let (west, east) = (block(Seat::West)?, block(Seat::East)?);
+        let cell = |lines: &[String], row: usize| lines.get(row).cloned().unwrap_or_default();
+        for row in 0..west.len().max(east.len()) {
+            let line = format!("{}{}", pad(&cell(&west, row)), cell(&east, row));
+            out.push_str(line.trim_end());
+            out.push('\n');
+        }
+        for line in block(Seat::South)? {
+            out.push_str(&format!("{indent}{line}\n"));
+        }
+        out.push('\n');
+        for line in auction.lines() {
+            out.push_str(&format!("  {line}\n"));
+        }
+        out.push('\n');
+        for line in &self.feedback {
+            out.push_str(&format!("  {line}\n"));
+        }
+        out.push('\n');
+        out.push_str(prompt);
+        print!("{out}");
+        std::io::stdout().flush()?;
+        Ok(())
+    }
+
+    /// One player's table, boxed: a header, then TP|HCP and the four suits
+    /// with what's proved, the informative bounds (not 0, 10 or 37) in bold
+    fn table(&self, seat: Seat, calls: &[Call]) -> Result<Vec<String>, Box<dyn Error>> {
+        let proved = proved(self.loaded, self.board.dealer, seat, calls);
+        let row = |label: &str, value: &str| {
+            let width = value.replace(BOLD, "").replace(PLAIN, "").chars().count();
+            format!("│ {label:<6} │ {value}{} │", " ".repeat(VALUE.saturating_sub(width)))
+        };
+        let rule = |left: &str, middle: &str, right: &str| {
+            format!("{left}{}{middle}{}{right}", "─".repeat(8), "─".repeat(VALUE + 2))
+        };
+        let mut rows = vec![rule("┌", "┬", "┐"), row(&seat.to_string(), "proved"), rule("├", "┼", "┤")];
+        let hcp = proved.as_ref().map_or((0, 37), |summary| summary.hcp);
+        let hcp = range(hcp, 37);
+        rows.push(row("TP|HCP", &format!("{hcp}/{hcp}")));
+        for suit in SUITS {
+            let length = proved.as_ref().map_or((0, 13), |summary| summary.length(suit));
+            rows.push(row(&suit.to_string(), &range((length.0, length.1.min(10)), 10)));
+        }
+        rows.push(rule("└", "┴", "┘"));
+        Ok(rows)
+    }
+}
+
+/// Rows above TP|HCP in a table: the top rule, the header and its rule
+const TABLE_HEAD: usize = 3;
+
+/// The width of a table's value column
+const VALUE: usize = 11;
+
+/// A range as "low-high", or one number when exact; the bounds other than
+/// 0 and the top are in bold
+fn range((low, high): (u8, u8), top: u8) -> String {
+    let show = |value: u8| {
+        if value == 0 || value == top { value.to_string() } else { format!("{BOLD}{value}{PLAIN}") }
+    };
+    if low == high { show(low) } else { format!("{}-{}", show(low), show(high)) }
+}
+
+/// Who made the call at this index
+fn seat_of(dealer: Seat, index: usize) -> Seat {
+    (0..index).fold(dealer, |seat, _| seat.lho())
+}
+
+/// What this player's calls so far prove: the hands of its latest call the
+/// system has a proof for (each proof already holds what came before), or
+/// nothing if none
+fn proved(loaded: &Loaded, dealer: Seat, seat: Seat, calls: &[Call]) -> Option<Summary> {
+    (0..calls.len()).rev().filter(|index| seat_of(dealer, *index) == seat).find_map(|index| {
+        let proof = loaded.analysis.proofs.iter().find(|proof| proof.auction == calls[..index] && proof.call == calls[index])?;
+        loaded.universe.layer(proof.layer).summary(&proof.hands)
+    })
+}
+
+/// A hand as newspapers print it: a suit a line, spades first
+fn newspaper(hand: Hand) -> Vec<String> {
+    let text = hand.to_string();
+    let holdings: Vec<&str> = text.split('.').collect();
+    SUITS
+        .iter()
+        .zip(holdings)
+        .map(|(suit, holding)| format!("{suit} {}", if holding.is_empty() { "—" } else { holding }))
+        .collect()
+}
+
+/// The width of each of the diagram's two columns
+const COLUMN: usize = 42;
+
+/// A cell padded to a column's width, ignoring bold's escape codes
+fn pad(text: &str) -> String {
+    let visible = text.replace(BOLD, "").replace(PLAIN, "").chars().count();
+    format!("{text}{}", " ".repeat(COLUMN.saturating_sub(visible)))
+}
+
+/// The system's call for a hand here, the nodes that make it, and why
+struct Advice {
+    call: Call,
+    /// The nodes naming the call, joined
+    node: Option<String>,
+    /// The flattened branch's condition, or why there's none
+    reason: String,
+    /// Each node's notes
+    notes: Vec<(String, String)>,
+}
+
+impl Advice {
+    /// The node, the logic and the notes, a line each
+    fn lines(&self) -> Vec<String> {
+        let mut lines = vec![format!("node: {}", self.node.as_deref().unwrap_or(UNAUTHORED_PASS))];
+        lines.push(format!("because {}", self.reason));
+        for (name, notes) in &self.notes {
+            if !notes.is_empty() {
+                lines.push(format!("{name}: {notes}"));
+            }
+        }
+        lines
+    }
+}
+
+fn advise(loaded: &Loaded, calls: &[Call], state: &HandState) -> Advice {
+    let notes_of = |origin: &str| -> Vec<(String, String)> {
+        origin
+            .split(bridge_bidding::system::ORIGIN_SEPARATOR)
+            .map(|name| {
+                let notes = loaded.authored.nodes.iter().find(|node| node.name == name).map(|node| node.notes().to_owned());
+                (name.to_owned(), notes.unwrap_or_default())
+            })
+            .collect()
+    };
+    let position = loaded.flat_at(calls);
+    let branch = position.as_ref().and_then(|position| position.choose(state));
+    let Some(branch) = branch else {
+        // No compiled position: nothing was on offer, and the pass is
+        // named where it was recorded.
+        let origin = loaded.passes.get(calls).map_or_else(|| UNAUTHORED_PASS.to_owned(), |record| record.origin.clone());
+        return Advice {
+            call: Call::Pass,
+            notes: notes_of(&origin),
+            node: Some(origin),
+            reason: "no bid is on offer here".to_owned(),
+        };
+    };
+    let rule = loaded
+        .system
+        .positions
+        .iter()
+        .find(|position| position.auction == calls)
+        .and_then(|position| position.rules.iter().find(|rule| rule.call == branch.call));
+    let reason = rule.map_or_else(|| "no bid on offer suits this hand".to_owned(), |rule| reason(rule, state));
+    let node = rule.and_then(|rule| rule.origin.clone());
+    Advice { call: branch.call, notes: node.as_deref().map(notes_of).unwrap_or_default(), node, reason }
+}
+
+/// Why this hand makes this rule's call: the condition of the node that
+/// makes it, then, for each other bid the hand could make, the
+/// discriminator that decided between them
+fn reason(rule: &bridge_bidding::system::Rule, state: &HandState) -> String {
+    let Some(why) = rule.why.iter().find(|why| why.eligible.holds(state) && beats_all(why, state)) else {
+        return "no bid on offer suits this hand".to_owned();
+    };
+    let mut lines = vec![why.eligible.to_string()];
+    for rival in why.rivals.iter().filter(|rival| rival.eligible.holds(state)) {
+        let decided = rival.steps.iter().find(|(_, ours, theirs)| ours.holds(state) || theirs.holds(state));
+        let step = decided.map_or("no preference", |(name, _, _)| name.as_str());
+        lines.push(format!("rather than {} ({}): {step}", rival.call, rival.node));
+    }
+    lines.join("\n    ")
+}
+
+/// Whether no rival this hand could make beats this node here
+fn beats_all(why: &bridge_bidding::system::Why, state: &HandState) -> bool {
+    why.rivals.iter().filter(|rival| rival.eligible.holds(state)).all(|rival| {
+        rival.steps.iter().find(|(_, ours, theirs)| ours.holds(state) || theirs.holds(state)).is_none_or(|(_, ours, _)| ours.holds(state))
+    })
+}

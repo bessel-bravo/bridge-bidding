@@ -26,7 +26,7 @@ fn deal_prints_all_four_seats() {
     let deal = "N:AKQ2.KJ3.Q72.J54 JT98.AQT.AK.AKQT 765.98765.JT9.98 43.42.86543.7632";
     let text = stdout(&run(&["deal", deal]));
     assert_eq!(text.lines().count(), 4);
-    assert!(text.contains("2=2=5=4 (5422, unbalanced-unlong)"), "{text}");
+    assert!(text.contains("2=2=5=4 (5422, unbalanced)"), "{text}");
 }
 
 #[test]
@@ -58,7 +58,8 @@ fn ambiguity_lists_the_discriminators_the_openings_need() {
     // Counts move whenever hand states widen, so only the findings are pinned.
     assert!(text.contains("major opening  1♠ vs 1♥: "), "{text}");
     assert!(text.contains("1NT opening vs major opening: "), "{text}");
-    assert!(text.contains("Never contested: no discriminator needed\n  1NT opening vs 2NT opening"), "{text}");
+    let never = &text[text.find("Never contested: no discriminator needed\n").expect("never contested")..];
+    assert!(never.contains("\n  1NT opening vs 2NT opening\n"), "{text}");
 }
 
 #[test]
@@ -88,7 +89,7 @@ fn tree_prints_a_position_as_an_if_else_list() {
 #[test]
 fn proofs_show_what_each_opening_proves() {
     let text = stdout(&run(&["proofs"]));
-    assert!(text.contains("proves 12-21 HCP  ♠ 0-4  ♥ 0-4  ♦ 4-12  ♣ 0-6"), "{text}");
+    assert!(text.contains("proves 12-21 HCP  ♠ 0-4  ♥ 0-4  ♦ 3-12  ♣ 0-6"), "{text}");
 }
 
 #[test]
@@ -104,7 +105,8 @@ fn bid_picks_a_call_and_says_why() {
 #[test]
 fn tree_says_which_nodes_are_available_and_why() {
     let text = stdout(&run(&["tree"]));
-    assert!(text.contains("  nodes available here:\n    1NT opening (when nobody has bid)"), "{text}");
+    assert!(text.contains("  nodes available here:\n"), "{text}");
+    assert!(text.contains("\n    1NT opening (when nobody has bid)\n"), "{text}");
 }
 
 #[test]
@@ -116,6 +118,16 @@ fn deals_bid_the_same_way_for_the_same_seed() {
     assert!(text.starts_with("3 deals, North dealing, nobody vulnerable (seed 7)"), "{text}");
     assert_eq!(text.matches("\nDeal ").count(), 3, "{text}");
     assert_eq!(text, stdout(&run(&["deals", "3", "7"])));
+}
+
+#[test]
+fn frequency_counts_node_use_and_lists_unused_nodes() {
+    let output = run(&["frequency", "5", "3"]);
+    assert!(output.status.success());
+    let text = stdout(&output);
+    assert!(text.starts_with("5 deals, North dealing, nobody vulnerable (seed 3)"), "{text}");
+    assert!(text.contains("  node\n"), "{text}");
+    assert!(text.contains("\nNever used ("), "{text}");
 }
 
 #[test]
@@ -159,8 +171,8 @@ fn games_lists_games_reached_and_missed() {
     assert!(text.contains("1♠ P 3♠ P P: missed game"), "{text}");
 }
 
-/// Practice: a miss names the system's call, its node and what each proves;
-/// the end of the auction shows the deal and what each call proved
+/// Practice: a miss names the system's call, its node and the logic; the end
+/// of the auction shows the deal, and `explain` walks through the calls
 #[test]
 fn practice_marks_misses_and_shows_proofs() {
     use std::io::Write;
@@ -174,15 +186,18 @@ fn practice_marks_misses_and_shows_proofs() {
         .unwrap();
     // Seed 7, deal 1, East-West silent: South holds a weak two in spades and
     // opens the multi.
-    child.stdin.take().unwrap().write_all(b"1h\n2s\n\nq\n").unwrap();
+    child.stdin.take().unwrap().write_all(b"1h\nhelp\n2s\nexplain\nq\n\nq\n").unwrap();
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success());
 
     let text = stdout(&output);
     assert!(text.contains("✗ you bid 1♥; the system bids 2♦"), "{text}");
-    assert!(text.contains("node \"multi 2♦\""), "{text}");
+    assert!(text.contains("node: multi 2♦"), "{text}");
+    assert!(text.contains("because a weak two in a major or 22-23 balanced"), "{text}");
+    assert!(text.contains("explain"), "{text}"); // help, and the end-of-deal prompt
     assert!(text.contains("✓ 2♠"), "{text}");
     assert!(text.contains("Contract: 2♠ by S"), "{text}");
-    assert!(text.contains("What each call proved:"), "{text}");
+    assert!(text.contains("Call 1 of 10: N P"), "{text}");
+    assert!(text.contains("Enter for the next deal, explain to walk through the bidding, q to quit"), "{text}");
     assert!(text.contains("1 of 2 calls matched the system."), "{text}");
 }

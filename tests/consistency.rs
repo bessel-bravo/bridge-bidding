@@ -26,6 +26,8 @@ fn system() -> System {
     System {
         positions: vec![
             Position {
+                layer: bridge_bidding::abstractions::state::Layer::Base,
+            leads_into: Vec::new(),
                 auction: Vec::new(),
                 rules: vec![
                     Rule::new(call("1S"), all(vec![hcp(12..), five(Suit::Spades), at_least_as_long(Suit::Spades, Suit::Hearts)])),
@@ -36,6 +38,8 @@ fn system() -> System {
                 ],
             },
             Position {
+                layer: bridge_bidding::abstractions::state::Layer::Base,
+            leads_into: Vec::new(),
                 auction: calls("1H P"),
                 rules: vec![
                     Rule::new(call("4H"), all(vec![hcp(13..), at_least(Suit::Hearts, 3)]))
@@ -192,6 +196,8 @@ fn detects_a_dead_rule_from_contradicting_earlier_proofs() {
     let mut system = system();
     // Opener already proved 12+, so a rebid showing 11 or fewer can't happen.
     system.positions.push(Position {
+        layer: bridge_bidding::abstractions::state::Layer::Base,
+            leads_into: Vec::new(),
         auction: calls("1H P 2H P"),
         rules: vec![
             Rule::new(calls("3H")[0], hcp(..=11)),
@@ -240,6 +246,8 @@ fn detects_illegal_calls_and_stray_nodes() {
     // A hand that can exist opposite the opening: the deal bounds responder.
     responses(&mut system).rules.insert(0, Rule::new(calls("1C")[0], hcp(20..)));
     system.positions.push(Position {
+        layer: bridge_bidding::abstractions::state::Layer::Base,
+            leads_into: Vec::new(),
         auction: calls("7N"),
         rules: vec![Rule::otherwise(calls("P")[0])],
     });
