@@ -48,7 +48,7 @@ use crate::system::author::{PassKind,
     longest_then_higher,
 };
 use crate::system::available::{
-    Available, balancing, bid_count, competitive, complex, contract_at_most, has_acted, has_bid, last_bid_was,
+    Available, balancing, bid_count, competitive, complex, contract_at_most, contract_below, has_acted, has_bid, last_bid_was,
     last_call_was, natural_opening, opening_level, partner_just_doubled, role,
 };
 use crate::system::goal::Goal;
@@ -333,7 +333,8 @@ impl Answers {
             self.suit(
                 "double jump",
                 &format!("{}+ HCP: the longest unbid suit, a double jump. Only a minor: with a four-card major, cue-bid.", jump + 1),
-                available,
+                // Over 3♥ or higher a double jump in a minor is past game.
+                available.and(contract_below("3H")),
                 SuitRole::Minor,
                 2,
                 jump + 1..,

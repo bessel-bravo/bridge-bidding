@@ -181,6 +181,8 @@ fn after_my_double() -> Available {
         .and(has_acted(Who::Me))
         .and(!has_bid(Who::Me))
         .and(!last_bid_was(Who::Partner, "takeout: cue bid"))
+        // Over a pre-empt, a rebid past 5♥ never comes up.
+        .and(contract_below("5H"))
 }
 
 /// The strong doubler bids again, cheapest, never in their suit: a 4+ major,

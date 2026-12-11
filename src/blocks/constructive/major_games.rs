@@ -742,7 +742,6 @@ pub fn discriminators() -> Vec<Discriminator> {
             &[WALSH_MAJOR],
             &[MINOR_NOTRUMP_REBID, MINOR_SECOND_SUIT, MINOR_REBID],
         ),
-        Discriminator::prefer("Walsh: the game-forcing raise before inviting", &[WALSH_RAISE], &["responder invites in a fit"]),
     ]
 }
 

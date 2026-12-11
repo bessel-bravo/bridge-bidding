@@ -307,9 +307,23 @@ pub fn check_forcing(authored: &Authored, universe: &Universe) -> Vec<ForcingChe
         let Some(forcing) = node.forcing() else { continue };
 
         let (low, high) = combined_hcp(&proof.hands, &proof.partner, universe).unwrap_or((0, 0));
+        // Game needs 25, less the system's margin, as when bidding a goal,
+        // or the lower bar the system sets here (22 after a strong 2♣).
+        let anything = core::array::from_fn(|_| universe.all());
+        let history = (0..proof.auction.len())
+            .map(|index| {
+                system
+                    .positions
+                    .iter()
+                    .find(|position| position.auction == proof.auction[..index])
+                    .and_then(|position| position.rules.iter().find(|rule| rule.call == proof.auction[index]))
+                    .and_then(|rule| rule.origin.clone())
+            })
+            .collect();
+        let view = crate::system::view::AuctionView::new(&proof.auction, universe, &anything).with_history(history);
+        let game = authored.margin.to_bid(Goal::MajorGame).min(authored.margin.game_bar(&view, false).lowest());
         let points = match forcing {
-            // Game needs 25, less the system's margin, as when bidding a goal.
-            Forcing::Game if low < authored.margin.to_bid(Goal::MajorGame) => {
+            Forcing::Game if low < game => {
                 Err(format!("combined HCP can be as low as {low}"))
             }
             Forcing::OneRound if high < 25 => Err(format!("combined HCP is at most {high}, so game is ruled out")),

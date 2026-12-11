@@ -40,7 +40,7 @@ use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{Points, at_least, longer, shape};
 use crate::constraint::{Pred, all, always, never, not};
 use crate::system::author::{
-    Authored, Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher,
+    Authored, Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode, longest_then_higher,
 };
 use crate::system::available::{Available, after};
 use crate::system::view::Role;
@@ -59,6 +59,8 @@ pub const POSITIVE_MINOR: &str = "2♣: positive minor";
 pub const OPENER_NOTRUMP: &str = "2♣-2♦: 2NT";
 /// Opener's suit
 pub const OPENER_SUIT: &str = "2♣: opener's suit";
+/// Opener's minor
+pub const OPENER_MINOR: &str = "2♣: opener's minor";
 /// Opener's 3NT over 2♦: everything else
 pub const OPENER_OTHER: &str = "2♣-2♦: 3NT";
 /// Opener raising a positive
@@ -70,7 +72,7 @@ pub const OPENER_NOTRUMP_OVER_POSITIVE: &str = "2♣: notrump over a positive";
 const POSITIVES: [&str; 3] = [MINORS, POSITIVE_MAJOR, POSITIVE_MINOR];
 
 /// Opener's rebids showing a suit: what responder confirms a fit in
-pub const OPENER_SUIT_REBIDS: [&str; 1] = [OPENER_SUIT];
+pub const OPENER_SUIT_REBIDS: [&str; 2] = [OPENER_SUIT, OPENER_MINOR];
 
 /// This block's parameters
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,12 +175,32 @@ pub fn opener_notrump() -> FixedNode {
 #[must_use]
 pub fn opener_suit() -> SuitedNode {
     GenericNode::new(OPENER_SUIT)
-        .notes("Five or more in a major, six or more in a minor, at the cheapest level. Game forcing.")
+        .notes("Five or more in a major, at the cheapest level. Game forcing.")
         .available(over_waiting().or(over_positive()))
         .for_each_suit(SuitRole::Any)
+        .within(SuitRole::Major)
         .bid_cheapest(SUIT)
         .when(showable)
         .discriminate_suits(longest_then_higher())
+        .forcing(Forcing::Game)
+}
+
+/// Opener's minor, at the cheapest level: six or more
+///
+/// Not over responder's positive minor, where it would go past 3NT to 4m
+/// with nothing after it (TODO: minor games).  A major comes first.
+#[must_use]
+pub fn opener_minor() -> SuitedNode {
+    GenericNode::new(OPENER_MINOR)
+        .notes("Six or more in a minor, at the cheapest level, below 3NT. Game forcing. A five-card major comes first.")
+        .available(over_waiting().or(after(Role::Opener, &[MINORS, POSITIVE_MAJOR])))
+        .for_each_suit(SuitRole::Any)
+        .within(SuitRole::Minor)
+        .bid_cheapest(SUIT)
+        .when(showable)
+        // Six-six in the minors: the higher.  Longer never decides, since
+        // a 7-6 would show the seven-card suit either way.
+        .discriminate_suits(vec![SuitDiscriminator::higher_ranking()])
         .forcing(Forcing::Game)
 }
 
@@ -198,12 +220,15 @@ pub fn opener_other() -> FixedNode {
 #[must_use]
 pub fn opener_raise() -> SuitedNode {
     GenericNode::new(OPENER_RAISE)
-        .notes("A fit in responder's suit (2NT: a minor): raise it, cheapest.")
+        .notes("A fit in responder's major: raise it, cheapest. TODO: minor fits, once there are minor games.")
         .available(over_positive())
         .for_each_suit(SuitRole::Any)
+        // A minor raise goes past 3NT to 4m, where nothing reaches game.
+        .within(SuitRole::Major)
         .bid_cheapest(SUIT)
         .when(fit)
-        .discriminate_suits(longest_then_higher())
+        // An eight-card suit is a fit on its own: the longer.
+        .discriminate_suits(vec![SuitDiscriminator::longest()])
 }
 
 /// Notrump at the cheapest level over a positive: no fit, no suit to show
@@ -226,6 +251,7 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
         positive_minor(params).into(),
         opener_notrump().into(),
         opener_suit().into(),
+        opener_minor().into(),
         opener_other().into(),
         opener_raise().into(),
         opener_notrump_over_positive().into(),
@@ -244,9 +270,9 @@ pub fn discriminators() -> Vec<Discriminator> {
         }),
         Discriminator::in_order(&[MINORS, POSITIVE_MAJOR, POSITIVE_MINOR, WAITING])
             .named("2♣: both minors, then the higher suit, then waiting"),
-        Discriminator::in_order(&[OPENER_NOTRUMP, OPENER_SUIT, OPENER_OTHER])
+        Discriminator::in_order(&[OPENER_NOTRUMP, OPENER_SUIT, OPENER_MINOR, OPENER_OTHER])
             .named("2♣-2♦: balanced, then a suit, then 3NT"),
-        Discriminator::in_order(&[OPENER_RAISE, OPENER_SUIT, OPENER_NOTRUMP_OVER_POSITIVE])
+        Discriminator::in_order(&[OPENER_RAISE, OPENER_SUIT, OPENER_MINOR, OPENER_NOTRUMP_OVER_POSITIVE])
             .named("2♣ positive: a fit, then a suit, then notrump"),
     ]
 }
