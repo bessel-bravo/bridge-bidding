@@ -82,7 +82,7 @@ fn two_hearts_is_pass_or_correct_except_with_longer_diamonds() {
     // Known false: 6+ hearts and 7 diamonds passes 2♥.  Wow, so it may not matter.
     let error = first.outcome.clone().unwrap_err();
     assert!(error.starts_with("partner can pass without ♥ as a longest suit"), "{error}");
-    assert!(error.ends_with("6 HCP 0=6=7=0"), "{error}");
+    assert!(error.ends_with("6 TP (3 HCP) 0=6=7=0"), "{error}");
 }
 
 /// Every hand answers the 2NT ask: the 22-23 balanced hands with 7NT,

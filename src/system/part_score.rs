@@ -1,7 +1,7 @@
 //! Part scores by expectation: what partner probably holds, and whether a
 //! hand competes.
 //!
-//! Games are bid on proof (combined HCP and fits the auction has shown).
+//! Games are bid on proof (combined total points and fits the auction has shown).
 //! Part-score competition can't wait for proof, so it reads expectations,
 //! against the tables in [`tricks`](crate::abstractions::tricks) (how high
 //! to compete: [`compete_level`]):
@@ -13,12 +13,12 @@
 //!   twice an even share, so a seat that's shown nothing starts near a
 //!   quarter of the deck), then all three move
 //!   evenly (each kept within its range) until they hold exactly what I
-//!   can't see: 40 HCP, or 13 cards in the suit, less mine.
+//!   can't see: 40 TP, or 13 cards in the suit, less mine.
 
 use super::view::{AuctionView, Who};
-use crate::abstractions::state::MAX_HCP;
+use crate::abstractions::state::MAX_POINTS;
 use crate::abstractions::tricks::{compete_level, round};
-use crate::abstractions::vocabulary::{at_least, hcp};
+use crate::abstractions::vocabulary::{at_least, points};
 use crate::constraint::{Pred, all, any, never, not};
 use contract_bridge::auction::Call;
 use contract_bridge::Suit;
@@ -52,7 +52,7 @@ pub fn share(total: u8, mine: u8, partner: (u8, u8), others: [(u8, u8); 2]) -> u
 
 /// The HCP ranges of partner and the opponents, as shown
 fn hcp_ranges(view: &AuctionView<'_>) -> [(u8, u8); 3] {
-    [Who::Partner, Who::Lho, Who::Rho].map(|who| view.ranges(who).map_or((0, MAX_HCP), |(hcp, _)| hcp))
+    [Who::Partner, Who::Lho, Who::Rho].map(|who| view.ranges(who).map_or((0, MAX_POINTS), |(hcp, _)| hcp))
 }
 
 /// The ranges of length in a suit of partner and the opponents, as shown
@@ -76,7 +76,7 @@ pub fn partner_length(view: &AuctionView<'_>, suit: Suit, mine: u8) -> u8 {
 }
 
 /// The hands that would compete with this call in this suit: the trumps
-/// (mine, plus what partner has shown) and the combined HCP we expect
+/// (mine, plus what partner has shown) and the combined total points we expect
 /// (mine plus partner's probable) reach its level
 ///
 /// Exact over this hand's states: one HCP range per length held (8+ as 8).
@@ -100,8 +100,8 @@ pub fn competes(view: &AuctionView<'_>, suit: Suit, call: Call) -> Pred {
             8 => at_least(suit, 8),
             _ => all(vec![at_least(suit, length), not(at_least(suit, length + 1))]),
         };
-        for (low, high) in runs((0..=MAX_HCP).filter(|points| reaches(length, *points))) {
-            ways.push(all(vec![exactly.clone(), hcp(low..=high)]));
+        for (low, high) in runs((0..=MAX_POINTS).filter(|points| reaches(length, *points))) {
+            ways.push(all(vec![exactly.clone(), points(low..=high)]));
         }
     }
     any(ways)

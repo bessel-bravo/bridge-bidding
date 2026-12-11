@@ -4,7 +4,7 @@
 use crate::common::*;
 use bridge_bidding::abstractions::private::ShapeClass;
 use bridge_bidding::abstractions::state::{HandState, StateSet, Universe};
-use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp};
+use bridge_bidding::abstractions::vocabulary::{self, at_least, points};
 use bridge_bidding::check::{Finding, check};
 use bridge_bidding::prove::{Assertion, assert_proves};
 use bridge_bidding::system::author::Authored;
@@ -57,8 +57,8 @@ fn needs(found: &[Finding]) -> Vec<(Call, Call)> {
 fn each_node_allows_exactly_its_definition() {
     let universe = &*UNIVERSE;
     let report = report(universe);
-    let length = |suit, length| universe.set_where(move |s| s.hcp >= 12 && s.len(suit) >= length);
-    let weak = |suit| universe.set_where(move |s| (6..=11).contains(&s.hcp) && s.len(suit) >= 6);
+    let length = |suit, length| universe.set_where(move |s| s.points() >= 12 && s.len(suit) >= length);
+    let weak = |suit| universe.set_where(move |s| (6..=11).contains(&s.points()) && s.len(suit) >= 6);
 
     assert_eq!(*hands(&report, "1S"), length(Suit::Spades, 5));
     assert_eq!(*hands(&report, "1H"), length(Suit::Hearts, 5));
@@ -68,11 +68,11 @@ fn each_node_allows_exactly_its_definition() {
     assert_eq!(*hands(&report, "1C"), length(Suit::Clubs, 3));
     assert_eq!(
         *hands(&report, "1N"),
-        universe.set_where(|s| (15..=17).contains(&s.hcp) && s.shape() == ShapeClass::Balanced)
+        universe.set_where(|s| (15..=17).contains(&s.points()) && s.shape() == ShapeClass::Balanced)
     );
     assert_eq!(
         *hands(&report, "2N"),
-        universe.set_where(|s| (20..=21).contains(&s.hcp) && s.shape() == ShapeClass::Balanced)
+        universe.set_where(|s| (20..=21).contains(&s.points()) && s.shape() == ShapeClass::Balanced)
     );
     for (call, suit) in [("2S", Suit::Spades), ("2H", Suit::Hearts), ("2D", Suit::Diamonds)] {
         assert_eq!(*hands(&report, call), weak(suit), "{call}");
@@ -159,7 +159,7 @@ fn one_notrump_proves_at_least_two_spades() {
 /// Once false, because 4=4=3=2 hands had no opening; true since 1♣ needs only 2 clubs.
 #[test]
 fn pass_proves_eleven_or_fewer() {
-    assert_proves(&authored(), &Assertion::proves("", "P", hcp(..=11)));
+    assert_proves(&authored(), &Assertion::proves("", "P", points(..=11)));
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn every_hand_with_opening_strength_opens() {
     // from 8.
     let universe = &*UNIVERSE;
     let report = report(universe);
-    assert_eq!(report.by_count[0], universe.set_where(|state| state.hcp < 6 || (6..=11).contains(&state.hcp) && [Suit::Spades, Suit::Hearts, Suit::Diamonds].iter().all(|&suit| state.len(suit) < 6) && !(state.hcp >= 8 && state.len(Suit::Clubs) >= 7)));
+    assert_eq!(report.by_count[0], universe.set_where(|state| state.points() < 6 || (6..=11).contains(&state.points()) && [Suit::Spades, Suit::Hearts, Suit::Diamonds].iter().all(|&suit| state.len(suit) < 6) && !(state.points() >= 8 && state.len(Suit::Clubs) >= 7)));
 }
 
 #[test]

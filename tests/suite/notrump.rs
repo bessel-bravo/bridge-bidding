@@ -77,7 +77,7 @@ fn after_stayman_diamonds_responder_names_the_major_invited_with() {
 #[test]
 fn after_a_transfer_responder_invites_or_bids_game_by_length() {
     assert_eq!(choose("1N P 2D P 2H P", "32.KJ432.Q32.K32"), "2NT"); // 9, five
-    assert_eq!(choose("1N P 2D P 2H P", "2.KJ5432.Q32.K32"), "3♥"); // 9, six
+    assert_eq!(choose("1N P 2D P 2H P", "2.QJ5432.Q32.K32"), "3♥"); // 8, six
     assert_eq!(choose("1N P 2D P 2H P", "32.KJ432.Q32.AK2"), "3NT"); // 13, five
     assert_eq!(choose("1N P 2D P 2H P", "2.KJ5432.Q32.AK2"), "4♥"); // 13, six
     assert_eq!(choose("1N P 2D P 2H P 3N P", "AK3.K32.KQ32.432"), "4♥");

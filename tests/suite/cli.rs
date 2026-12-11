@@ -88,7 +88,7 @@ fn check_reports_ties_discriminators_and_forcing() {
 #[ignore = "slow tier: cargo test --release -- --ignored"]
 fn tree_prints_a_position_as_an_if_else_list() {
     let text = stdout(&run(&["tree"]));
-    assert!(text.starts_with("opening\n  if 15-17 HCP, balanced: 1NT\n"), "{text}");
+    assert!(text.starts_with("opening\n  if 15-17 TP, balanced: 1NT\n"), "{text}");
     assert!(text.contains("  else: P"), "{text}");
 }
 
@@ -96,18 +96,18 @@ fn tree_prints_a_position_as_an_if_else_list() {
 #[ignore = "slow tier: cargo test --release -- --ignored"]
 fn proofs_show_what_each_opening_proves() {
     let text = stdout(&run(&["proofs"]));
-    assert!(text.contains("proves 12-21 HCP  ♠ 0-4  ♥ 0-4  ♦ 3-12  ♣ 0-6"), "{text}");
+    assert!(text.contains("proves 12-21 TP  ♠ 0-4  ♥ 0-4  ♦ 3-13  ♣ 0-6"), "{text}");
 }
 
 #[test]
 #[ignore = "slow tier: cargo test --release -- --ignored"]
 fn bid_picks_a_call_and_says_why() {
-    let text = stdout(&run(&["bid", "A2.AKJ32.Q32.432"]));
-    assert!(text.starts_with("1♥  because 12+ HCP, ♥ 5+"), "{text}");
+    let text = stdout(&run(&["bid", "A2.AQJ32.Q32.432"]));
+    assert!(text.starts_with("1♥  because 12+ TP, ♥ 5+"), "{text}");
 
-    // 16 HCP and 5-3-3-2: 1NT outranks the major.
+    // 16 HCP (17 TP) and 5-3-3-2: 1NT outranks the major.
     let text = stdout(&run(&["bid", "A2.AKQ32.K32.432"]));
-    assert!(text.starts_with("1NT  because 15-17 HCP, balanced"), "{text}");
+    assert!(text.starts_with("1NT  because 15-17 TP, balanced"), "{text}");
 }
 
 #[test]

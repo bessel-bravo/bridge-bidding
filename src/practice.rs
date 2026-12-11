@@ -6,7 +6,7 @@
 //! the prompt.  Every call redraws it, so the prompt stays in one place.
 
 use crate::{Loaded, auction_table, outcome, parse_typed_call};
-use bridge_bidding::abstractions::state::{HandState, Summary};
+use bridge_bidding::abstractions::state::{HandState, MAX_HCP, MAX_POINTS, Summary};
 use bridge_bidding::board::Board;
 use bridge_bidding::system::compile::UNAUTHORED_PASS;
 use contract_bridge::auction::Call;
@@ -178,7 +178,7 @@ impl Deal<'_> {
     /// The tables sit like a bridge diagram, about 80 columns wide: North
     /// on top, West and East side by side, South below, then the auction.
     /// Each hand sits to the right of its table (mine always, everyone's
-    /// once the bidding ends), its HCP and shape level with TP|HCP and each
+    /// once the bidding ends), its TP|HCP and shape level with TP|HCP and each
     /// suit level with that suit's row.
     fn draw(&self, prompt: &str) -> Result<(), Box<dyn Error>> {
         let calls = &self.board.auction.to_vec()[..self.shown];
@@ -191,7 +191,7 @@ impl Deal<'_> {
             let state = HandState::of(hand)?;
             let shape = SUITS.iter().map(|suit| state.len(*suit).to_string()).collect::<Vec<_>>().join("-");
             let mut beside = vec![String::new(); TABLE_HEAD];
-            beside.push(format!("{} HCP  {shape}", state.hcp));
+            beside.push(format!("{}/{} TP|HCP  {shape}", state.points(), state.hcp));
             beside.extend(newspaper(hand));
             Ok(table
                 .iter()
@@ -242,7 +242,7 @@ impl Deal<'_> {
     }
 
     /// One player's table, boxed: a header, then TP|HCP and the four suits
-    /// with what's proved, the informative bounds (not 0, 10 or 37) in bold
+    /// with what's proved, the informative bounds (not 0, 10 or the top) in bold
     fn table(&self, seat: Seat, calls: &[Call]) -> Result<Vec<String>, Box<dyn Error>> {
         let proved = proved(self.loaded, self.board.dealer, seat, calls);
         let row = |label: &str, value: &str| {
@@ -253,9 +253,10 @@ impl Deal<'_> {
             format!("{left}{}{middle}{}{right}", "─".repeat(8), "─".repeat(VALUE + 2))
         };
         let mut rows = vec![rule("┌", "┬", "┐"), row(&seat.to_string(), "proved"), rule("├", "┼", "┤")];
-        let hcp = proved.as_ref().map_or((0, 37), |summary| summary.hcp);
-        let hcp = range(hcp, 37);
-        rows.push(row("TP|HCP", &format!("{hcp}/{hcp}")));
+        let points = proved.as_ref().map_or((0, MAX_POINTS), |summary| summary.points);
+        let hcp = proved.as_ref().map_or((0, MAX_HCP), |summary| summary.hcp);
+        let (points, hcp) = (range(points, MAX_POINTS), range(hcp, MAX_HCP));
+        rows.push(row("TP|HCP", &format!("{points}/{hcp}")));
         for suit in SUITS {
             let length = proved.as_ref().map_or((0, 13), |summary| summary.length(suit));
             rows.push(row(&suit.to_string(), &range((length.0, length.1.min(10)), 10)));

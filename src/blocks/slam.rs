@@ -1,7 +1,7 @@
 //! Slam: a toy key-card ask, the first block in the key-card layer (agreed
 //! 2026-12-08).
 //!
-//! The condition is a stand-in: 28+ HCP between us proven, a major both of
+//! The condition is a stand-in: 28+ TP between us proven, a major both of
 //! us have shown 8+ cards in, and 4 of the 5 key cards (the four aces and
 //! the trump king).  TODO: real slam bidding (tricks, controls, the trump
 //! queen's use, grand slams, quantitative notrump).
@@ -17,9 +17,9 @@
 //!   back to 5 of it (cheapest: over 5♠ with hearts, that's 6♥ anyway).
 //!   Partner's answer is read against my own key cards first (holding two,
 //!   5♣ is one), then against what partner has shown: four key cards need
-//!   15 HCP and three need 11, so a partner who can't hold them is read
+//!   15 TP and three need 11, so a partner who can't hold them is read
 //!   low.  If both readings are still possible, the higher, which random
-//!   deals with 28+ between us make right 89% of the time at 15 HCP and
+//!   deals with 28+ between us make right 89% of the time at 15 TP and
 //!   nearly always above (2026-12-08).
 //!
 //! Every node here reads the key-card layer (`key_cards()`): positions where
@@ -62,7 +62,7 @@ pub const KEY_CARDS_SIGN_OFF: &str = "key cards: sign off";
 /// The ask's node name, for other blocks to follow
 pub const ASK: &str = "key card ask";
 
-/// Combined HCP the toy asks with
+/// Combined total points the toy asks with
 pub const SLAM_HCP: u8 = 28;
 
 /// The answers' node names: 5♣, 5♦, 5♥, 5♠
@@ -85,7 +85,7 @@ fn asking() -> Available {
 }
 
 fn combined(hcp: u8) -> Pred {
-    partnership(PairFact::CombinedHcp(hcp), Status::Proven)
+    partnership(PairFact::CombinedPoints(hcp), Status::Proven)
 }
 
 /// 4NT: 28+ between us proven, a major agreed, and a key card
@@ -93,7 +93,7 @@ fn combined(hcp: u8) -> Pred {
 pub fn key_card_ask() -> SuitedNode {
     GenericNode::new(ASK)
         .notes(format!(
-            "{SLAM_HCP}+ HCP between us, a major we've both shown, and at least one key card: asks how many key \
+            "{SLAM_HCP}+ TP between us, a major we've both shown, and at least one key card: asks how many key \
              cards partner holds (1430). TODO: asking with none."
         ))
         .available(asking())

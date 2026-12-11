@@ -5,10 +5,10 @@
 //! - Major game: 4M with a proven fit and game values.
 //! - Notrump game: 3NT with game values; a major game with a proven fit
 //!   comes first.
-//! - Minor game: 5m with a proven fit and 28+ HCP between us proven; a major
+//! - Minor game: 5m with a proven fit and 28+ total points between us proven; a major
 //!   game and 3NT come first, so it's reached past 3NT (after 4m, say).
 //!
-//! Game values come from combined HCP, read against what partner has shown
+//! Game values come from combined total points, read against what partner has shown
 //! (see [`Margin::game_bar`](crate::system::goal::Margin::game_bar)):
 //!
 //! - Mandatory: 25 proven, or 24 proven with 27 still possible.  So 10
@@ -70,8 +70,8 @@ pub const NOTRUMP_GAME: &str = "notrump game";
 /// The node 'minor game'
 pub const MINOR_GAME: &str = "minor game";
 
-/// Combined HCP proven for a minor game (agreed 2026-12-11)
-pub const MINOR_GAME_HCP: u8 = 28;
+/// Combined total points proven for a minor game (agreed 2026-12-11)
+pub const MINOR_GAME_POINTS: u8 = 28;
 
 /// The generic game and notrump slam nodes' names
 pub const GAMES: [&str; 5] = [MAJOR_GAME, NOTRUMP_GAME, MINOR_GAME, NOTRUMP_SMALL_SLAM, NOTRUMP_GRAND_SLAM];
@@ -116,27 +116,27 @@ pub fn notrump_game() -> FixedNode {
         .to_play(Goal::NotrumpGame)
 }
 
-/// 5m: a proven minor fit and 28+ HCP between us proven
+/// 5m: a proven minor fit and 28+ total points between us proven
 ///
 /// After a major game and 3NT: in practice where 3NT has been passed by (the
 /// minor escapes at the 4 level, say).
 #[must_use]
 pub fn minor_game() -> SuitedNode {
     GenericNode::new(MINOR_GAME)
-        .notes(format!("A proven minor fit and {MINOR_GAME_HCP}+ HCP between us proven: game in it. With fits in both, the longer, then diamonds."))
+        .notes(format!("A proven minor fit and {MINOR_GAME_POINTS}+ TP between us proven: game in it. With fits in both, the longer, then diamonds."))
         .available(our_auction().and(has_acted(Who::Me).or(competitive())))
         .for_each_suit(SuitRole::Minor)
         .within(SuitRole::NotOpponent)
         .bid(5, SUIT)
-        .when(|suit| all(vec![fit(suit), combined(MINOR_GAME_HCP)]))
+        .when(|suit| all(vec![fit(suit), combined(MINOR_GAME_POINTS)]))
         .discriminate_suits(longest_then_higher())
         .to_play(Goal::AnyGame)
 }
 
-/// 6NT or 7NT: the combined HCP proven
+/// 6NT or 7NT: the combined total points proven
 fn notrump_slam(name: &str, level: u8, hcp: u8) -> FixedNode {
     GenericNode::new(name)
-        .notes(format!("{hcp}+ HCP between us proven: {level}NT, whatever the shape. TODO: suited slams."))
+        .notes(format!("{hcp}+ TP between us proven: {level}NT, whatever the shape. TODO: suited slams."))
         // Only by points, before 4NT: after a key-card ask the slam is placed
         // there.  TODO: quantitative 4NT and 5NT.
         .available(our_auction().and(contract_below("4NT")))
@@ -145,7 +145,7 @@ fn notrump_slam(name: &str, level: u8, hcp: u8) -> FixedNode {
 }
 
 fn combined(hcp: u8) -> Pred {
-    partnership(PairFact::CombinedHcp(hcp), Status::Proven)
+    partnership(PairFact::CombinedPoints(hcp), Status::Proven)
 }
 
 /// The generic game and notrump slam nodes
@@ -196,7 +196,7 @@ pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
 const OPENER_INVITES: [&str; 7] =
     [OPENER_INVITES_IN_A_FIT, DRURY_TWO_DIAMONDS_INVITE, FORCING_NOTRUMP_INVITE, MINOR_SECOND_SUIT_JUMP, MINOR_JUMP_REBID, REVERSE, MINOR_REVERSE];
 
-/// Where game values need less than the usual bars, as combined HCP proven
+/// Where game values need less than the usual bars, as combined total points proven
 ///
 /// - Accepting opener's 15-17 invitation with 8: 23, which shape will make
 ///   good (agreed 2026-11-11).

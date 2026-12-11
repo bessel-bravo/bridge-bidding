@@ -38,7 +38,7 @@ pub enum Claim {
     /// Every hand making the call satisfies this
     Own(Pred),
     /// The partnership holds at least this much HCP
-    PartnershipHcp(u8),
+    PartnershipPoints(u8),
     /// The partnership has a fit in this suit
     Fit(Suit),
 }
@@ -47,7 +47,7 @@ impl fmt::Display for Claim {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Own(pred) => write!(f, "hand has {pred}"),
-            Self::PartnershipHcp(hcp) => write!(f, "partnership has {hcp}+ HCP"),
+            Self::PartnershipPoints(hcp) => write!(f, "partnership has {hcp}+ TP"),
             Self::Fit(suit) => write!(f, "partnership has a {suit} fit"),
         }
     }

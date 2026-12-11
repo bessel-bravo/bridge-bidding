@@ -1,4 +1,4 @@
-//! Named HCP ranges, shared by every line that invites and accepts game.
+//! Named total point ranges, shared by every line that invites and accepts game.
 //!
 //! Opener's and responder's ranges are cut around 25: each declining band
 //! rules game out opposite the invitation (6-7 opposite 15-17 holds at most
@@ -10,7 +10,7 @@
 use crate::abstractions::vocabulary::Points;
 use crate::constraint::{Pred, any, named};
 
-/// Combined HCP for game
+/// Combined total points for game
 pub const GAME: u8 = 25;
 
 /// Opener's and responder's bands, and the few ranges of their own that the

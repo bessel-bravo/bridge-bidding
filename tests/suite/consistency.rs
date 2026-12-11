@@ -6,7 +6,7 @@ use bridge_bidding::abstractions::fit::{FIVE_THREE, FOUR_FOUR, SidedFit, sided_s
 use bridge_bidding::abstractions::knowledge::Status;
 use bridge_bidding::abstractions::private::ShapeClass;
 use bridge_bidding::abstractions::state::{HandState, Universe};
-use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp, shape, wow};
+use bridge_bidding::abstractions::vocabulary::{self, at_least, points, shape, wow};
 use bridge_bidding::check::{Analysis, Finding, Proof, check};
 use bridge_bidding::constraint::{Pred, all, not};
 use bridge_bidding::abstractions::vocabulary::{at_least_as_long, longer};
@@ -31,11 +31,11 @@ fn system() -> System {
             leads_into: Vec::new(),
                 auction: Vec::new(),
                 rules: vec![
-                    Rule::new(call("1S"), all(vec![hcp(12..), five(Suit::Spades), at_least_as_long(Suit::Spades, Suit::Hearts)])),
-                    Rule::new(call("1H"), all(vec![hcp(12..), five(Suit::Hearts), longer(Suit::Hearts, Suit::Spades)])),
-                    Rule::new(call("1D"), all(vec![hcp(12..), no_major(), longer(Suit::Diamonds, Suit::Clubs)])),
-                    Rule::new(call("1C"), all(vec![hcp(12..), no_major(), at_least_as_long(Suit::Clubs, Suit::Diamonds)])),
-                    Rule::otherwise(call("P")).claims(vec![Claim::Own(hcp(..=11))]),
+                    Rule::new(call("1S"), all(vec![points(12..), five(Suit::Spades), at_least_as_long(Suit::Spades, Suit::Hearts)])),
+                    Rule::new(call("1H"), all(vec![points(12..), five(Suit::Hearts), longer(Suit::Hearts, Suit::Spades)])),
+                    Rule::new(call("1D"), all(vec![points(12..), no_major(), longer(Suit::Diamonds, Suit::Clubs)])),
+                    Rule::new(call("1C"), all(vec![points(12..), no_major(), at_least_as_long(Suit::Clubs, Suit::Diamonds)])),
+                    Rule::otherwise(call("P")).claims(vec![Claim::Own(points(..=11))]),
                 ],
             },
             Position {
@@ -43,8 +43,8 @@ fn system() -> System {
             leads_into: Vec::new(),
                 auction: calls("1H P"),
                 rules: vec![
-                    Rule::new(call("4H"), all(vec![hcp(13..), at_least(Suit::Hearts, 3)]))
-                        .claims(vec![Claim::PartnershipHcp(25), Claim::Fit(Suit::Hearts)]),
+                    Rule::new(call("4H"), all(vec![points(13..), at_least(Suit::Hearts, 3)]))
+                        .claims(vec![Claim::PartnershipPoints(25), Claim::Fit(Suit::Hearts)]),
                     Rule::otherwise(call("P")),
                 ],
             },
@@ -116,7 +116,7 @@ fn the_literal_system_is_consistent() {
 fn pass_proves_what_the_other_calls_took() {
     let universe = &*UNIVERSE;
     let pass = proof(&analyze(universe, &system()), "", "P");
-    assert_eq!(universe.summary(&pass.hands).unwrap().hcp, (0, 11));
+    assert_eq!(universe.summary(&pass.hands).unwrap().points, (0, 11));
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn one_heart_proves_five_hearts_and_twelve_points() {
     let hearts = proof(&analyze(universe, &system()), "", "1H");
     let summary = universe.summary(&hearts.hands).unwrap();
 
-    assert_eq!(summary.hcp.0, 12);
+    assert_eq!(summary.points.0, 12);
     assert_eq!(summary.length(Suit::Hearts).0, 5);
 }
 
@@ -171,7 +171,7 @@ fn raise_proves_the_fit_and_the_combined_strength() {
 
 #[test]
 fn detects_overlap() {
-    let system = with_opening("1H", Rule::new(calls("1H")[0], hcp(12..)));
+    let system = with_opening("1H", Rule::new(calls("1H")[0], points(12..)));
     assert!(findings(&system).iter().any(|f| matches!(f, Finding::Overlap { .. })));
 }
 
@@ -201,13 +201,13 @@ fn detects_a_dead_rule_from_contradicting_earlier_proofs() {
             leads_into: Vec::new(),
         auction: calls("1H P 2H P"),
         rules: vec![
-            Rule::new(calls("3H")[0], hcp(..=11)),
+            Rule::new(calls("3H")[0], points(..=11)),
             Rule::otherwise(calls("P")[0]),
         ],
     });
     responses(&mut system).rules.insert(
         0,
-        Rule::new(calls("2H")[0], all(vec![hcp(6..=9), at_least(Suit::Hearts, 3)])),
+        Rule::new(calls("2H")[0], all(vec![points(6..=9), at_least(Suit::Hearts, 3)])),
     );
 
     let found = findings(&system);
@@ -223,9 +223,9 @@ fn detects_an_unsound_strength_claim() {
     // 11 + opener's 12 is only 23, so 4H can't promise 25.
     responses(&mut system).rules[0] = Rule::new(
         calls("4H")[0],
-        all(vec![hcp(11..), at_least(Suit::Hearts, 3)]),
+        all(vec![points(11..), at_least(Suit::Hearts, 3)]),
     )
-    .claims(vec![Claim::PartnershipHcp(25)]);
+    .claims(vec![Claim::PartnershipPoints(25)]);
 
     let found = findings(&system);
     assert!(found.iter().any(|f| matches!(f, Finding::UnsoundClaim { .. })), "{found:?}");
@@ -235,7 +235,7 @@ fn detects_an_unsound_strength_claim() {
 fn detects_an_unsound_fit_claim() {
     let mut system = system();
     // Two hearts opposite five isn't a listed fit.
-    responses(&mut system).rules[0] = Rule::new(calls("4H")[0], hcp(13..)).claims(vec![Claim::Fit(Suit::Hearts)]);
+    responses(&mut system).rules[0] = Rule::new(calls("4H")[0], points(13..)).claims(vec![Claim::Fit(Suit::Hearts)]);
 
     let found = findings(&system);
     assert!(found.iter().any(|f| matches!(f, Finding::UnsoundClaim { .. })), "{found:?}");
@@ -245,7 +245,7 @@ fn detects_an_unsound_fit_claim() {
 fn detects_illegal_calls_and_stray_nodes() {
     let mut system = system();
     // A hand that can exist opposite the opening: the deal bounds responder.
-    responses(&mut system).rules.insert(0, Rule::new(calls("1C")[0], hcp(20..)));
+    responses(&mut system).rules.insert(0, Rule::new(calls("1C")[0], points(20..)));
     system.positions.push(Position {
         layer: bridge_bidding::abstractions::state::Layer::Base,
             leads_into: Vec::new(),
@@ -261,7 +261,7 @@ fn detects_illegal_calls_and_stray_nodes() {
 #[test]
 fn detects_a_call_with_two_rules() {
     let mut system = system();
-    system.positions[0].rules.push(Rule::new(calls("1H")[0], hcp(37..)));
+    system.positions[0].rules.push(Rule::new(calls("1H")[0], points(37..)));
     assert!(findings(&system).iter().any(|f| matches!(f, Finding::DuplicateCall { .. })));
 }
 

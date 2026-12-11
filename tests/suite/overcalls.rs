@@ -66,12 +66,12 @@ fn once_the_multi_shows_its_major_it_is_a_weak_two() {
     // Fourth seat over pass or correct: as if 2♥-P-P.  Takeout of hearts:
     // 12, +3 for a two-level bid, -3 over a two-level opening.
     assert_eq!(choose("2D P 2H", "AT63.2.Q985.AQ64"), "X"); // 12, 4=1=4=4
-    assert_eq!(choose("2D P 2H", "AT63..98652.AQ64"), "P"); // the practice deal's East: 10
+    assert_eq!(choose("2D P 2H", "QT63..98652.AQ64"), "P"); // 9 TP (the practice deal's East, AT63 for QT63, is now 12 TP)
     assert_eq!(choose("2D P 2H", "KJ932.32.Q32.K32"), "2♠"); // 9, five spades
     // And the doubler's partner answers as to any takeout double: with five
     // of their hearts and 23+ between us, pass for penalties.
-    assert_eq!(choose("2D P 2H X P", "K9874.K8765.AJ7."), "P");
-    assert_eq!(choose("2D P 2H X P", "K9874.K87.AJ76.5"), "2♠");
+    assert_eq!(choose("2D P 2H X P", "Q9874.K8765.AJ7."), "P"); // 12 TP (K♠ for Q♠ is 13: the cue bid)
+    assert_eq!(choose("2D P 2H X P", "Q9874.K87.AJ76.5"), "2♠"); // 10 TP
     // Sixth seat, after the pass: West balances.
     assert_eq!(choose("2D P 2H P P", "K9874.K8765.AJ7."), "2♠");
     // After the correction, spades are theirs.

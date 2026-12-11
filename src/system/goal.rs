@@ -1,6 +1,6 @@
 //! Contracts the partnership bids toward, and how precisely it must judge them.
 //!
-//! A goal is a threshold on the partnership: combined HCP and a fit.  Neither
+//! A goal is a threshold on the partnership: combined total points and a fit.  Neither
 //! hand holds it alone, so the auction can only prove it, rule it out, or leave
 //! it open.  A hand that proves the threshold must bid it (or force); a hand
 //! where it's ruled out must stop below it.  In between, game is open: bidding
@@ -35,7 +35,7 @@ impl Goal {
     /// Every goal, for reports
     pub const ALL: [Self; 3] = [Self::MajorGame, Self::NotrumpGame, Self::AnyGame];
 
-    /// The combined HCP the goal needs
+    /// The combined total points the goal needs
     #[must_use]
     pub const fn hcp(self) -> u8 {
         25
@@ -95,14 +95,14 @@ impl fmt::Display for Toward {
     }
 }
 
-/// When a hand holds game values, from combined HCP between the hands
+/// When a hand holds game values, from combined total points between the hands
 ///
 /// Proven `proven` is always enough; so is proven `with_room.0` while
 /// `with_room.1` is still possible.  Mandatory game is 25 proven, or 24 with
 /// 27 possible; accepting an invitation needs 24 proven.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GameBar {
-    /// Combined HCP that, proven, is game
+    /// Combined total points that, proven, is game
     pub proven: u8,
     /// A lower proven total that's game while this much is still possible
     pub with_room: Option<(u8, u8)>,
@@ -115,7 +115,7 @@ impl GameBar {
     /// Accepting an invitation: 24 proven
     pub const ACCEPT: Self = Self { proven: 24, with_room: None };
 
-    /// The fewest combined HCP that can be game under this bar
+    /// The fewest combined total points that can be game under this bar
     #[must_use]
     pub fn lowest(self) -> u8 {
         self.with_room.map_or(self.proven, |(low, _)| low.min(self.proven))
@@ -137,7 +137,7 @@ pub struct Margin {
     /// there needs the threshold plus the margin ruled out, not the threshold
     pub wider_for_passing: Vec<(Available, u8)>,
     /// Lower proven bars for bidding game, where some test of the auction
-    /// holds: game values there need only this many combined HCP proven
+    /// holds: game values there need only this many combined total points proven
     pub wider_for_bidding: Vec<(Available, u8)>,
 }
 
@@ -159,7 +159,7 @@ impl Margin {
         self
     }
 
-    /// Bid game with this many combined HCP proven wherever this holds
+    /// Bid game with this many combined total points proven wherever this holds
     #[must_use]
     pub fn wider_for_bidding(mut self, at: Available, proven: u8) -> Self {
         self.wider_for_bidding.push((at, proven));
@@ -188,7 +188,7 @@ impl Margin {
             .fold(0, u8::max)
     }
 
-    /// The combined HCP a game-forcing bid must prove
+    /// The combined total points a game-forcing bid must prove
     #[must_use]
     pub const fn to_bid(&self, goal: Goal) -> u8 {
         goal.hcp() - self.hcp

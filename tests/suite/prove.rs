@@ -2,7 +2,7 @@
 
 use crate::common::*;
 use bridge_bidding::abstractions::state::Universe;
-use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp};
+use bridge_bidding::abstractions::vocabulary::{self, at_least, points};
 use bridge_bidding::check::check;
 use bridge_bidding::prove::{Assertion, Outcome, necessity, prove};
 use bridge_bidding::system::compile::compile;
@@ -43,15 +43,15 @@ fn true_assertions_are_proved() {
     let (_, outcomes) = outcomes(&[
         Assertion::proves("", "1C", at_least(Suit::Clubs, 3)),
         Assertion::proves("", "1D", at_least(Suit::Diamonds, 3)),
-        Assertion::proves("", "2H", hcp(6..=11)),
-        Assertion::proves("P", "1S", hcp(12..)),
+        Assertion::proves("", "2H", points(6..=11)),
+        Assertion::proves("P", "1S", points(12..)),
     ]);
     assert_eq!(outcomes, [Outcome::Proved, Outcome::Proved, Outcome::Proved, Outcome::Proved]);
 }
 
 #[test]
 fn an_assertion_about_a_position_the_system_never_reaches_says_so() {
-    let (_, outcomes) = outcomes(&[Assertion::proves("1H P", "1S", hcp(6..))]);
+    let (_, outcomes) = outcomes(&[Assertion::proves("1H P", "1S", points(6..))]);
     assert_eq!(outcomes, [Outcome::Unreachable]);
 }
 

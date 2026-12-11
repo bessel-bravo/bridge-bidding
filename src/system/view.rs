@@ -401,9 +401,9 @@ impl<'a> AuctionView<'a> {
         self.acted.iter().filter(|&&calls| calls > 0).count() >= 3
     }
 
-    /// The most HCP a seat can hold, given what its calls have proved
+    /// The most total points a seat can hold, given what its calls have proved
     #[must_use]
-    pub fn max_hcp(&self, who: Who) -> u8 {
+    pub fn max_points(&self, who: Who) -> u8 {
         self.universe.ranges(self.shown(who)).map_or(0, |(hcp, _)| hcp.1)
     }
 
@@ -457,7 +457,7 @@ impl<'a> AuctionView<'a> {
         matches!(latest, Some((_, Who::Lho | Who::Rho)))
     }
 
-    /// What a seat's calls pin down: its HCP range and its length range in
+    /// What a seat's calls pin down: its total points range and its length range in
     /// each suit ([`Suit::ASC`] order), or none if no hand fits them
     #[must_use]
     pub fn ranges(&self, who: Who) -> Option<crate::abstractions::state::Ranges> {
@@ -514,7 +514,7 @@ impl<'a> AuctionView<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::abstractions::vocabulary::{at_least, hcp};
+    use crate::abstractions::vocabulary::{at_least, points};
     use crate::system::calls;
     use crate::blocks::constructive::major_responses::SINGLE_RAISE;
     use crate::blocks::constructive::openings::MAJOR_OPENING;
@@ -565,15 +565,15 @@ mod tests {
     fn proofs_are_read_from_the_callers_seat() {
         // After 1D P, the dealer has shown 4+ diamonds and 12+; the caller is
         // the dealer's partner.
-        let diamonds = UNIVERSE.set_where(|state| state.hcp >= 12 && state.len(Suit::Diamonds) >= 4);
+        let diamonds = UNIVERSE.set_where(|state| state.points() >= 12 && state.len(Suit::Diamonds) >= 4);
         let shown = [diamonds, UNIVERSE.all(), UNIVERSE.all(), UNIVERSE.all()];
         let view = AuctionView::new(&calls("1D P"), &UNIVERSE, &shown);
 
         assert!(view.proves(Who::Partner, &at_least(Suit::Diamonds, 4)));
-        assert!(view.proves(Who::Partner, &hcp(12..)));
+        assert!(view.proves(Who::Partner, &points(12..)));
         assert_eq!(view.status(Who::Partner, &at_least(Suit::Diamonds, 5)), Status::Open);
-        assert_eq!(view.status(Who::Partner, &hcp(..=11)), Status::Denied);
-        assert_eq!(view.status(Who::Me, &hcp(12..)), Status::Open);
+        assert_eq!(view.status(Who::Partner, &points(..=11)), Status::Denied);
+        assert_eq!(view.status(Who::Me, &points(12..)), Status::Open);
     }
 
     #[test]

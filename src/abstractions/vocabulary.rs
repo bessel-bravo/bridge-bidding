@@ -3,18 +3,20 @@
 use super::abstraction::Abstraction;
 use super::fit::length_thresholds;
 use super::private::{ShapeClass, is_second_suited};
-use super::state::{MAX_HCP, STOPPER_SUITS};
+use super::state::{MAX_POINTS, STOPPER_SUITS};
 use crate::constraint::{Pred, any, named};
 use contract_bridge::Suit;
 use core::fmt;
 use core::ops::{Bound, RangeBounds};
 use std::sync::Arc;
 
-/// Personal HCP: one class per value
+/// Personal total points (HCP and the hand's upgrade, see
+/// [`HandState::points`](super::state::HandState::points)): one class per
+/// value.  Every strength condition reads these.
 #[must_use]
-pub fn hcp_abstraction() -> Arc<Abstraction> {
-    let classes = (0..=MAX_HCP).map(|hcp| format!("{hcp} HCP")).collect();
-    Arc::new(Abstraction::new("hcp", classes, |state| state.hcp as usize))
+pub fn points_abstraction() -> Arc<Abstraction> {
+    let classes = (0..=MAX_POINTS).map(|points| format!("{points} TP")).collect();
+    Arc::new(Abstraction::new("total points", classes, |state| usize::from(state.points())))
 }
 
 /// Shape kind: balanced, unbalanced, long or wow
@@ -109,7 +111,7 @@ pub fn suit_order_abstraction(a: Suit, b: Suit) -> Arc<Abstraction> {
 #[must_use]
 pub fn all() -> Vec<Arc<Abstraction>> {
     let mut all = vec![
-        hcp_abstraction(),
+        points_abstraction(),
         shape_abstraction(),
         pattern_abstraction(),
         second_suited_abstraction(),
@@ -124,9 +126,9 @@ pub fn all() -> Vec<Arc<Abstraction>> {
     all
 }
 
-/// HCP in a range
+/// Total points in a range
 #[must_use]
-pub fn hcp(range: impl RangeBounds<u8>) -> Pred {
+pub fn points(range: impl RangeBounds<u8>) -> Pred {
     let low = match range.start_bound() {
         Bound::Included(&low) => low,
         Bound::Excluded(&low) => low + 1,
@@ -135,27 +137,27 @@ pub fn hcp(range: impl RangeBounds<u8>) -> Pred {
     let high = match range.end_bound() {
         Bound::Included(&high) => high,
         Bound::Excluded(&high) => high - 1,
-        Bound::Unbounded => MAX_HCP,
+        Bound::Unbounded => MAX_POINTS,
     };
     let label = match (low, high) {
-        (0, high) => format!("{high}- HCP"),
-        (low, MAX_HCP) => format!("{low}+ HCP"),
-        (low, high) => format!("{low}-{high} HCP"),
+        (0, high) => format!("{high}- TP"),
+        (low, MAX_POINTS) => format!("{low}+ TP"),
+        (low, high) => format!("{low}-{high} TP"),
     };
-    Pred::classes(hcp_abstraction(), (low..=high).map(usize::from).collect(), label)
+    Pred::classes(points_abstraction(), (low..=high).map(usize::from).collect(), label)
 }
 
-/// An HCP range, as a block's parameter: from a minimum, up to a maximum
+/// A total points range, as a block's parameter: from a minimum, up to a maximum
 /// or open-ended
 ///
 /// It's `Copy`, so nodes' `when` closures can keep it, and it's a range
-/// ([`RangeBounds`]), so it goes wherever a range does: [`hcp`], or a
+/// ([`RangeBounds`]), so it goes wherever a range does: [`points`], or a
 /// node's strength.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Points {
-    /// The fewest HCP
+    /// The fewest total points
     pub min: u8,
-    /// The most HCP, if there's a limit
+    /// The most total points, if there's a limit
     pub max: Option<u8>,
 }
 
@@ -178,10 +180,10 @@ impl Points {
         Self { min: 0, max: Some(max) }
     }
 
-    /// The hands holding this many HCP
+    /// The hands holding this many total points
     #[must_use]
     pub fn hands(self) -> Pred {
-        hcp(self)
+        points(self)
     }
 }
 

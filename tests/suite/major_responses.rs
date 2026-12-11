@@ -4,7 +4,7 @@ use crate::common::*;
 use bridge_bidding::abstractions::fit::THREE_FIVE;
 use bridge_bidding::abstractions::knowledge::{PairFact, Status};
 use bridge_bidding::abstractions::state::HandState;
-use bridge_bidding::abstractions::vocabulary::{self, exactly, hcp};
+use bridge_bidding::abstractions::vocabulary::{self, exactly, points};
 use bridge_bidding::check::check;
 use bridge_bidding::constraint::partnership;
 use bridge_bidding::prove::Assertion;
@@ -89,7 +89,7 @@ fn four_card_support_always_jump_raises() {
     let system = compile(&majors_only(), universe).system;
     let auction = calls("1H P");
     for state in universe.iter(&universe.all()) {
-        if (6..=10).contains(&state.hcp) && state.len(Suit::Hearts) >= 4 {
+        if (6..=10).contains(&state.points()) && state.len(Suit::Hearts) >= 4 {
             assert_eq!(system.choose(&auction, state).unwrap().call, calls("3H")[0], "{state}");
         }
     }
@@ -101,7 +101,7 @@ fn eleven_or_twelve_with_three_or_more_support_bids_notrump() {
     let system = compile(&majors_only(), universe).system;
     let auction = calls("1S P");
     for state in universe.iter(&universe.all()) {
-        if (11..=12).contains(&state.hcp) && state.len(Suit::Spades) >= 3 {
+        if (11..=12).contains(&state.points()) && state.len(Suit::Spades) >= 3 {
             assert_eq!(system.choose(&auction, state).unwrap().call, calls("1N")[0], "{state}");
         }
     }
@@ -115,7 +115,7 @@ fn a_single_raise_proves_a_spade_five_three_fit() {
 
 #[test]
 fn the_notrump_response_proves_six_to_twelve() {
-    assert_proves_in(&CONTEXT, &Assertion::proves("1H P", "1N", hcp(6..=12)));
+    assert_proves_in(&CONTEXT, &Assertion::proves("1H P", "1N", points(6..=12)));
 }
 
 #[test]
