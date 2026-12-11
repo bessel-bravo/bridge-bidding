@@ -2,7 +2,7 @@
 
 use bridge_bidding::abstractions::abstraction::Abstraction;
 use bridge_bidding::abstractions::state::{HandState, Universe};
-use bridge_bidding::abstractions::vocabulary::{self, at_least, hcp};
+use bridge_bidding::abstractions::vocabulary::{self, at_least, points};
 use bridge_bidding::check::{Analysis, Finding, check, check_definable};
 use bridge_bidding::constraint::{all, always, never};
 use bridge_bidding::system::author::{
@@ -34,7 +34,7 @@ fn notrump(name: &str, level: u8, hcp_range: core::ops::RangeInclusive<u8>) -> G
     GenericNode::new(name)
         .available(first_seat())
         .bid(level, Strain::Notrump)
-        .when(hcp(hcp_range))
+        .when(points(hcp_range))
         .into()
 }
 
@@ -198,7 +198,7 @@ fn a_discriminator_between_nodes_that_never_meet_is_unused() {
 
 #[test]
 fn a_node_never_available_is_reported() {
-    let nowhere: GenericNode = GenericNode::new("nowhere").bid(1, Strain::Notrump).when(hcp(12..)).into();
+    let nowhere: GenericNode = GenericNode::new("nowhere").bid(1, Strain::Notrump).when(points(12..)).into();
     let authored = Authored::new(vec![notrump("somewhere", 1, 0..=37), nowhere], Vec::new());
     let (compiled, _) = compiled(&authored);
 
@@ -215,7 +215,7 @@ fn a_node_that_can_never_fire_is_reported_once() {
     let late: GenericNode = GenericNode::new("passed hand opens")
         .available(role(Role::Unopened).and(!call_count(0)))
         .bid(1, Strain::Notrump)
-        .when(hcp(12..))
+        .when(points(12..))
         .into();
     let authored = Authored::new(vec![notrump("first seat", 1, 12..=37), late], Vec::new());
     let (compiled, found) = compiled(&authored);
@@ -255,7 +255,7 @@ fn a_node_can_bid_a_fixed_suit() {
     let strong: GenericNode = GenericNode::new("strong two clubs")
         .available(first_seat())
         .bid(2, Strain::Clubs)
-        .when(hcp(22..))
+        .when(points(22..))
         .into();
     let authored = Authored::new(vec![strong], Vec::new());
     let (compiled, found) = compiled(&authored);
@@ -287,7 +287,7 @@ fn availability_reads_what_partner_has_proved() {
     let raise: GenericNode = GenericNode::new("diamond raise")
         .available(role(Role::Responder).and(shows(Who::Partner, at_least(Suit::Diamonds, 3))))
         .bid(3, Strain::Diamonds)
-        .when(all(vec![hcp(10..=12), at_least(Suit::Diamonds, 4)]))
+        .when(all(vec![points(10..=12), at_least(Suit::Diamonds, 4)]))
         .into();
     let mut authored = opening::package(&opening::Params::default());
     authored.nodes.push(raise);
@@ -346,7 +346,7 @@ fn the_full_vocabulary_already_pins_exact_lengths() {
 #[test]
 fn an_abstraction_built_on_core_boundaries_is_free() {
     let universe = Universe::new();
-    let strong = threshold("strong", |state| state.hcp >= 15);
+    let strong = threshold("strong", |state| state.points() >= 15);
     let five_hearts = threshold("5+ hearts", |state| state.len(Suit::Hearts) >= 5);
 
     for abstraction in [strong, five_hearts] {
@@ -359,7 +359,7 @@ fn an_abstraction_splitting_a_core_cell_is_rejected() {
     // With exact patterns and every suit comparison, the full vocabulary pins
     // down exact lengths, so a narrower core is needed to find a split.
     let universe = Universe::new();
-    let core = [vocabulary::hcp_abstraction(), vocabulary::length_abstraction(Suit::Hearts)];
+    let core = [vocabulary::points_abstraction(), vocabulary::length_abstraction(Suit::Hearts)];
     let nine_hearts = threshold("9+ hearts", |state| state.len(Suit::Hearts) >= 9);
     let found = check_definable(&nine_hearts, &core, &universe);
 
@@ -394,7 +394,7 @@ fn flat_conditions_are_in_core_terms_and_end_in_else() {
     let text = flat[0].to_string();
 
     assert!(!text.contains("opening strength"), "{text}");
-    assert!(text.contains("12+ HCP"), "{text}");
+    assert!(text.contains("12+ TP"), "{text}");
     assert!(flat[0].branches.last().unwrap().condition.is_none(), "{text}");
     assert_eq!(flat[0].branches.last().unwrap().call, Call::Pass);
 }
@@ -403,7 +403,7 @@ fn flat_conditions_are_in_core_terms_and_end_in_else() {
 fn a_discriminator_can_read_forcing() {
     use bridge_bidding::system::author::{Forcing, forcing};
     let node = |name: &str, level: u8| {
-        GenericNode::new(name).available(role(Role::Unopened)).bid(level, Strain::Notrump).when(hcp(20..))
+        GenericNode::new(name).available(role(Role::Unopened)).bid(level, Strain::Notrump).when(points(20..))
     };
     let authored = Authored::new(vec![
             node("quiet", 2).into(),

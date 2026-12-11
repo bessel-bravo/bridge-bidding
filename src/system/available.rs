@@ -63,7 +63,7 @@ pub enum Available {
     TheirContract,
     /// Our side has made a game-forcing bid, and nobody has bid game since
     GameForced,
-    /// My most HCP and partner's fewest, as shown, reach this between us
+    /// My most total points and partner's fewest, as shown, reach this between us
     SlamPossible(u8),
     /// Both of us have shown 8+ cards in a major between us
     AgreedMajor,
@@ -262,7 +262,7 @@ pub const fn agreed_major() -> Available {
     Available::AgreedMajor
 }
 
-/// My most HCP and partner's fewest, as shown, reach this between us
+/// My most total points and partner's fewest, as shown, reach this between us
 #[must_use]
 pub const fn slam_possible(hcp: u8) -> Available {
     Available::SlamPossible(hcp)
@@ -459,7 +459,7 @@ impl fmt::Display for Available {
             Self::Line(line) => write!(f, "the auction is {line}"),
             Self::TheirContract => f.write_str("the contract is theirs"),
             Self::GameForced => f.write_str("we're forced to game"),
-            Self::SlamPossible(hcp) => write!(f, "{hcp} HCP between us is possible"),
+            Self::SlamPossible(hcp) => write!(f, "{hcp} TP between us is possible"),
             Self::AgreedMajor => f.write_str("we've agreed a major"),
             Self::OurGame => f.write_str("we've bid game"),
             Self::LastBidArtificial => f.write_str("the latest bid was artificial"),

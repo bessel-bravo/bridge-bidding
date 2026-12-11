@@ -27,7 +27,7 @@ use super::major_responses::first_response_to_a_major;
 use super::strength::Bands;
 use crate::abstractions::knowledge::fit;
 use crate::abstractions::private::ShapeClass;
-use crate::abstractions::vocabulary::{at_least, exactly, hcp, shape};
+use crate::abstractions::vocabulary::{at_least, exactly, points, shape};
 use crate::constraint::{Pred, all, not};
 use crate::system::author::{Discriminator, Forcing, GenericNode, SUIT, SuitRole, SuitedNode};
 use crate::system::available::{Available, after, passed_hand};
@@ -64,7 +64,7 @@ fn four(suit: contract_bridge::Suit) -> Pred {
 /// Drury 2M: 6-9 with exactly three-card support
 #[must_use]
 pub fn drury_single_raise() -> SuitedNode {
-    drury("Drury: 2M", "Passed hand: 6-9 HCP with exactly three-card support.", 2, None, hcp(6..=9), three)
+    drury("Drury: 2M", "Passed hand: 6-9 HCP with exactly three-card support.", 2, None, points(6..=9), three)
 }
 
 /// Drury 2♣: 10-12 with exactly three-card support, artificial
@@ -76,7 +76,7 @@ pub fn drury_clubs() -> SuitedNode {
          Opener signs off in 2M with 12, invites with 3M on 13-14, and bids game with 15+.",
         2,
         Some(Strain::Clubs),
-        hcp(10..=12),
+        points(10..=12),
         three,
     )
     .artificial()
@@ -92,7 +92,7 @@ pub fn drury_diamonds() -> SuitedNode {
          Opener signs off in 2M with 12-14, invites with 3M on 15-17, and bids game with 18+.",
         2,
         Some(Strain::Diamonds),
-        hcp(6..=9),
+        points(6..=9),
         four,
     )
     .artificial()
@@ -107,7 +107,7 @@ pub fn drury_jump_raise() -> SuitedNode {
         "Passed hand: 10-12 HCP with four-card or longer support. Opener bids game with 14+.",
         3,
         None,
-        hcp(10..=12),
+        points(10..=12),
         four,
     )
 }
@@ -120,7 +120,7 @@ pub fn two_notrump() -> SuitedNode {
         .available(passed_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
         .bid(2, Strain::Notrump)
-        .when(|suit| all(vec![hcp(11..=12), shape(ShapeClass::Balanced), not(at_least(suit, 3))]))
+        .when(|suit| all(vec![points(11..=12), shape(ShapeClass::Balanced), not(at_least(suit, 3))]))
         .invites(Goal::NotrumpGame)
 }
 

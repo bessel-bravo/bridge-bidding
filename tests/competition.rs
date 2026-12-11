@@ -23,7 +23,7 @@ fn has_rules(auction: &str) -> bool {
 fn after_a_takeout_double() {
     assert_eq!(choose("1H X P", "432.432.5432.432"), "2♦"); // 0: longest, cheapest
     assert_eq!(choose("1H X P", "Q432.432.K32.J32"), "1♠"); // 6, four spades: the major
-    assert_eq!(choose("1H X P", "K432.32.AKJ32.32"), "3♦"); // 11, five diamonds: a jump
+    assert_eq!(choose("1H X P", "K432.32.AQJ32.32"), "3♦"); // 10 (11 HCP and AK would be 12 TP), five diamonds: a jump
     // Notrump from partner's 12+ minimum.
     assert_eq!(choose("1H X P", "K32.Q32.KJ32.J32"), "1NT"); // 10, hearts stopped, no major
     assert_eq!(choose("1H X P", "K32.KQ2.QJ32.J32"), "2NT"); // 12
@@ -78,7 +78,7 @@ fn in_the_soup_compete_in_a_shown_fit_or_pass() {
     assert!(!has_rules("1H X 2H") || choose("1H X 2H", "K32.432.QJ32.432") == "P");
     // Opener after 1♥ X P 2♣ competes only with extras or a seventh heart.
     assert_eq!(choose("1H X P 2C", "K32.AQ432.K32.32"), "P"); // 12
-    assert_eq!(choose("1H X P 2C", "K32.AQJ432.K32.2"), "P"); // 13, six hearts: 15 needed
+    assert_eq!(choose("1H X P 2C", "Q32.AQJ432.Q32.2"), "P"); // 12 TP, six hearts: 13 TP needed (15 HCP before total points)
     assert_eq!(choose("1H X P 2C", "K32.AQJ432.KQ2.2"), "2♥"); // 15, six hearts
     assert_eq!(choose("1H X P 2C", "K2.AQJ5432.K32.2"), "2♥"); // 13, seven hearts
     assert_eq!(choose("1H X P 2C", "K.AQJ65432.K32.2"), "3♥"); // 13, eight hearts
@@ -140,7 +140,7 @@ fn opener_reopens_after_an_overcall_and_two_passes() {
     assert_eq!(choose("1C 1H P P", "KQ32.32.Q2.AKJ32"), "1♠");
     assert_eq!(choose("1C 1H P P", "K32.K32.Q32.AJ32"), "1NT"); // 13, hearts stopped
     // Long in theirs, nothing to show: pass.
-    assert_eq!(choose("1S 2H P P", "AKJ32.KJ32.Q32.2"), "P");
+    assert_eq!(choose("1S 2H P P", "KQJ32.KJ32.Q32.2"), "P"); // 14 TP
     // After a reopening, the cue raise's answers are in the suit raised.
     assert_eq!(choose("1C 1H P P 1S P 2H P", "KQ32.32.Q2.AJ432"), "3♠"); // 12
     assert_eq!(choose("1C 1H P P 1S P 2H P", "KQ32.32.Q2.AKJ32"), "4♠"); // 15: game values

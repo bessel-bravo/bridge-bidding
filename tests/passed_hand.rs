@@ -118,7 +118,7 @@ fn after_drury_every_hand_knows_what_to_do() {
         // opposite 10-11 invite anyway, and accept on 23 and 24.
         .filter(|failure| {
             let invite = failure.contains("bids or invites game where it's ruled out") || failure.contains("bad game");
-            let bottom = failure.contains("e.g. 15 HCP") || failure.contains("e.g. 13 HCP");
+            let bottom = failure.contains("e.g. 15 TP") || failure.contains("e.g. 13 TP");
             !(invite && bottom)
         })
         .collect();

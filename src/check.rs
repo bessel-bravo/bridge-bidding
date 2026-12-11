@@ -506,9 +506,9 @@ fn claim_test<'a>(
 ) -> Box<dyn Fn(&HandState) -> bool + 'a> {
     match claim {
         Claim::Own(pred) => Box::new(|state| pred.holds(state)),
-        Claim::PartnershipHcp(needed) => {
-            let minimum = universe.iter(partner).map(|other| other.hcp).min().unwrap_or(0);
-            Box::new(move |state| state.hcp + minimum >= *needed)
+        Claim::PartnershipPoints(needed) => {
+            let minimum = universe.iter(partner).map(|other| other.points()).min().unwrap_or(0);
+            Box::new(move |state| state.points() + minimum >= *needed)
         }
         Claim::Fit(suit) => {
             let lengths = universe.iter(partner).map(|other| other.len(*suit));

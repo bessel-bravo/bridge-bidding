@@ -11,7 +11,7 @@ use crate::abstractions::state::{StateSet, Universe};
 use crate::abstractions::vocabulary;
 use crate::check::{Analysis, Finding, check, node_name};
 use crate::constraint::{Pred, all};
-use crate::abstractions::knowledge::combined_hcp;
+use crate::abstractions::knowledge::combined_points;
 use crate::system::author::{Authored, Forcing, GenericNode};
 use crate::system::goal::Goal;
 use crate::system::compile::{UNAUTHORED_PASS, compile};
@@ -222,7 +222,7 @@ pub struct ForcingCheck {
     pub call: Call,
     /// What it claims to force
     pub forcing: Forcing,
-    /// Whether the combined HCP the bids have shown bears it out
+    /// Whether the combined total points the bids have shown bears it out
     pub points: Result<(), String>,
     /// Whether the compiled bidding bears it out, with silent opponents
     pub outcome: Result<(), String>,
@@ -306,7 +306,7 @@ pub fn check_forcing(authored: &Authored, universe: &Universe) -> Vec<ForcingChe
         let Some(node) = node_of(authored, &system, &proof.auction, proof.call) else { continue };
         let Some(forcing) = node.forcing() else { continue };
 
-        let (low, high) = combined_hcp(&proof.hands, &proof.partner, universe).unwrap_or((0, 0));
+        let (low, high) = combined_points(&proof.hands, &proof.partner, universe).unwrap_or((0, 0));
         // Game needs 25, less the system's margin, as when bidding a goal,
         // or the lower bar the system sets here (22 after a strong 2♣).
         let anything = core::array::from_fn(|_| universe.all());
@@ -324,9 +324,9 @@ pub fn check_forcing(authored: &Authored, universe: &Universe) -> Vec<ForcingChe
         let game = authored.margin.to_bid(Goal::MajorGame).min(authored.margin.game_bar(&view, false).lowest());
         let points = match forcing {
             Forcing::Game if low < game => {
-                Err(format!("combined HCP can be as low as {low}"))
+                Err(format!("combined total points can be as low as {low}"))
             }
-            Forcing::OneRound if high < 25 => Err(format!("combined HCP is at most {high}, so game is ruled out")),
+            Forcing::OneRound if high < 25 => Err(format!("combined total points is at most {high}, so game is ruled out")),
             _ => Ok(()),
         };
 

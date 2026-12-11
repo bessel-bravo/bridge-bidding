@@ -326,10 +326,10 @@ pub const fn never() -> Pred {
 /// Game values under this bar, as facts about combined HCP
 #[must_use]
 pub fn game_values_at(bar: crate::system::goal::GameBar) -> Pred {
-    let proven = |hcp| partnership(PairFact::CombinedHcp(hcp), Status::Proven);
+    let proven = |hcp| partnership(PairFact::CombinedPoints(hcp), Status::Proven);
     let mut ways = vec![proven(bar.proven)];
     if let Some((low, possible)) = bar.with_room {
-        ways.push(all(vec![proven(low), not(partnership(PairFact::CombinedHcp(possible), Status::Denied))]));
+        ways.push(all(vec![proven(low), not(partnership(PairFact::CombinedPoints(possible), Status::Denied))]));
     }
     named("game values", any(ways))
 }
@@ -381,7 +381,7 @@ impl fmt::Display for Pred {
 mod tests {
     use super::*;
     use crate::abstractions::private::ShapeClass;
-    use crate::abstractions::vocabulary::{hcp, shape};
+    use crate::abstractions::vocabulary::{points, shape};
 
     #[test]
     fn sets_agree_with_holding_state_by_state() {
@@ -389,9 +389,9 @@ mod tests {
         use contract_bridge::Suit;
         let universe = Universe::new();
         let preds = [
-            hcp(12..=14),
+            points(12..=14),
             not(shape(ShapeClass::Balanced)),
-            Pred::Any(vec![at_least(Suit::Spades, 5), all(vec![hcp(..=9), stopper(Suit::Hearts)])]),
+            Pred::Any(vec![at_least(Suit::Spades, 5), all(vec![points(..=9), stopper(Suit::Hearts)])]),
             all(vec![]),
             Pred::Any(vec![]),
             named("five spades", at_least(Suit::Spades, 5)),
@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn a_derived_abstraction_means_exactly_its_definition() {
         let universe = Universe::new();
-        let definition = all(vec![hcp(15..=17), shape(ShapeClass::Balanced)]);
+        let definition = all(vec![points(15..=17), shape(ShapeClass::Balanced)]);
         let derived = named("strong notrump", definition.clone());
         let nested = not(named("not it", not(derived.clone())));
 
@@ -417,8 +417,8 @@ mod tests {
     #[test]
     fn simplify_keeps_the_exact_meaning_on_the_hands_that_matter() {
         let universe = Universe::new();
-        let strong = universe.set_where(|state| state.hcp >= 12);
-        let pred = all(vec![hcp(12..), not(not(shape(ShapeClass::Long))), always()]);
+        let strong = universe.set_where(|state| state.points() >= 12);
+        let pred = all(vec![points(12..), not(not(shape(ShapeClass::Long))), always()]);
         let target = pred.set(&universe);
 
         let simpler = pred.simplify(|candidate| candidate.set(&universe).and(&strong) == target);
@@ -429,11 +429,11 @@ mod tests {
     fn partnership_strength_sums_with_what_partner_showed() {
         use crate::abstractions::knowledge::{PairFact, Status};
         let universe = Universe::new();
-        let opener = universe.set_where(|state| state.hcp >= 12);
-        let game = partnership(PairFact::CombinedHcp(25), Status::Proven).resolve(&opener, &universe);
+        let opener = universe.set_where(|state| state.points() >= 12);
+        let game = partnership(PairFact::CombinedPoints(25), Status::Proven).resolve(&opener, &universe);
 
-        assert_eq!(game.set(&universe), universe.set_where(|state| state.hcp >= 13));
-        assert_eq!(game.to_string(), "combined 25+ HCP proven");
+        assert_eq!(game.set(&universe), universe.set_where(|state| state.points() >= 13));
+        assert_eq!(game.to_string(), "combined 25+ TP proven");
     }
 
     #[test]
@@ -441,14 +441,14 @@ mod tests {
     fn an_unresolved_partner_fact_cannot_be_evaluated() {
         use crate::abstractions::knowledge::{PairFact, Status};
         let universe = Universe::new();
-        let _ = partnership(PairFact::CombinedHcp(25), Status::Proven).set(&universe);
+        let _ = partnership(PairFact::CombinedPoints(25), Status::Proven).set(&universe);
     }
 
     #[test]
     fn constants_fold_away() {
         let keep = |_: &Pred| false;
-        assert_eq!(all(vec![hcp(12..), never()]).simplify(keep).to_string(), "no hand");
-        assert_eq!(any(vec![hcp(12..), always()]).simplify(keep).to_string(), "any hand");
+        assert_eq!(all(vec![points(12..), never()]).simplify(keep).to_string(), "no hand");
+        assert_eq!(any(vec![points(12..), always()]).simplify(keep).to_string(), "any hand");
         assert_eq!(not(never()).simplify(keep).to_string(), "any hand");
     }
 }

@@ -1,7 +1,7 @@
 //! Judge the bidding toward a goal, such as a major game, working backwards
 //! from where the auction stops.
 //!
-//! The verdicts are indicative, not obligations the system must meet: HCP and
+//! The verdicts are indicative, not obligations the system must meet: points and
 //! fit alone don't settle game, so they flag lines worth a look.
 //!
 //! The hands that reach a point in the auction are a rectangle: every hand one
@@ -23,7 +23,7 @@
 
 use super::{is_game, node_of};
 use crate::abstractions::private::ShapeClass;
-use crate::abstractions::state::{HandState, StateSet, Universe};
+use crate::abstractions::state::{HandState, MAX_UPGRADE, StateSet, Universe};
 use crate::abstractions::vocabulary;
 use crate::check::{Analysis, check, node_name};
 use crate::system::System;
@@ -73,19 +73,21 @@ fn balanced(hand: &HandState) -> bool {
 
 /// What one side of the rectangle can hold, for questions about pairs
 struct Side {
-    /// Fewest HCP
+    /// Fewest total points
     min_hcp: u8,
-    /// Most HCP
+    /// Most total points
     max_hcp: u8,
+    /// Fewest real HCP, for what the deck allows
+    fewest_real_hcp: u8,
     /// Whether every hand is balanced
     all_balanced: bool,
-    /// For the balanced hands, each cover held and its HCP totals, as bits
+    /// For the balanced hands, each cover held and its total points, as bits
     notrump: Vec<(Cover, u64)>,
     /// Every cover held, balanced or not
     covers: Vec<Cover>,
     /// Fewest cards in each suit, in [`Suit::ASC`] order
     min_len: [u8; 4],
-    /// For each suit and exact length, the HCP totals held, as bits
+    /// For each suit and exact length, the total points held, as bits
     hcp_by_len: [[u64; 14]; 4],
 }
 
@@ -94,6 +96,7 @@ impl Side {
         let mut side = Self {
             min_hcp: u8::MAX,
             max_hcp: 0,
+            fewest_real_hcp: u8::MAX,
             all_balanced: true,
             notrump: Vec::new(),
             covers: Vec::new(),
@@ -101,8 +104,9 @@ impl Side {
             hcp_by_len: [[0; 14]; 4],
         };
         for state in universe.iter(hands) {
-            side.min_hcp = side.min_hcp.min(state.hcp);
-            side.max_hcp = side.max_hcp.max(state.hcp);
+            side.min_hcp = side.min_hcp.min(state.points());
+            side.max_hcp = side.max_hcp.max(state.points());
+            side.fewest_real_hcp = side.fewest_real_hcp.min(state.hcp);
             let cover = Cover::of(state);
             if !side.covers.contains(&cover) {
                 side.covers.push(cover);
@@ -110,8 +114,8 @@ impl Side {
             if balanced(state) {
                 let cover = Cover::of(state);
                 match side.notrump.iter_mut().find(|(held, _)| *held == cover) {
-                    Some((_, bits)) => *bits |= 1 << state.hcp,
-                    None => side.notrump.push((cover, 1 << state.hcp)),
+                    Some((_, bits)) => *bits |= 1 << state.points(),
+                    None => side.notrump.push((cover, 1 << state.points())),
                 }
             } else {
                 side.all_balanced = false;
@@ -119,22 +123,22 @@ impl Side {
             for suit in Suit::ASC {
                 let length = state.len(suit);
                 side.min_len[suit as usize] = side.min_len[suit as usize].min(length);
-                side.hcp_by_len[suit as usize][usize::from(length)] |= 1 << state.hcp;
+                side.hcp_by_len[suit as usize][usize::from(length)] |= 1 << state.points();
             }
         }
         side
     }
 
-    /// Whether this hand can sit opposite some hand on this side at all: 40 HCP
+    /// Whether this hand can sit opposite some hand on this side at all: 40 TP
     /// and 13 cards in each suit between them, judged from the minimums
     fn can_face(&self, hand: &HandState) -> bool {
-        hand.hcp + self.min_hcp <= DECK_HCP
+        hand.hcp + self.fewest_real_hcp <= DECK_HCP
             && Suit::ASC.iter().all(|suit| hand.len(*suit) + self.min_len[*suit as usize] <= 13)
     }
 
     /// Whether this hand proves the goal in this suit, opposite every hand on this side
     fn proves(&self, hand: &HandState, suit: Suit, hcp: u8, fit: u8) -> bool {
-        hand.hcp + self.min_hcp >= hcp && hand.len(suit) + self.min_len[suit as usize] >= fit
+        hand.points() + self.min_hcp >= hcp && hand.len(suit) + self.min_len[suit as usize] >= fit
     }
 
     /// The majors this hand proves the goal in
@@ -150,8 +154,9 @@ impl Side {
 
     /// The partner HCP totals that take this hand to `hcp`, as bits
     fn wanted(hand: &HandState, hcp: u8) -> Option<u64> {
-        let low = hcp.saturating_sub(hand.hcp);
-        let high = DECK_HCP.saturating_sub(hand.hcp).min(63);
+        let low = hcp.saturating_sub(hand.points());
+        // Partner's real HCP leave the deck's rest, and the upgrade adds 3 at most.
+        let high = (DECK_HCP + MAX_UPGRADE).saturating_sub(hand.hcp).min(63);
         (low <= high).then(|| (u64::MAX >> (63 - high)) & (u64::MAX << low))
     }
 
@@ -159,7 +164,7 @@ impl Side {
     fn proves_notrump(&self, hand: &HandState, hcp: u8) -> bool {
         balanced(hand)
             && self.all_balanced
-            && hand.hcp + self.min_hcp >= hcp
+            && hand.points() + self.min_hcp >= hcp
             && self.notrump.iter().all(|(cover, _)| Cover::of(hand).with(*cover))
     }
 
@@ -201,7 +206,7 @@ fn oddness(state: &HandState) -> [u8; 4] {
 fn partner_with(hands: &StateSet, universe: &Universe, suit: Suit, hcp: u8, length: u8) -> Option<HandState> {
     universe
         .iter(hands)
-        .filter(|state| state.hcp == hcp && state.len(suit) == length)
+        .filter(|state| state.points() == hcp && state.len(suit) == length)
         .min_by_key(|state| oddness(state))
         .copied()
 }
@@ -210,7 +215,7 @@ fn partner_with(hands: &StateSet, universe: &Universe, suit: Suit, hcp: u8, leng
 fn partner_covering(hands: &StateSet, universe: &Universe, cover: Cover, hcp: u8) -> Option<HandState> {
     universe
         .iter(hands)
-        .filter(|state| state.hcp == hcp && balanced(state) && Cover::of(state) == cover)
+        .filter(|state| state.points() == hcp && balanced(state) && Cover::of(state) == cover)
         .min_by_key(|state| oddness(state))
         .copied()
 }
@@ -565,8 +570,8 @@ fn judge(
                     }
                     Goal::NotrumpGame => (partner.proves_notrump(hand, hcp) && !reaches_game(made))
                         .then(|| format!("{hand} proves notrump game opposite every hand partner holds"))?,
-                    Goal::AnyGame => (hand.hcp + partner.min_hcp >= hcp && !reaches_game(made))
-                        .then(|| format!("{hand} proves {hcp} HCP opposite every hand partner holds"))?,
+                    Goal::AnyGame => (hand.points() + partner.min_hcp >= hcp && !reaches_game(made))
+                        .then(|| format!("{hand} proves {hcp} TP opposite every hand partner holds"))?,
                 };
                 Some((*hand, why))
             })
@@ -588,14 +593,14 @@ fn judge(
                     Some(suit) if bid.level.get() >= goal.level() => hands
                         .iter()
                         .filter(|hand| partner.allows_in(&[suit], hand, hcp, goal.fit()).is_none())
-                        .map(|hand| (*hand, format!("{hand} can't reach {hcp} HCP with a {suit} fit")))
+                        .map(|hand| (*hand, format!("{hand} can't reach {hcp} TP with a {suit} fit")))
                         .collect(),
                     _ => Vec::new(),
                 },
                 Goal::NotrumpGame if bid.strain == Strain::Notrump && bid.level.get() == goal.level() => hands
                     .iter()
-                    .filter(|hand| hand.hcp + partner.max_hcp < hcp)
-                    .map(|hand| (*hand, format!("{hand} can't reach {hcp} HCP")))
+                    .filter(|hand| hand.points() + partner.max_hcp < hcp)
+                    .map(|hand| (*hand, format!("{hand} can't reach {hcp} TP")))
                     .collect(),
                 _ => Vec::new(),
             };
@@ -611,7 +616,7 @@ fn judge(
                             let short: Vec<_> = hands
                                 .iter()
                                 .filter(|hand| partner.allows_in(&[suit], hand, hcp, goal.fit()).is_none())
-                                .map(|hand| (*hand, format!("{hand} can't reach {hcp} HCP with a {suit} fit")))
+                                .map(|hand| (*hand, format!("{hand} can't reach {hcp} TP with a {suit} fit")))
                                 .collect();
                             report_game(&mut report, short, &hands, &partner_hands, universe);
                         }
@@ -626,8 +631,8 @@ fn judge(
                                 Some((
                                     *hand,
                                     format!(
-                                        "{hand} opposite {other}: {} HCP, {} {suit}",
-                                        hand.hcp + other.hcp,
+                                        "{hand} opposite {other}: {} TP, {} {suit}",
+                                        hand.points() + other.points(),
                                         hand.len(suit) + other.len(suit)
                                     ),
                                 ))
@@ -642,7 +647,7 @@ fn judge(
                             .iter()
                             .filter(|hand| partner.allows_notrump(hand, hcp).is_none())
                             .map(|hand| {
-                                let why = if balanced(hand) { "no partner hand covers the majors with it at 25 HCP" } else { "not balanced" };
+                                let why = if balanced(hand) { "no partner hand covers the majors with it at 25 TP" } else { "not balanced" };
                                 (*hand, format!("{hand}: {why}"))
                             })
                             .collect();
@@ -669,7 +674,7 @@ fn judge(
                             .filter_map(|hand| {
                                 let (cover, partner_hcp) = partner.allows_notrump(hand, hcp + room)?;
                                 let other = partner_covering(&partner_hands, universe, cover, partner_hcp)?;
-                                Some((*hand, format!("{hand} opposite {other}: {} HCP, both balanced, majors covered", hand.hcp + other.hcp)))
+                                Some((*hand, format!("{hand} opposite {other}: {} TP, both balanced, majors covered", hand.points() + other.points())))
                             })
                             .collect();
                         report(Verdict::Missed, missed);
@@ -690,14 +695,14 @@ fn judge(
                         let room = passing_room(margin, system, universe, &decision.known_at, knowledge);
                         let missed: Vec<_> = hands
                             .iter()
-                            .filter(|hand| hand.hcp + partner.max_hcp >= hcp + room)
-                            .map(|hand| (*hand, format!("{hand} opposite up to {} HCP", partner.max_hcp)))
+                            .filter(|hand| hand.points() + partner.max_hcp >= hcp + room)
+                            .map(|hand| (*hand, format!("{hand} opposite up to {} TP", partner.max_hcp)))
                             .collect();
                         report(Verdict::Missed, missed);
                         let clear: Vec<_> = hands
                             .iter()
-                            .filter(|hand| hand.hcp + partner.max_hcp > hcp + room)
-                            .map(|hand| (*hand, format!("{hand} opposite up to {} HCP", partner.max_hcp)))
+                            .filter(|hand| hand.points() + partner.max_hcp > hcp + room)
+                            .map(|hand| (*hand, format!("{hand} opposite up to {} TP", partner.max_hcp)))
                             .collect();
                         report(Verdict::ClearMiss, clear);
                     }
@@ -714,7 +719,7 @@ fn judge(
         {
             let shown = decision.hands.minus(&wow);
             let moved = fit_move(&decision.shown_before.minus(&wow), &shown, &partner_hands, universe);
-            let live = universe.iter(&shown).map(|state| state.hcp).max().unwrap_or(0) + partner.max_hcp >= hcp;
+            let live = universe.iter(&shown).map(|state| state.points()).max().unwrap_or(0) + partner.max_hcp >= hcp;
             if live && !moved.open_before.is_empty() && !moved.moves() {
                 let open: Vec<String> = moved.open_before.iter().map(ToString::to_string).collect();
                 let idle = hands.iter().map(|hand| (*hand, format!("{hand}: {} fit open", open.join(" and ")))).collect();
@@ -734,13 +739,13 @@ fn judge(
                     hands
                         .iter()
                         .filter(|hand| partner.allows_in(&suits, hand, hcp, goal.fit()).is_none())
-                        .map(|hand| (*hand, format!("{hand} invites, but can't reach {hcp} HCP with a fit")))
+                        .map(|hand| (*hand, format!("{hand} invites, but can't reach {hcp} TP with a fit")))
                         .collect()
                 }
                 Goal::NotrumpGame | Goal::AnyGame => hands
                     .iter()
-                    .filter(|hand| hand.hcp + partner.max_hcp < hcp)
-                    .map(|hand| (*hand, format!("{hand} invites, but can't reach {hcp} HCP")))
+                    .filter(|hand| hand.points() + partner.max_hcp < hcp)
+                    .map(|hand| (*hand, format!("{hand} invites, but can't reach {hcp} TP")))
                     .collect(),
             };
             report(Verdict::RuledOut, ruled_out);

@@ -78,7 +78,7 @@ fn shared() -> Available {
 }
 
 fn combined(hcp: u8) -> Pred {
-    partnership(PairFact::CombinedHcp(hcp), Status::Proven)
+    partnership(PairFact::CombinedPoints(hcp), Status::Proven)
 }
 
 /// A four-card or longer major they haven't bid
@@ -597,7 +597,7 @@ const GAME_HCP: u8 = 25;
 /// An invitation's hands: game possible between us, from my hand and
 /// partner's most, and not proven, from partner's least
 fn inviting(hcp: u8) -> Pred {
-    let between = |status| partnership(PairFact::CombinedHcp(hcp), status);
+    let between = |status| partnership(PairFact::CombinedPoints(hcp), status);
     all(vec![not(between(Status::Denied)), not(between(Status::Proven))])
 }
 

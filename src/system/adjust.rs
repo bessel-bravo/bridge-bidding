@@ -17,7 +17,7 @@
 
 use super::available::Available;
 use super::view::{AuctionView, Who};
-use crate::abstractions::vocabulary::hcp;
+use crate::abstractions::vocabulary::points;
 use crate::constraint::{Pred, never};
 use contract_bridge::Strain;
 use contract_bridge::auction::Call;
@@ -104,7 +104,7 @@ pub struct Strength {
 }
 
 impl Strength {
-    /// A default HCP range, such as `8..=16` or `18..`
+    /// A default total points range, such as `8..=16` or `18..`
     #[must_use]
     pub fn new(range: impl RangeBounds<u8>, cost: Cost) -> Self {
         let min = match range.start_bound() {
@@ -142,7 +142,7 @@ impl Strength {
         u8::try_from((i16::from(self.min) + shift).max(0)).unwrap_or(u8::MAX)
     }
 
-    /// The HCP range after this shift, minimum and maximum, or none if empty
+    /// The total points range after this shift, minimum and maximum, or none if empty
     #[must_use]
     pub fn range(&self, shift: i16) -> Option<(u8, Option<u8>)> {
         let min = self.shifted_min(shift);
@@ -158,8 +158,8 @@ impl Strength {
     pub fn hands(&self, shift: i16) -> Pred {
         match self.range(shift) {
             None => never(),
-            Some((min, Some(max))) => hcp(min..=max),
-            Some((min, None)) => hcp(min..),
+            Some((min, Some(max))) => points(min..=max),
+            Some((min, None)) => points(min..),
         }
     }
 }
@@ -167,8 +167,8 @@ impl Strength {
 impl fmt::Display for Strength {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.max {
-            Some(max) => write!(f, "{}-{max} HCP", self.min)?,
-            None => write!(f, "{}+ HCP", self.min)?,
+            Some(max) => write!(f, "{}-{max} TP", self.min)?,
+            None => write!(f, "{}+ TP", self.min)?,
         }
         match self.cost {
             Cost::Free => Ok(()),
@@ -235,7 +235,7 @@ impl Adjustments {
     /// Whether a pre-empt makes sense here: the opponents may hold enough
     #[must_use]
     pub fn preempt_allowed(&self, view: &AuctionView<'_>) -> bool {
-        u16::from(view.max_hcp(Who::Lho)) + u16::from(view.max_hcp(Who::Rho)) >= u16::from(self.preempt_needs)
+        u16::from(view.max_points(Who::Lho)) + u16::from(view.max_points(Who::Rho)) >= u16::from(self.preempt_needs)
     }
 
     /// How far a node's minimum moves for this call here: situation and price
@@ -309,13 +309,13 @@ mod tests {
         assert_eq!(adjustments.shift(&balancing, &overcall, two_clubs), 0);
         assert_eq!(overcall.shifted_min(-9), 0);
         assert_eq!(overcall.hands(9).set(&universe).count(), 0);
-        assert_eq!(overcall.to_string(), "8-16 HCP, more for each level above one");
+        assert_eq!(overcall.to_string(), "8-16 TP, more for each level above one");
 
         // A band moves whole, and the situation doesn't touch it.
         let jump = Strength::band(9..=11, Cost::Advance);
         let two_spades = AuctionView::new(&calls("2S X P"), &universe, &shown);
         let shift = adjustments.shift(&two_spades, &jump, "X".parse().expect("a call"));
         assert_eq!(shift, 3);
-        assert_eq!(jump.hands(shift).set(&universe), crate::abstractions::vocabulary::hcp(12..=14).set(&universe));
+        assert_eq!(jump.hands(shift).set(&universe), crate::abstractions::vocabulary::points(12..=14).set(&universe));
     }
 }
