@@ -152,8 +152,9 @@ const OPENER_INVITES: [&str; 6] =
 ///   good (agreed 2026-11-11).
 /// - Accepting 1M-1NT-2m-3m (9-10) with 15: 24, by 3NT for now.
 /// - After a splinter: 22, since the shortness is worth the rest.
-/// - After strong 2♣: 22, so responder with anything bids 3NT.  TODO: work
-///   on this later; 2♣ is where slam lives.
+/// - After a strong 2♣ opening, all the way: 22, so the 2♣ opener's game
+///   force reaches game opposite anything (and 2♣-2♦-2NT, 24+, can't be
+///   passed).  TODO: slam bidding after 2♣ (cue bids, responder's controls).
 /// - After a 2NT opening, and after the weak twos' 2NT asks are answered: 24,
 ///   since there's no room left to invite (Leo: 4+ opposite 2NT is game).
 ///
@@ -168,7 +169,7 @@ pub fn margin(margin: Margin) -> Margin {
         .wider_for_bidding(last_bid_was(Who::Partner, OPENER_SPLINTER), 22)
         // 1M-1NT-2m-3m (9-10): opener bids 3NT with 15+ (agreed 2026-12-10).
         .wider_for_bidding(role(Role::Opener).and(last_bid_was(Who::Partner, MINOR_RAISE)), 24)
-        .wider_for_bidding(last_bid_was(Who::Partner, STRONG_TWO_CLUBS), 22)
+        .wider_for_bidding(opening_was(STRONG_TWO_CLUBS), 22)
         .wider_for_bidding(opening_was(TWO_NOTRUMP), 24)
         .wider_for_bidding(last_bid_was(Who::Partner, MULTI_STRONG_REBID), 24)
         .wider_for_bidding(ASK_ANSWERS.iter().map(|node| last_bid_was(Who::Partner, node)).reduce(Available::or).expect("answers"), 24)

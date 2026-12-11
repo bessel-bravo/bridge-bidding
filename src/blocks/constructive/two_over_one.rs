@@ -32,6 +32,7 @@ use crate::system::available::Available;
 use crate::system::view::Role;
 use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::major_responses::JACOBY;
+use crate::blocks::constructive::strong_two_clubs::OPENER_SUIT_REBIDS;
 use crate::blocks::constructive::responses::{TWO_DIAMONDS_OVER_CLUBS, TWO_OVER_ONE_RESPONSE};
 
 /// The other major, or `None` for a minor
@@ -144,7 +145,8 @@ const OPENER_REBIDS: [&str; 5] =
 pub fn confirm_fit() -> SuitedNode {
     GenericNode::new("2/1: confirm the fit")
         .notes("A fit in opener's major (three opposite five): 3 of it, below game.")
-        .available(after(Role::Responder, &OPENER_REBIDS))
+        // And after the strong 2♣ opener's suit (agreed 2026-12-11).
+        .available(after(Role::Responder, &OPENER_REBIDS).or(after(Role::Responder, &OPENER_SUIT_REBIDS)))
         .for_each_suit(SuitRole::Partner)
         .within(SuitRole::Major)
         .bid(3, SUIT)

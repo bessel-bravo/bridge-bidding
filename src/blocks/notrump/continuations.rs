@@ -29,6 +29,7 @@ use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::openings::{ONE_NOTRUMP, TWO_NOTRUMP};
 use crate::blocks::competitive::overcalls::NOTRUMP_OVERCALL;
 use crate::blocks::weak_twos::openings::MULTI_STRONG_REBID;
+use crate::blocks::constructive::strong_two_clubs::OPENER_NOTRUMP;
 use crate::blocks::notrump::stayman_transfers::{TRANSFER, TRANSFER_COMPLETION};
 
 const MAJOR: Goal = Goal::MajorGame;
@@ -47,12 +48,19 @@ pub struct Params {
     pub two_notrump: Points,
     /// The multi's strong arm, rebidding 2NT
     pub strong: Points,
+    /// The strong 2♣'s balanced arm, rebidding 2NT over 2♦
+    pub strong_two_clubs: Points,
 }
 
 impl Default for Params {
-    /// Leo's: 15-17, 20-21, 22-23
+    /// Leo's: 15-17, 20-21, 22-23, 24+
     fn default() -> Self {
-        Self { one_notrump: Points::range(15, 17), two_notrump: Points::range(20, 21), strong: Points::range(22, 23) }
+        Self {
+            one_notrump: Points::range(15, 17),
+            two_notrump: Points::range(20, 21),
+            strong: Points::range(22, 23),
+            strong_two_clubs: Points::from(24),
+        }
     }
 }
 
@@ -102,6 +110,8 @@ pub fn stayman(params: &Params) -> Vec<(&'static str, &'static str, Pred)> {
         (TWO_NOTRUMP, "2NT Stayman", all(vec![Params::stayman_from(params.two_notrump).hands(), four_card_major()])),
         // The multi's strong arm, 22-23 balanced (2♦-P-2♥-P-2NT): system on.
         (MULTI_STRONG_REBID, "multi 2NT Stayman", all(vec![Params::stayman_from(params.strong).hands(), four_card_major()])),
+        // 2♣-2♦-2NT, 24+ balanced: system on, as over a 2NT opening.
+        (OPENER_NOTRUMP, "2♣ 2NT Stayman", all(vec![Params::stayman_from(params.strong_two_clubs).hands(), four_card_major()])),
         // System on over a 1NT overcall: the same Stayman, with Leo's
         // continuations still to come (they follow the 1NT opening only).
         (NOTRUMP_OVERCALL, "Stayman over 1NT overcall", one),
@@ -395,7 +405,7 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
         // 5+ in a major transfers, even with a 4-card major too.
-        Discriminator::prefer("a five-card major transfers", &[TRANSFER], &["Stayman", "2NT Stayman", "multi 2NT Stayman", "Stayman over 1NT overcall", "1NT: 3NT", "2NT: 3NT"]),
+        Discriminator::prefer("a five-card major transfers", &[TRANSFER], &["Stayman", "2NT Stayman", "multi 2NT Stayman", "2♣ 2NT Stayman", "Stayman over 1NT overcall", "1NT: 3NT", "2NT: 3NT"]),
         Discriminator::prefer("super accept before completing", &["transfer super accept"], &[TRANSFER_COMPLETION]),
         Discriminator::prefer("1NT-2♣-2♦: with both majors, spades", &["1NT-2♣-2♦: 2♥"], &["1NT-2♣-2♦: 2♠"]),
         Discriminator::prefer("1NT-2♣-2♦: a major before 2NT", &DIAMONDS_MAJOR_INVITES, &["1NT-2♣: 2NT"]),

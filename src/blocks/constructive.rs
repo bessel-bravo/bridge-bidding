@@ -9,4 +9,5 @@ pub mod notrump_games;
 pub mod openings;
 pub mod responses;
 pub mod strength;
+pub mod strong_two_clubs;
 pub mod two_over_one;

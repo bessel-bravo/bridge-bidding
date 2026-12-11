@@ -273,6 +273,15 @@ Discriminators: within each suited node, the longest suit, then the higher-ranki
 
 **Discriminator necessity**: `check` drops each discriminator in turn and recompiles (the slow part, one compile per discriminator). It's **needed** if that leaves ties, **decides** if it leaves none but changes calls (a higher-priority rule: "longest suit" before "higher-ranking", since without it 6♥-5♠ would open 1♠), and **redundant** if it changes nothing. A one-compile version is possible (the compiler knows which step decided each tied state; dropping a step hands its states to the later ones), missing only knock-on effects on later positions; not done, since the slow tests are fine while development slows.
 
+### Strong 2♣ (`blocks/constructive/strong_two_clubs.rs`, agreed 2026-12-11), uncontested
+
+- Responder: 2♦ waiting (no positive, any balanced hand, or no five-card suit: 4-4-4-1 waits); 2NT 5-5 minors; 2♥/2♠ and 3♣/3♦ five or more (longest, then higher). Positives are game forcing.
+- "Positive" means 2+ controls (A=2, K=1), but the base records no controls (the key-card layer has aces and one major's king only), so `Params::positive` stands in: 7+ HCP. TODO: a controls layer like the key-card one.
+- Opener over 2♦: 2NT balanced (24+), with Stayman and transfers on (an entry in `continuations::stayman`, as for the multi's 2NT); 2♥/2♠ with 5+, 3♣/3♦ with 6+ (cheapest, longest then higher), game forcing; 3NT otherwise (TODO: clunky, work through with Leo). 2♣-2♦-2NT is not passable: the 22 bar makes 3NT with nothing.
+- Opener over a positive: raise with a proven fit, a suit as above, else cheapest notrump.
+- Then generic nodes by availability: the 2/1 `confirm the fit` (3M with three) follows opener's suit, the key-card ask follows a major agreed with 28 proven (so 2♣-2♥-3♥ with 7+ asks), the generic games end the rest with a 22 bar (`opening_was(strong 2♣)`).
+- TODO: cue bids (none exist), responder's own suit after opener's, opener's sixth card or a minor game after 3NT, positives by controls.
+
 ### Major responses
 
 `src/blocks/constructive/major_responses.rs`, available to responder's first bid after partner opened with a major opening (`opening_was("major opening")`). Each binds to the opening suit and carries notes.
@@ -374,7 +383,7 @@ Hands that can't sit opposite partner's at all (over 40 HCP, or over 13 cards in
 
 - Mandatory: 25 proven, or 24 proven with 27 still possible (`GameBar::MANDATORY`). So 10 opposite a 15-17 1NT, and nothing opposite a decline.
 - Accepting, when partner's last bid is declared `invites`: 24 proven (`GameBar::ACCEPT`). So 13 opposite 11-12, 16 opposite 8-9.
-- Exceptions as data (`Margin::wider_for_bidding`, in `games::margin`): 23 for responder opposite opener's 15-17 invitations (8 accepts: shape), 22 after a splinter and after strong 2♣ (3NT placeholder: work on 2♣ later, with slam), 24 over a 2NT opening and after the weak twos' asks are answered (no room to invite).
+- Exceptions as data (`Margin::wider_for_bidding`, in `games::margin`): 23 for responder opposite opener's 15-17 invitations (8 accepts: shape), 22 after a splinter and throughout a strong 2♣ auction, 24 over a 2NT opening and after the weak twos' asks are answered (no room to invite).
 
 Every other node outranks the generic games (`Discriminator::last`), so 3NT is what's left when nothing explores. The checker's "ruled out" uses the same bar. Positions where no hand can make any bid aren't compiled (implicit passes), which keeps the generic games from doubling the tree; they still cost about 50% more compile time than before (13s for `findings`).
 
@@ -510,7 +519,7 @@ To play and can't compete decline something, so they only name a pass beside bid
 | Suited small slam | enough tricks, key cards and controls | a toy: 28+ and 4 of 5 key cards (below); TODO tricks and controls |
 | Major game | an 8+ fit and 25 (24 in some places) | done: the highest to-play node for now |
 | Shapely major game | after the splinter (22) | TODO: generalise |
-| 3NT after 2♣ | | TODO: the 2♣ lines |
+| Games after 2♣ | 22 proven (game force) | started 2026-12-11: generic games at 22 all the way after a 2♣ opening; TODO slam (cue bids, controls) |
 | Minor game (5m) | | TODO: probably a branch of the 4m escape, failed 3NT games |
 | 4m escape | a few minor-heavy lines end there | TODO: generalise |
 | 3NT | 25+ | done; doesn't disprove a major fit (reported). It does rule out the shape bids that find one being available; TODO tighten |
@@ -566,7 +575,7 @@ To play and can't compete decline something, so they only name a pass beside bid
 7. Vulnerability in the system, moving `compete_level` and sacrifices.
 8. Non-competitive part-score escapes (above), and named declines: passes that play partner's contract.
 9. Slams: suited small and grand slams (tricks, key cards, controls), quantitative notrump invitations.
-10. The 2♣ lines, 5m games, generalising the 4m escape and the shapely major game.
+10. The 2♣ lines' slam bidding (cue bids, controls), 5m games, generalising the 4m escape and the shapely major game.
 
 `cargo run --release -- check` is much faster than a debug build. The two tests that recompile the whole system once per discriminator are `#[ignore]`d: run them at the end with `cargo test --release -- --ignored`.
 
