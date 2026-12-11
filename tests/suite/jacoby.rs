@@ -20,9 +20,8 @@ fn opener_shows_shortness_first() {
 fn then_six_cards_then_strength() {
     assert_eq!(choose(JACOBY, "AKJ432.K2.Q32.32"), "3♠"); // six spades
     assert_eq!(choose(JACOBY, "KQJ32.K32.Q32.Q2"), "3NT"); // 13, no shortness, five spades
-    // 15+ with a key card proves 28 opposite 13+: the key-card ask comes
-    // before "extras", so 3♠ with five is left to 15+ without one.
-    assert_eq!(choose(JACOBY, "AKJ32.K32.A32.32"), "4NT");
+    // 16 proves 28+ opposite 13+, but opener describes before asking.
+    assert_eq!(choose(JACOBY, "AKJ32.K32.A32.32"), "3♠");
 }
 
 #[test]
@@ -47,4 +46,10 @@ fn minor_game_positions() -> Vec<String> {
 fn the_minor_game_is_offered_somewhere() {
     let positions = minor_game_positions();
     assert!(!positions.is_empty());
+}
+
+#[test]
+fn three_notrump_comes_before_a_minor_game() {
+    // 1♠-2♣-3♣: a club fit and 30+ proven, but 3NT is still below.
+    assert_eq!(choose("1S P 2C P 3C P", "32.A2.AK2.AQJ432"), "3NT");
 }

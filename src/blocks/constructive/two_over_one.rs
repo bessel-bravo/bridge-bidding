@@ -262,7 +262,6 @@ pub fn jacoby_six_cards() -> SuitedNode {
         .for_each_suit(SuitRole::Own)
         .bid(3, SUIT)
         .when(|suit| at_least(suit, 6))
-        .forcing(Forcing::Game)
 }
 
 /// 3NT: a minimum, without shortness or a sixth card
@@ -276,7 +275,6 @@ pub fn jacoby_minimum(bands: &Bands) -> FixedNode {
         .when(bands.minimum().hands())
         // Shows a hand, not a wish to play 3NT: responder goes back to the major.
         .artificial()
-        .forcing(Forcing::Game)
 }
 
 /// 3 of the major: extras, without shortness or a sixth card
@@ -289,7 +287,6 @@ pub fn jacoby_extras(bands: &Bands) -> SuitedNode {
         .for_each_suit(SuitRole::Own)
         .bid(3, SUIT)
         .when(move |_| bands.extras().hands())
-        .forcing(Forcing::Game)
 }
 
 // ---------------------------------------------------------------------------
@@ -335,6 +332,11 @@ pub fn discriminators() -> Vec<Discriminator> {
         Discriminator::prefer("2/1: confirm a fit before waiting", &[TWO_ONE_CONFIRM_THE_FIT], &[TWO_ONE_WAITING_TWO_NT]),
         Discriminator::in_order(&[JACOBY_SHORTNESS, JACOBY_SIX_CARDS, JACOBY_MINIMUM, JACOBY_EXTRAS])
             .named("Jacoby: shortness, then six cards, then strength"),
+        Discriminator::prefer(
+            "Jacoby: opener describes before asking for key cards",
+            &[JACOBY_SHORTNESS, JACOBY_SIX_CARDS, JACOBY_MINIMUM, JACOBY_EXTRAS],
+            &[crate::blocks::slam::ASK],
+        ),
         Discriminator::prefer("2/1 2NT: the sixth card before support", &[TWO_ONE_TWO_NT_SIX_CARDS], &[TWO_ONE_TWO_NT_SUPPORT]),
     ]
 }
