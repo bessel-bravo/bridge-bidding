@@ -100,22 +100,27 @@ fn over_the_two_notrump_relay_a_second_suit_has_four() {
     assert_eq!(choose("1S P 1N P 2N P 3C P 3H P", "2.KJ32.K432.Q432"), "4♥");
 }
 
-/// Notrump slams by total points alone: 6NT at 33 proven, 7NT at 37
+/// Notrump slams by total points alone: 6NT at 34 proven, 7NT at 37
 #[test]
 fn notrump_slams_by_points() {
     assert_eq!(choose("1N P", "AK2.Q32.AQJ2.K32"), "6NT"); // 19 opposite 15-17: 34+
     assert_eq!(choose("1N P", "AK2.KQ2.AKJ2.K32"), "7NT"); // 23: 38+
-    assert_eq!(choose("1N P", "K32.K32.AQ32.KJ2"), "4NT"); // 16: 31-33, quantitative
+    assert_eq!(choose("1N P", "K32.K32.AQ32.KQ2"), "4NT"); // 17: 32-34, quantitative
     assert_eq!(choose("1N P", "K32.Q32.Q432.K32"), "3NT"); // 10: slam out of reach
 }
 
-/// Quantitative notrump invitations, with no fit agreed: 4NT where 33 is
-/// possible but not proven, 5NT likewise for 37 (33 proven); partner
-/// accepts once the slam's points are proven
+/// Quantitative notrump invitations, directly over partner's natural
+/// notrump limited to 3 wide: 4NT where 34 is possible but not proven, 5NT
+/// likewise for 37 (34 proven); partner accepts once the slam's points are
+/// proven
 #[test]
 fn quantitative_notrump_invitations() {
-    // 1♣-1♠-2NT (18-19) with responder 14: 32-33, so invite.
-    assert_eq!(choose("1C P 1S P 2N P", "KJ32.K32.QJ2.K32"), "4NT");
+    // 1♣-1♠-2NT is 18-21 any shape, artificial and game forcing here: not
+    // a natural limited notrump, so no invitation over it.
+    assert_ne!(choose("1C P 1S P 2N P", "AJ32.K32.QJ2.A32"), "4NT");
+    // Never over a suit rebid, or opposite an unlimited opener.
+    assert_ne!(choose("1H P 1S P 3H P", "AKJ2.32.KQ32.K32"), "4NT");
+    assert_ne!(choose("1H P", "AK2.32.KQ32.KJ32"), "4NT");
     assert_eq!(choose("1N P 4N P", "A32.K32.KQ2.KQ32"), "6NT"); // 17 accepts
     assert_eq!(choose("1N P 4N P", "A32.K32.KQ2.K432"), "P"); // 15 declines
     assert_eq!(choose("1N P", "AK2.KQ2.AQ32.K32"), "5NT"); // 21: 36-38

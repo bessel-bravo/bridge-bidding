@@ -471,6 +471,19 @@ impl<'a> AuctionView<'a> {
         contract.strain == Strain::Notrump && contract.level.get() == 3 && !self.their_contract() && !self.last_bid_artificial()
     }
 
+    /// Whether the contract is partner's natural notrump bid: the latest bid,
+    /// partner's, in notrump, and not artificial
+    #[must_use]
+    pub fn partner_natural_notrump(&self) -> bool {
+        let latest = [Who::Me, Who::Lho, Who::Partner, Who::Rho]
+            .into_iter()
+            .filter_map(|who| self.last_bid[who.offset()].map(|index| (index, who)))
+            .max_by_key(|(index, _)| *index);
+        matches!(latest, Some((_, Who::Partner)))
+            && self.contract.is_some_and(|contract| contract.strain == Strain::Notrump)
+            && !self.last_bid_artificial()
+    }
+
     /// Whether the latest bid was the opponents'
     #[must_use]
     pub fn their_contract(&self) -> bool {
