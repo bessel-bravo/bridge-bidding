@@ -47,6 +47,7 @@ use crate::blocks::constructive::passed_hand::DRURY_THREE_M;
 use crate::blocks::competitive::overcalls::STRONG_DOUBLE_MAJOR;
 use crate::blocks::competitive::overcalls::STRONG_DOUBLE_MINOR;
 use crate::blocks::constructive::major_games::OPENER_INVITES_IN_A_FIT;
+use crate::blocks::constructive::notrump_games::TWO_SUITED_OPENER_INVITES;
 
 /// The node 'Drury 2♦: invite'
 pub const DRURY_TWO_DIAMONDS_INVITE: &str = "Drury 2♦: invite";
@@ -195,8 +196,8 @@ pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
 }
 
 /// Opener's 15-17 invitations
-const OPENER_INVITES: [&str; 7] =
-    [OPENER_INVITES_IN_A_FIT, DRURY_TWO_DIAMONDS_INVITE, FORCING_NOTRUMP_INVITE, MINOR_SECOND_SUIT_JUMP, MINOR_JUMP_REBID, REVERSE, MINOR_REVERSE];
+const OPENER_INVITES: [&str; 8] =
+    [TWO_SUITED_OPENER_INVITES, OPENER_INVITES_IN_A_FIT, DRURY_TWO_DIAMONDS_INVITE, FORCING_NOTRUMP_INVITE, MINOR_SECOND_SUIT_JUMP, MINOR_JUMP_REBID, REVERSE, MINOR_REVERSE];
 
 /// Where game values need less than the usual bars, as combined total points proven
 ///

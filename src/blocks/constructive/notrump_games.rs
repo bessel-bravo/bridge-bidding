@@ -17,7 +17,7 @@ use crate::abstractions::knowledge::game_values;
 use crate::system::available::after;
 use super::strength::Bands;
 use crate::abstractions::private::ShapeClass;
-use crate::abstractions::vocabulary::{Points, at_least, exactly, shape, stopper};
+use crate::abstractions::vocabulary::{Points, at_least, at_least_as_long, exactly, shape, stopper};
 use crate::constraint::{Pred, all, always, not};
 use crate::system::author::{
     Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
@@ -30,6 +30,17 @@ use crate::blocks::constructive::minor_responses::{INVERTED_MINOR, MINOR_JUMP_RA
 use crate::blocks::constructive::major_games::{MINOR_NOTRUMP_REBID, MINOR_REBID, MINOR_SECOND_SUIT, WALSH_MAJOR};
 use crate::blocks::constructive::minor_responses::TWO_NT_OVER_A_MINOR;
 use crate::blocks::constructive::responses::MAJOR_ONE_OVER_ONE;
+
+/// 6-10 over opener's two-suited rebid: back to the first suit
+pub const TWO_SUITED_PREFERENCE: &str = "two-suiter: preference";
+/// 6-10 over opener's two-suited rebid: six of mine, at the 2 level
+pub const TWO_SUITED_REBID_SIX: &str = "two-suiter: rebid six";
+/// 11-12 over opener's two-suited rebid: 3 of opener's minor
+pub const TWO_SUITED_INVITE_IN_A_FIT: &str = "two-suiter: invite in opener's minor";
+/// 11-12 over opener's two-suited rebid: 3 of my six-card major
+pub const TWO_SUITED_INVITE_SIX: &str = "two-suiter: invite with six";
+/// Opener's 15-17 after the 2-level preference: 3 of the first suit
+pub const TWO_SUITED_OPENER_INVITES: &str = "two-suiter: opener invites";
 
 /// The node 'responder invites in a fit'
 pub const RESPONDER_INVITES_IN_A_FIT: &str = "responder invites in a fit";
@@ -347,16 +358,21 @@ pub fn fourth_suit_support() -> SuitedNode {
         .when(|suit| at_least(suit, 3))
 }
 
-/// Over the fourth suit: notrump with it stopped
+/// Over the fourth suit: 2NT, a minimum without support
+///
+/// The second suit has five (2026-12-12), so opener is 5-5 or a 15-17
+/// 4-4-4-1 and the old semi-balanced 2NT can't happen.  Like Jacoby's 3NT,
+/// 2NT now says only "minimum, nothing more to show" (2026-12-12).
 #[must_use]
 pub fn fourth_suit_notrump(bands: &Bands) -> FixedNode {
     let bands = *bands;
     GenericNode::new(FSF_NOTRUMP)
-        .notes(format!("{} HCP, semi-balanced: no singleton or void (balanced would have rebid 1NT).", bands.minimum()))
+        .notes(format!("{} HCP without three of partner's major: a minimum, nothing more to show.", bands.minimum()))
         .available(after_fourth_suit())
         // 2NT only: over a 3-level fourth suit, 3NT is the generic game.
         .bid(2, Strain::Notrump)
-        .when(all(Suit::ASC.iter().map(|&suit| at_least(suit, 2)).chain([bands.minimum().hands()]).collect()))
+        .when(bands.opener_minimum())
+        .artificial()
 }
 
 /// Over the fourth suit: neither, so rebid the opening minor
@@ -380,6 +396,93 @@ pub fn minimum_rebid_invite(bands: &Bands) -> FixedNode {
         .bid(2, Strain::Notrump)
         .when(bands.responder_invite())
         .invites(NOTRUMP)
+}
+
+// ---------------------------------------------------------------------------
+// After opener's two-suited rebid (12-17: 1♥-1♠-2♦, 1♦-1♠-2♣; 2026-12-12):
+// responder 6-10 bids at the 2 level, 11-12 invites at the 3 level; after a
+// 2-level preference opener invites with 15-17.
+
+fn after_two_suiter() -> Available {
+    after(Role::Responder, &[MINOR_SECOND_SUIT])
+}
+
+fn responder_weak(bands: &Bands) -> Pred {
+    crate::constraint::any(vec![bands.responder_low(), bands.responder_accept()])
+}
+
+/// 6-10: back to opener's first suit, at the 2 level, with as many cards in
+/// it as in the second
+#[must_use]
+pub fn preference(bands: &Bands) -> SuitedNode<[Suit; 2]> {
+    let bands = *bands;
+    GenericNode::new(TWO_SUITED_PREFERENCE)
+        .notes(format!(
+            "{} HCP with at least as many of opener's first suit as the second: back to the first, at the 2 level.",
+            Points { min: bands.responder_low.min, max: bands.responder_accept.max }
+        ))
+        .available(after_two_suiter())
+        .for_each_suit(SuitRole::PartnerFirst)
+        .with_suit(SuitRole::PartnerLast)
+        .bid_cheapest(SUIT)
+        .when(move |[first, second]| all(vec![responder_weak(&bands), at_least(first, 2), at_least_as_long(first, second)]))
+}
+
+/// 6-10 with six of my suit: rebid it at the 2 level
+#[must_use]
+pub fn rebid_six(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
+    GenericNode::new(TWO_SUITED_REBID_SIX)
+        .notes(format!(
+            "{} HCP with six or more of my suit: rebid it at the 2 level.",
+            Points { min: bands.responder_low.min, max: bands.responder_accept.max }
+        ))
+        .available(after_two_suiter())
+        .for_each_suit(SuitRole::Own)
+        .bid_cheapest(SUIT)
+        .when(move |suit| all(vec![responder_weak(&bands), at_least(suit, 6)]))
+}
+
+/// 11-12 with a fit in one of opener's minors: 3 of it, inviting
+#[must_use]
+pub fn invite_in_opener_suit(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
+    GenericNode::new(TWO_SUITED_INVITE_IN_A_FIT)
+        .notes(format!("{} HCP with a fit in opener's minor: 3 of it, inviting.", bands.responder_invite))
+        .available(after_two_suiter())
+        .for_each_suit(SuitRole::Partner)
+        .within(SuitRole::Minor)
+        .bid(3, SUIT)
+        .when(move |suit| all(vec![bands.responder_invite(), crate::abstractions::knowledge::fit(suit)]))
+        .discriminate_suits(vec![SuitDiscriminator::higher_ranking()])
+        .invites(NOTRUMP)
+}
+
+/// 11-12 with six of my major: 3 of it, inviting
+#[must_use]
+pub fn invite_with_six(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
+    GenericNode::new(TWO_SUITED_INVITE_SIX)
+        .notes(format!("{} HCP with six or more of my major: 3 of it, inviting.", bands.responder_invite))
+        .available(after_two_suiter())
+        .for_each_suit(SuitRole::Own)
+        .within(SuitRole::Major)
+        .bid(3, SUIT)
+        .when(move |suit| all(vec![bands.responder_invite(), at_least(suit, 6)]))
+        .invites(MAJOR)
+}
+
+/// After responder's 2-level preference: 15-17 raises it to 3, inviting
+#[must_use]
+pub fn opener_invites_after_preference(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
+    GenericNode::new(TWO_SUITED_OPENER_INVITES)
+        .notes(format!("{} HCP after partner's 2-level preference: 3 of my first suit, inviting.", bands.opener_invite))
+        .available(after(Role::Opener, &[TWO_SUITED_PREFERENCE]))
+        .for_each_suit(SuitRole::PartnerLast)
+        .bid(3, SUIT)
+        .when(move |_| bands.opener_invite())
+        .invites(Goal::AnyGame)
 }
 
 // ---------------------------------------------------------------------------
@@ -438,7 +541,13 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         notrump_invite(&bands).into(),
         fourth_suit_forcing(&bands).into(),
         fourth_suit_support().into(),
+        fourth_suit_notrump(&bands).into(),
         fourth_suit_minor().into(),
+        preference(&bands).into(),
+        rebid_six(&bands).into(),
+        invite_in_opener_suit(&bands).into(),
+        invite_with_six(&bands).into(),
+        opener_invites_after_preference(&bands).into(),
         minimum_rebid_invite(&bands).into(),
         limit_stopper_invite(&bands).into(),
         limit_stopper_decline().into(),
@@ -467,9 +576,17 @@ pub fn discriminators() -> Vec<Discriminator> {
             ONE_M_ONE_Y_ONE_NT_TWO_NT,
         ])
         .named("1m-1y-1NT invitations: the major, then the minor, then the 2NT catch-all"),
-        Discriminator::in_order(&[FSF_THREE_CARD_SUPPORT, FSF_REBID_THE_MINOR])
-            .named("FSF: support, then the minor"),
+        Discriminator::in_order(&[FSF_THREE_CARD_SUPPORT, FSF_NOTRUMP, FSF_REBID_THE_MINOR])
+            .named("FSF: support, then a minimum, then the minor"),
         Discriminator::prefer("11-12 over a minimum rebid: the fit first", &[RESPONDER_INVITES_IN_A_FIT], &[ONE_M_ONE_Y_REBID_TWO_NT]),
+        Discriminator::in_order(&[
+            RESPONDER_INVITES_IN_A_FIT,
+            TWO_SUITED_INVITE_SIX,
+            TWO_SUITED_INVITE_IN_A_FIT,
+            ONE_M_ONE_Y_REBID_TWO_NT,
+        ])
+        .named("11-12 over the two-suiter: a major fit, six of mine, opener's minor, then 2NT"),
+        Discriminator::prefer("6-10 over the two-suiter: six of mine before a preference", &[TWO_SUITED_REBID_SIX], &[TWO_SUITED_PREFERENCE]),
     ]
 }
 
