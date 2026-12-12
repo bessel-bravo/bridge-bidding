@@ -21,7 +21,7 @@ use crate::system::view::Stage;
 use super::overcalls;
 use crate::constraint::{always, never};
 use crate::system::author::{
-    Discriminator, FixedNode, GenericNode, PassKind, SUIT, SuitDiscriminator, SuitRole, SuitedNode, longest_then_higher,
+    Discriminator, FixedNode, GenericNode, PassKind, SUIT, SuitRole, SuitedNode, longest_then_higher,
 };
 use crate::system::available::{
     Available, competitive, complex, contract_at_most, game_forced, has_acted, has_bid, last_bid_artificial,
@@ -194,8 +194,7 @@ fn compete(name: &str, jumps: u8) -> SuitedNode {
         .within(SuitRole::CheapestAtMost(PART_SCORE_LEVEL - jumps))
         .bid_jump(jumps, SUIT)
         .when_seen(|view, suit, call| if part_score(call) { competes(view, suit, call) } else { never() })
-        // Two eight-card fits never tie for the jump: the longest decides.
-        .discriminate_suits(if jumps == 0 { longest_then_higher() } else { vec![SuitDiscriminator::longest()] })
+        .discriminate_suits(longest_then_higher())
         .contested()
 }
 

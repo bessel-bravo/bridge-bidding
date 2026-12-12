@@ -549,14 +549,25 @@ impl<'a> AuctionView<'a> {
         self.opening_index.map_or(&[], |index| &self.auction[index..])
     }
 
-    /// Whether I or partner has made this bid
+    /// Whether the contract is our 3NT, bid as a game: ours, exactly 3NT, and
+    /// not from an artificial node (a gambling 3NT is artificial)
     #[must_use]
-    pub fn our_side_bid(&self, bid: Bid) -> bool {
-        let mine = self.calls % 4;
-        self.auction
-            .iter()
-            .enumerate()
-            .any(|(index, call)| index % 2 == mine % 2 && *call == Call::Bid(bid))
+    pub fn our_notrump_game(&self) -> bool {
+        let Some(contract) = self.contract else { return false };
+        contract.strain == Strain::Notrump && contract.level.get() == 3 && !self.their_contract() && !self.last_bid_artificial()
+    }
+
+    /// Whether the contract is partner's natural notrump bid: the latest bid,
+    /// partner's, in notrump, and not artificial
+    #[must_use]
+    pub fn partner_natural_notrump(&self) -> bool {
+        let latest = [Who::Me, Who::Lho, Who::Partner, Who::Rho]
+            .into_iter()
+            .filter_map(|who| self.last_bid[who.offset()].map(|index| (index, who)))
+            .max_by_key(|(index, _)| *index);
+        matches!(latest, Some((_, Who::Partner)))
+            && self.contract.is_some_and(|contract| contract.strain == Strain::Notrump)
+            && !self.last_bid_artificial()
     }
 
     /// Whether the latest bid was the opponents'

@@ -317,18 +317,35 @@ impl Answers {
     }
 
     /// The longest unbid suit at a jump, in a band
+    ///
+    /// Opener answering the negative double shows a second suit: a minor
+    /// needs five (2026-12-12); an unbid major, which the double promised
+    /// three of, needs nothing more.
     fn suit(&self, answer: &str, notes: &str, available: Available, within: SuitRole, jumps: u8, band: impl RangeBounds<u8>) -> SuitedNode {
+        let by_opener = self.by_opener;
+        // Opener's five-card minor at a jump is clubs: five diamonds would
+        // have opened 1♦ over clubs, and under a major opening the cue bid
+        // (opener's own major counts as unbid) takes every jump's strength.
+        // One suit, nothing to choose.
+        let minor_jump = by_opener && jumps > 0 && matches!(within, SuitRole::Minor);
         let node = GenericNode::new(self.name(answer))
             .stage(self.stage)
             .notes(notes)
             .available(available)
             .for_each_suit(SuitRole::Unbid)
             .within(within)
+            .within(if minor_jump { SuitRole::Except(Suit::Diamonds) } else { SuitRole::Any })
             .bid_jump(jumps, SUIT)
-            .when(|_| always())
+            .when(move |suit| if by_opener && matches!(suit, Suit::Clubs | Suit::Diamonds) { at_least(suit, 5) } else { always() })
             // The passed hand's jump never holds two equal minors: it would
             // have made a negative double.
-            .discriminate_suits(if self.passed && jumps > 0 { vec![SuitDiscriminator::longest()] } else { longest_then_higher() })
+            .discriminate_suits(if minor_jump {
+                Vec::new()
+            } else if self.passed && jumps > 0 {
+                vec![SuitDiscriminator::longest()]
+            } else {
+                longest_then_higher()
+            })
             .contested();
         match self.cost {
             Cost::Free => node.strength_priced(band, Cost::Free),
@@ -787,23 +804,25 @@ pub fn reopening_own_suit(params: &Params) -> SuitedNode<[Suit; 2]> {
         .contested()
 }
 
-/// A new suit, cheapest: four or more
+/// A new suit, cheapest: five or more (2026-12-12: a second suit shown in
+/// competition needs five)
 #[must_use]
 pub fn reopening_new_suit(params: &Params) -> SuitedNode<[Suit; 2]> {
     GenericNode::new(REOPENING_NEW_SUIT)
         .stage(Stage::Reopening)
         .notes(format!(
-            "Four or more cards in a new suit and 2+ of theirs, cheapest: {} HCP at one level, 3 more a level.",
+            "Five or more cards in a new suit and 2+ of theirs, cheapest: {} HCP at one level, 3 more a level.",
             params.reopening_bid
         ))
         .available(reopening())
         .for_each_suit(SuitRole::Unbid)
+        // A lower suit: with five of a higher one, opener would have opened
+        // it.  So one suit at most, nothing to choose.
+        .within(SuitRole::BelowOpening)
         .with_suit(SuitRole::Opponent)
         .bid_cheapest(SUIT)
-        .when(|[suit, theirs]| all(vec![at_least(suit, 4), at_least(theirs, 2)]))
+        .when(|[suit, theirs]| all(vec![at_least(suit, 5), at_least(theirs, 2)]))
         .strength_priced(params.reopening_bid, Cost::Above(1))
-        // Never five: opener would have opened it.
-        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
         .contested()
 }
 

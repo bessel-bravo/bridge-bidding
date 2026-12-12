@@ -375,21 +375,24 @@ pub fn fourth_suit_support() -> SuitedNode {
         .when(|suit| at_least(suit, 3))
 }
 
-/// Over the fourth suit: 2NT, a minimum without support
+/// Over the fourth suit: 2NT, a semi-balanced minimum without support
 ///
-/// The second suit has five (2026-12-12), so opener is 5-5 or a 15-17
-/// 4-4-4-1 and the old semi-balanced 2NT can't happen.  Like Jacoby's 3NT,
-/// 2NT now says only "minimum, nothing more to show" (2026-12-12).
+/// A minimum (2026-12-12), and semi-balanced as before 2026-12-12: a
+/// second suit needs only four again, so after a one-level second suit
+/// (12-14) the minor rebid is the minimum with a singleton.
 #[must_use]
 pub fn fourth_suit_notrump(bands: &Bands) -> FixedNode {
     let bands = *bands;
     GenericNode::new(FSF_NOTRUMP)
         .stage(Stage::Continuation)
-        .notes(format!("{} HCP without three of partner's major: a minimum, nothing more to show.", bands.minimum()))
+        .notes(format!(
+            "{} HCP, semi-balanced (no singleton or void), without three of partner's major: a minimum.",
+            bands.minimum()
+        ))
         .available(after_fourth_suit())
         // 2NT only: over a 3-level fourth suit, 3NT is the generic game.
         .bid(2, Strain::Notrump)
-        .when(bands.opener_minimum())
+        .when(all(Suit::ASC.iter().map(|&suit| at_least(suit, 2)).chain([bands.opener_minimum()]).collect()))
         .artificial()
 }
 
@@ -505,6 +508,8 @@ pub fn opener_invites_after_preference(bands: &Bands) -> SuitedNode {
         .notes(format!("{} HCP after partner's 2-level preference: 3 of my first suit, inviting.", bands.opener_invite))
         .available(after(Role::Opener, &[TWO_SUITED_PREFERENCE]))
         .for_each_suit(SuitRole::PartnerLast)
+        // Back to clubs only after a one-level second suit (1♣-1♦-1M), 12-14.
+        .within(SuitRole::Except(Suit::Clubs))
         .bid(3, SUIT)
         .when(move |_| bands.opener_invite())
         .invites(Goal::AnyGame)
@@ -604,7 +609,7 @@ pub fn discriminators() -> Vec<Discriminator> {
         ])
         .named("1m-1y-1NT invitations: the major, then the minor, then the 2NT catch-all"),
         Discriminator::in_order(&[FSF_THREE_CARD_SUPPORT, FSF_NOTRUMP, FSF_REBID_THE_MINOR])
-            .named("FSF: support, then a minimum, then the minor"),
+            .named("FSF: support, then a semi-balanced minimum, then the minor"),
         Discriminator::prefer("11-12 over a minimum rebid: the fit first", &[RESPONDER_INVITES_IN_A_FIT], &[ONE_M_ONE_Y_REBID_TWO_NT]),
         Discriminator::in_order(&[
             RESPONDER_INVITES_IN_A_FIT,

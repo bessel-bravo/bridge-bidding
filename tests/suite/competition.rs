@@ -139,16 +139,15 @@ fn opener_reopens_after_an_overcall_and_two_passes() {
     // over 2♥, 12.
     assert_eq!(choose("1C 1H P P", "K32.2.Q32.AKJ432"), "X");
     assert_eq!(choose("1S 2H P P", "AKJ32.2.Q432.K32"), "X"); // 12
-    // 2+ of theirs: six of mine (15+ at two), a new four-card suit, notrump.
+    // 2+ of theirs: six of mine (15+ at two), a new five-card suit, notrump.
     assert_eq!(choose("1C 1H P P", "K2.32.A32.AKJ432"), "2♣"); // 15
     assert_eq!(choose("1C 1H P P", "K2.32.Q32.AQJ432"), "P"); // 12: 2♣ needs 15
-    assert_eq!(choose("1C 1H P P", "KQ32.32.Q2.AKJ32"), "1♠");
+    assert_eq!(choose("1C 1H P P", "KQ32.32.Q2.AKJ32"), "P"); // four spades: not a second suit in competition
     assert_eq!(choose("1C 1H P P", "K32.K32.Q32.AJ32"), "1NT"); // 13, hearts stopped
     // Long in theirs, nothing to show: pass.
     assert_eq!(choose("1S 2H P P", "KQJ32.KJ32.Q32.2"), "P"); // 14 TP
-    // After a reopening, the cue raise's answers are in the suit raised.
-    assert_eq!(choose("1C 1H P P 1S P 2H P", "KQ32.32.Q2.AJ432"), "3♠"); // 12
-    assert_eq!(choose("1C 1H P P 1S P 2H P", "KQ32.32.Q2.AKJ32"), "4♠"); // 15: game values
+    // A reopening new suit is a lower five-card suit, so 1♣ 1♥ P P 1♠ is gone.
+    assert!(!has_rules("1C 1H P P 1S P"));
 }
 
 #[test]
@@ -167,6 +166,19 @@ fn every_double_is_answered_alike() {
     assert_eq!(choose("1C 1H X P", "AK32.32.KJ2.KJ32"), "2♠"); // 15: a jump (16+ opposite 8+ cue-bids)
     assert_eq!(choose("1C 1H X P", "K2.32.A32.AKJ432"), "2♣"); // six clubs
     assert_eq!(choose("1C 1H X P", "K32.KJ2.Q32.AJ32"), "1NT"); // 14, hearts stopped
+}
+
+/// Once they've bid, opener's second suit needs five (uncontested, four)
+#[test]
+fn second_suit_in_competition_has_five() {
+    // 1♦ (1♠) X (P): five clubs bid them, four don't.
+    assert_eq!(choose("1D 1S X P", "32.K3.AQ32.KJ432"), "2♣");
+    assert_ne!(choose("1D 1S X P", "32.K32.AQ32.K432"), "2♣");
+    // 1♦ (1♠) P (P): likewise reopening.
+    assert_eq!(choose("1D 1S P P", "32.K3.AQ32.AKJ32"), "2♣");
+    assert_ne!(choose("1D 1S P P", "32.K32.AQ32.AK32"), "2♣");
+    // Uncontested, four clubs are enough.
+    assert_eq!(choose("1D P 1S P", "2.K32.AQ432.K432"), "2♣");
 }
 
 #[test]
