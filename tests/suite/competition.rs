@@ -170,13 +170,14 @@ fn every_double_is_answered_alike() {
     assert_eq!(choose("1C 1H X P", "K32.KJ2.Q32.AJ32"), "1NT"); // 14, hearts stopped
 }
 
-/// Once they've bid, opener's second suit needs five (uncontested, four)
+/// Opener's reopening new suit needs five; answering the negative double
+/// and uncontested, four
 #[test]
 fn second_suit_in_competition_has_five() {
-    // 1♦ (1♠) X (P): five clubs bid them, four don't.
+    // 1♦ (1♠) X (P): a new minor with four, as standard.
     assert_eq!(choose("1D 1S X P", "32.K3.AQ32.KJ432"), "2♣");
-    assert_ne!(choose("1D 1S X P", "32.K32.AQ32.K432"), "2♣");
-    // 1♦ (1♠) P (P): likewise reopening.
+    assert_eq!(choose("1D 1S X P", "32.K32.AQ32.K432"), "2♣");
+    // 1♦ (1♠) P (P): reopening, five.
     assert_eq!(choose("1D 1S P P", "32.K3.AQ32.AKJ32"), "2♣");
     assert_ne!(choose("1D 1S P P", "32.K32.AQ32.AK32"), "2♣");
     // Uncontested, four clubs are enough.
