@@ -148,10 +148,27 @@ struct Loaded {
 
 impl Loaded {
     fn new(authored: &Authored, check_stages: bool) -> Self {
+        let t0 = std::time::Instant::now();
         let universe = Universe::new();
+        let t1 = std::time::Instant::now();
         let compiled =
             if check_stages { compile_checking_stages(authored, &universe) } else { compile(authored, &universe) };
+        let t2 = std::time::Instant::now();
         let analysis = check(&compiled.system, &vocabulary::all(), &universe);
+        if std::env::var_os("BRIDGE_TIMING").is_some() {
+            eprintln!("universe {:?} compile {:?} check {:?}", t1-t0, t2-t1, t2.elapsed());
+            struct H(std::collections::hash_map::DefaultHasher);
+            impl std::fmt::Write for H { fn write_str(&mut self, s: &str) -> std::fmt::Result { use std::hash::Hasher; self.0.write(s.as_bytes()); Ok(()) } }
+            use std::fmt::Write as _;
+            use std::hash::Hasher as _;
+            let mut h = H(std::collections::hash_map::DefaultHasher::new());
+            write!(h, "{:?}", compiled.system.positions).unwrap();
+            let a = h.0.finish();
+            write!(h, "{:?}{:?}", compiled.findings, compiled.passes).unwrap();
+            let b = h.0.finish();
+            write!(h, "{:?}{:?}{:?}", analysis.findings, analysis.proofs, analysis.positions).unwrap();
+            eprintln!("hash positions {a:x} compiled {b:x} all {:x}", h.0.finish());
+        }
         let passes = compiled.passes.into_iter().map(|record| (record.auction.clone(), record)).collect();
         let findings = compiled.findings.into_iter().chain(analysis.findings.clone()).collect();
 

@@ -604,10 +604,15 @@ impl<'a> AuctionView<'a> {
     /// both, the longer, then spades
     #[must_use]
     pub fn agreed_major(&self) -> Option<Suit> {
-        let (Some((_, mine)), Some((_, partners))) = (self.ranges(Who::Me), self.ranges(Who::Partner)) else { return None };
+        // Only the fewest cards each partner shows count: not the whole ranges.
+        let shown = |suit: Suit| {
+            Some(self.universe.shortest(self.shown(Who::Me), suit)? + self.universe.shortest(self.shown(Who::Partner), suit)?)
+        };
         [Suit::Spades, Suit::Hearts]
             .into_iter()
-            .map(|suit| (suit, mine[suit as usize].0 + partners[suit as usize].0))
+            .map(|suit| Some((suit, shown(suit)?)))
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
             .filter(|(_, shown)| *shown >= 8)
             .max_by_key(|(suit, shown)| (*shown, *suit == Suit::Spades))
             .map(|(suit, _)| suit)

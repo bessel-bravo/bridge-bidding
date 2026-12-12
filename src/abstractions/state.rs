@@ -919,9 +919,12 @@ impl Universe {
     /// tighten another, so this repeats until nothing changes.  So after 1NT
     /// (15-17), every other seat has at most 25 HCP.
     pub fn within_deal(&self, knowledge: &mut [StateSet; 4]) {
+        // Each seat's bounds, worked out again only once its hands change
+        let mut bounds: [Option<Bounds>; 4] = core::array::from_fn(|seat| self.bounds(&knowledge[seat]));
         loop {
-            let bounds: Vec<Option<Bounds>> = knowledge.iter().map(|hands| self.bounds(hands)).collect();
-            let mut changed = false;
+            // Which seats changed this round: bounds are read as they were
+            // when the round began
+            let mut dirty = [false; 4];
             for seat in 0..4 {
                 let others: Vec<&Bounds> =
                     (0..4).filter(|other| *other != seat).filter_map(|other| bounds[other].as_ref()).collect();
@@ -948,17 +951,20 @@ impl Universe {
                 }
                 if kept != knowledge[seat] {
                     knowledge[seat] = kept;
-                    changed = true;
+                    dirty[seat] = true;
                 }
             }
             if let Layer::KeyCards(trumps) = self.layer {
-                changed |= self.within_key_cards(knowledge, Keys::tracked_for(trumps));
+                self.within_key_cards(knowledge, Keys::tracked_for(trumps), &mut dirty);
             }
             if let Some(cards) = self.control_sets.as_ref() {
-                changed |= within_cards(knowledge, cards);
+                within_cards(knowledge, cards, &mut dirty);
             }
-            if !changed {
+            if !dirty.contains(&true) {
                 return;
+            }
+            for seat in (0..4).filter(|seat| dirty[*seat]) {
+                bounds[seat] = self.bounds(&knowledge[seat]);
             }
         }
     }
@@ -967,8 +973,8 @@ impl Universe {
     /// aces between the hands, and each king and queen in exactly one
     ///
     /// Only the honours the layer tracks: the others are in no state.
-    fn within_key_cards(&self, knowledge: &mut [StateSet; 4], tracked: u8) -> bool {
-        let Some((aces, honours)) = self.key_sets.as_ref() else { return false };
+    fn within_key_cards(&self, knowledge: &mut [StateSet; 4], tracked: u8, dirty: &mut [bool; 4]) {
+        let Some((aces, honours)) = self.key_sets.as_ref() else { return };
         // Per seat: fewest and most aces, honour bits every hand holds, bits some hand holds
         #[allow(clippy::cast_possible_truncation, reason = "at most four aces, four honour bits")]
         let summary: Vec<Option<(u8, u8, u8, u8)>> = knowledge
@@ -981,7 +987,6 @@ impl Universe {
                 Some((low, high, all, any))
             })
             .collect();
-        let mut changed = false;
         for (seat, hands) in knowledge.iter_mut().enumerate() {
             let others: Vec<(u8, u8, u8, u8)> = (0..4).filter(|other| *other != seat).filter_map(|other| summary[other]).collect();
             if others.len() < 3 {
@@ -1005,10 +1010,9 @@ impl Universe {
             }
             if kept != *hands {
                 *hands = kept;
-                changed = true;
+                dirty[seat] = true;
             }
         }
-        changed
     }
 
     /// The HCP and length ranges of a set, in one pass
@@ -1030,6 +1034,17 @@ impl Universe {
         self.bounds(hands).map(|bounds| (span(hands, &self.points_at_most), bounds.lengths))
     }
 
+    /// The fewest cards in a suit among a set's states, or `None` if it's
+    /// empty: the low end of [`ranges`](Self::ranges), alone
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, reason = "at most 13")]
+    pub fn shortest(&self, hands: &StateSet, suit: Suit) -> Option<u8> {
+        if hands.is_empty() {
+            return None;
+        }
+        Some(self.length_at_most[suit as usize].partition_point(|below| !hands.intersects(below)) as u8)
+    }
+
     /// Everything a set of states pins down, or `None` if it's empty
     #[must_use]
     pub fn summary(&self, set: &StateSet) -> Option<Summary> {
@@ -1047,7 +1062,7 @@ impl Universe {
 
 /// The controls layer's part of [`Universe::within_deal`]: each ace and
 /// king in exactly one hand
-fn within_cards(knowledge: &mut [StateSet; 4], cards: &[StateSet]) -> bool {
+fn within_cards(knowledge: &mut [StateSet; 4], cards: &[StateSet], dirty: &mut [bool; 4]) {
     // Per seat: the cards every hand holds, and the cards some hand holds
     let summary: Vec<Option<(u32, u32)>> = knowledge
         .iter()
@@ -1060,7 +1075,6 @@ fn within_cards(knowledge: &mut [StateSet; 4], cards: &[StateSet]) -> bool {
             Some((all, any))
         })
         .collect();
-    let mut changed = false;
     for (seat, hands) in knowledge.iter_mut().enumerate() {
         let others: Vec<(u32, u32)> = (0..4).filter(|other| *other != seat).filter_map(|other| summary[other]).collect();
         if others.len() < 3 {
@@ -1078,10 +1092,9 @@ fn within_cards(knowledge: &mut [StateSet; 4], cards: &[StateSet]) -> bool {
         }
         if kept != *hands {
             *hands = kept;
-            changed = true;
+            dirty[seat] = true;
         }
     }
-    changed
 }
 
 fn bounds(values: impl Iterator<Item = u8>) -> Option<(u8, u8)> {
