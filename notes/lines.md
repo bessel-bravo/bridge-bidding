@@ -108,6 +108,12 @@ At any point in an auction, list the nodes on offer from the calls alone, withou
 
 # Queue (kept current)
 
+## Done overnight (2026-12-12)
+- Generic invite in a fit (invites.rs). It replaces pre-empt: 3M and the opener/responder invite nodes. Band change: opposite opener's 12-17 second suit, responder invites with 8-11 (was 11-12).
+- 2/1 rebids: 2NT = 12-14 balanced. 18-19 balanced bids 4NT quantitative, because 15-17 balanced opens 1NT, so a 3NT rebid can't occur.
+- 3NT stoppers, first slice: after 1x-2/1-new suit, responder's waiting 2NT promises both majors covered, otherwise 3m; opener bids 3NT with the stopper, otherwise 4m. Deal 69 now stops in 4♣.
+- Still to do: the general rule on the notrump game node (25+ and both balanced, or every suspect major stopped); stopper showing after 1m-2NT; a report of lines reaching 3NT with an unstopped suspect major.
+
 ## Running
 - **Agent:** 5m game state; second suit 5+ in the reopening stage only (uncontested rebids reverted to 4+); quantitative 4NT/5NT limited to partner's natural notrump, 3 wide, with 6NT at 34.
 - **Agent:** compete in our fit (8+ fit proven, over their 3-level contract, competitive game 4M), then explicit Stages (each node in exactly one stage, migration with zero diff).
