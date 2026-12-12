@@ -130,6 +130,19 @@ impl<'a> Context<'a> {
         self.positions.get(auction).map(|&at| &self.compiled.system.positions[at])
     }
 
+    /// The generic node that made each call of an auction, where known:
+    /// [`System::history`], by the index
+    #[must_use]
+    pub fn history(&self, auction: &[Call]) -> Vec<Option<String>> {
+        (0..auction.len())
+            .map(|index| {
+                let position = self.position(&auction[..index])?;
+                let rule = position.rules.iter().find(|rule| rule.call == auction[index])?;
+                rule.origin.clone()
+            })
+            .collect()
+    }
+
     /// The generic node that made this call here, if any
     #[must_use]
     pub fn node_of(&self, auction: &[Call], call: Call) -> Option<&'a GenericNode> {

@@ -26,7 +26,6 @@ use crate::abstractions::private::ShapeClass;
 use crate::abstractions::state::{HandState, MAX_UPGRADE, StateSet, Universe};
 use crate::abstractions::vocabulary;
 use crate::check::{Analysis, node_name};
-use crate::system::System;
 use crate::system::author::{Authored, Forcing, GenericNode};
 use crate::system::goal::{Goal, Toward};
 use crate::system::view::AuctionView;
@@ -45,7 +44,7 @@ const DECK_HCP: u8 = 40;
 
 /// What a balanced hand holds in the majors, as notrump cover sees it:
 /// length and whether it stops each, in [`MAJORS`] order
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Cover {
     lengths: [u8; 2],
     stops: [bool; 2],
@@ -387,8 +386,8 @@ fn contract(auction: &[Call]) -> Option<Bid> {
 /// Whether this side has made a game-forcing bid, and nobody has bid game since
 ///
 /// Every bid in a game-forcing auction forces, so it needn't say so itself.
-fn game_forced(authored: &Authored, system: &System, auction: &[Call]) -> bool {
-    let history = system.history(auction);
+fn game_forced(authored: &Authored, context: &Context<'_>, auction: &[Call]) -> bool {
+    let history = context.history(auction);
     let side = auction.len() % 2;
     let forced_at = history.iter().enumerate().position(|(index, origin)| {
         index % 2 == side
@@ -495,11 +494,11 @@ fn check_goals(authored: &Authored, universe: &Universe, goals: &[Goal]) -> Vec<
 /// Check these goals over a system already compiled
 #[must_use]
 pub fn check_goals_in(context: &crate::prove::Context<'_>, goals: &[Goal]) -> Vec<GoalCheck> {
-    let (authored, universe, system, analysis) = (context.authored, context.universe, &context.compiled.system, &context.base);
+    let (authored, universe, analysis) = (context.authored, context.universe, &context.base);
     let decisions = decisions(context, analysis);
     let mut checks = Vec::new();
     for &goal in goals {
-        checks.extend(judge(context, authored, universe, system, analysis, &decisions, goal));
+        checks.extend(judge(context, authored, universe, analysis, &decisions, goal));
     }
     checks
 }
@@ -508,21 +507,22 @@ fn judge(
     context: &Context<'_>,
     authored: &Authored,
     universe: &Universe,
-    system: &System,
     analysis: &Analysis,
     decisions: &[Decision],
     goal: Goal,
 ) -> Vec<GoalCheck> {
+    use rayon::prelude::*;
     let margin = &authored.margin;
-    let mut checks = Vec::new();
     let hcp = goal.hcp();
 
     // Wow hands will get their own treatment: leave out any pair with one.
     let wow = vocabulary::wow().set(universe);
-    for decision in decisions {
+    // Each decision is judged apart, in parallel, and kept in order.
+    let judged: Vec<Vec<GoalCheck>> = decisions.par_iter().map(|decision| {
+        let mut checks = Vec::new();
         let partner_hands = decision.partner.minus(&wow);
         if partner_hands.is_empty() {
-            continue;
+            return checks;
         }
         let partner = Side::of(&partner_hands, universe);
         let knowledge = analysis.knowledge_at(&decision.known_at);
@@ -544,7 +544,7 @@ fn judge(
         let hands: Vec<&HandState> = universe.iter(&own_hands).filter(|hand| partner.can_face(hand)).collect();
 
         let node = context.node_of(&decision.auction, decision.call);
-        let forced = game_forced(authored, system, &decision.auction);
+        let forced = game_forced(authored, context, &decision.auction);
         let forcing = node.and_then(|node| node.forcing()).is_some() || forced;
         let made = match decision.call {
             Call::Bid(bid) => Some(bid),
@@ -586,7 +586,7 @@ fn judge(
         // Hands bidding game where it's ruled out must stop in a part score:
         // ruled out under this position's bar (24, 22 after a splinter, ...).
         let lowest = knowledge.map_or(hcp, |knowledge| {
-            let view = AuctionView::new(&decision.known_at, universe, knowledge).with_history(system.history(&decision.known_at));
+            let view = AuctionView::new(&decision.known_at, universe, knowledge).with_history(context.history(&decision.known_at));
             authored.game_bar(&view).lowest()
         });
         if let Call::Bid(bid) = decision.call
@@ -627,12 +627,16 @@ fn judge(
                         }
                     }
                     _ => {
-                        let room = passing_room(margin, system, universe, &decision.known_at, knowledge);
+                        let room = passing_room(margin, context, universe, &decision.known_at, knowledge);
+                        // Many hands share an example partner: find each once.
+                        let mut examples = std::collections::HashMap::new();
                         let missed: Vec<_> = hands
                             .iter()
                             .filter_map(|hand| {
                                 let (suit, partner_hcp, length) = partner.allows(hand, hcp + room, goal.fit())?;
-                                let other = partner_with(&partner_hands, universe, suit, partner_hcp, length)?;
+                                let other = (*examples
+                                    .entry((suit, partner_hcp, length))
+                                    .or_insert_with(|| partner_with(&partner_hands, universe, suit, partner_hcp, length)))?;
                                 Some((
                                     *hand,
                                     format!(
@@ -673,12 +677,16 @@ fn judge(
                         report(Verdict::NotrumpUncovered, uncovered);
                     }
                     bid if !reaches_game(bid) => {
-                        let room = passing_room(margin, system, universe, &decision.known_at, knowledge);
+                        let room = passing_room(margin, context, universe, &decision.known_at, knowledge);
+                        // Many hands share an example partner: find each once.
+                        let mut examples = std::collections::HashMap::new();
                         let missed: Vec<_> = hands
                             .iter()
                             .filter_map(|hand| {
                                 let (cover, partner_hcp) = partner.allows_notrump(hand, hcp + room)?;
-                                let other = partner_covering(&partner_hands, universe, cover, partner_hcp)?;
+                                let other = (*examples
+                                    .entry((cover, partner_hcp))
+                                    .or_insert_with(|| partner_covering(&partner_hands, universe, cover, partner_hcp)))?;
                                 Some((*hand, format!("{hand} opposite {other}: {} TP, both balanced, majors covered", hand.points() + other.points())))
                             })
                             .collect();
@@ -697,7 +705,7 @@ fn judge(
                             || (bid.strain.suit().is_some_and(|suit| MAJORS.contains(&suit)) && bid.level.get() >= 4)
                     });
                     if !major_or_notrump {
-                        let room = passing_room(margin, system, universe, &decision.known_at, knowledge);
+                        let room = passing_room(margin, context, universe, &decision.known_at, knowledge);
                         let missed: Vec<_> = hands
                             .iter()
                             .filter(|hand| hand.points() + partner.max_hcp >= hcp + room)
@@ -755,8 +763,9 @@ fn judge(
             };
             report(Verdict::RuledOut, ruled_out);
         }
-    }
-    checks
+        checks
+    }).collect();
+    judged.into_iter().flatten().collect()
 }
 
 /// Report a game the auction stopped in: reached, or bad for these hands
@@ -782,13 +791,13 @@ fn report_game(
 /// The wider margin for passing at this point, if the system allows one
 fn passing_room(
     margin: &crate::system::goal::Margin,
-    system: &System,
+    context: &Context<'_>,
     universe: &Universe,
     known_at: &[Call],
     knowledge: Option<&[StateSet; 4]>,
 ) -> u8 {
     knowledge.map_or(0, |knowledge| {
-        let history = system.history(known_at);
+        let history = context.history(known_at);
         let view = AuctionView::new(known_at, universe, knowledge).with_history(history);
         margin.for_passing(&view)
     })
