@@ -536,6 +536,8 @@ pub fn competitive_new_suit(params: &Params) -> SuitedNode {
         ))
         .available(shared())
         .for_each_suit(SuitRole::Unbid)
+        // At the five level the price (8, 3 more a level) is never met.
+        .within(SuitRole::CheapestAtMost(4))
         .bid_cheapest(SUIT)
         .when(|suit| at_least(suit, 5))
         .strength_priced(params.new_suit, Cost::Above(1))

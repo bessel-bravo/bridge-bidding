@@ -75,9 +75,10 @@ pub fn partner_length(view: &AuctionView<'_>, suit: Suit, mine: u8) -> u8 {
     share(13, mine, partner, [lho, rho])
 }
 
-/// The hands that would compete with this call in this suit: the trumps
-/// (mine, plus what partner has shown) and the combined total points we expect
-/// (mine plus partner's probable) reach its level
+/// The hands that would compete with this call in this suit: a proven fit
+/// (8+ trumps, mine plus what partner has shown), and the trumps and the
+/// combined total points we expect (mine plus partner's probable) reach its
+/// level
 ///
 /// Exact over this hand's states: one HCP range per length held (8+ as 8).
 #[must_use]
@@ -88,6 +89,10 @@ pub fn competes(view: &AuctionView<'_>, suit: Suit, call: Call) -> Pred {
     let lengths = length_ranges(view, suit);
     let reaches = |length: u8, points: u8| {
         let trumps = length + lengths[0].0;
+        // A proven fit first: points never stand in for trumps.
+        if trumps < 8 {
+            return false;
+        }
         let combined = points + share(40, points, partner, [lho, rho]);
         compete_level(trumps, combined).is_some_and(|most| most >= level)
     };

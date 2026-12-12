@@ -34,6 +34,12 @@ pub fn choose(auction: &str, hand: &str) -> String {
     compiled().system.choose(&calls(auction), &state).unwrap().call.to_string()
 }
 
+/// The node naming the call Leo's system makes with this hand after this auction
+pub fn chosen_node(auction: &str, hand: &str) -> String {
+    let state = HandState::of(hand.parse().unwrap()).unwrap();
+    compiled().system.choose(&calls(auction), &state).unwrap().origin.clone().unwrap_or_default()
+}
+
 /// Whether Leo's system has rules after this auction
 pub fn has_rules(auction: &str) -> bool {
     compiled().system.positions.iter().any(|position| position.auction == calls(auction))

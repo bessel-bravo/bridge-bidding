@@ -21,7 +21,7 @@ use crate::system::view::Stage;
 use super::overcalls;
 use crate::constraint::{always, never};
 use crate::system::author::{
-    Discriminator, FixedNode, GenericNode, PassKind, SUIT, SuitRole, SuitedNode, longest_then_higher,
+    Discriminator, FixedNode, GenericNode, PassKind, SUIT, SuitDiscriminator, SuitRole, SuitedNode, longest_then_higher,
 };
 use crate::system::available::{
     Available, competitive, complex, contract_at_most, game_forced, has_acted, has_bid, last_bid_artificial,
@@ -38,6 +38,12 @@ use crate::blocks::constructive::major_games::MINOR_NOTRUMP_REBID;
 pub const COMPETE_IN_OUR_FIT: &str = "compete in our fit";
 /// The node 'compete in our fit: jump'
 pub const COMPETE_IN_OUR_FIT_JUMP: &str = "compete in our fit: jump";
+/// The node 'competitive game': 4 of our major, by expectation
+pub const COMPETITIVE_GAME: &str = "competitive game";
+/// The node 'competitive game', reopening
+pub const COMPETITIVE_GAME_REOPENING: &str = "competitive game (reopening)";
+/// The node 'competitive game', in competitive support
+pub const COMPETITIVE_GAME_COMPETITIVE: &str = "competitive game (competitive support)";
 /// The node 'compete in our fit', reopening (the weak two opener)
 pub const COMPETE_IN_OUR_FIT_REOPENING: &str = "compete in our fit (reopening)";
 /// The node 'compete in our fit', in competitive support
@@ -144,11 +150,11 @@ pub fn messy_pass() -> FixedNode {
 }
 
 /// The competing nodes: each bids straight to our level, once per side
-const COMPETE: [&str; 2] = [COMPETE_IN_OUR_FIT, COMPETE_IN_OUR_FIT_JUMP];
+const COMPETE: [&str; 3] = [COMPETE_IN_OUR_FIT, COMPETE_IN_OUR_FIT_JUMP, COMPETITIVE_GAME];
 
 /// Where competing in our fit is written: the messy auction, and the weak
 /// two opener after interference (2♥-2♠-P-P), with their contract at the
-/// two level and natural (not over a transfer), never in a game-forcing
+/// three level or lower and natural (not over a transfer), never in a game-forcing
 /// auction, and once per side: competing bids our limit at once
 fn competing() -> Available {
     let weak_two_opener = role(Role::Opener).and(opening_level(2)).and(competitive()).and(!has_acted(Who::Partner));
@@ -161,7 +167,7 @@ fn competing() -> Available {
         .or(weak_two_opener)
         .and(their_contract())
         .and(!last_bid_artificial())
-        .and(contract_at_most(2))
+        .and(contract_at_most(3))
         .and(!competed)
         .and(!game_forced())
 }
@@ -179,7 +185,7 @@ fn part_score(call: Call) -> bool {
 fn compete(name: &str, jumps: u8) -> SuitedNode {
     GenericNode::new(name)
         .notes(
-            "Their contract at the two level, and a suit our side has bid: bid it again to the level our trumps \
+            "Their contract at the three level or lower, and a suit our side has bid: bid it again to the level our trumps \
              (mine and what partner has shown) and the HCP we expect between us reach (8 trumps and 16-18 the two level, a level more for each trump \
              or band above), at once and once per side. Never 3NT or higher.",
         )
@@ -188,7 +194,8 @@ fn compete(name: &str, jumps: u8) -> SuitedNode {
         .within(SuitRole::CheapestAtMost(PART_SCORE_LEVEL - jumps))
         .bid_jump(jumps, SUIT)
         .when_seen(|view, suit, call| if part_score(call) { competes(view, suit, call) } else { never() })
-        .discriminate_suits(longest_then_higher())
+        // Two eight-card fits never tie for the jump: the longest decides.
+        .discriminate_suits(if jumps == 0 { longest_then_higher() } else { vec![SuitDiscriminator::longest()] })
         .contested()
 }
 
@@ -202,6 +209,26 @@ pub fn compete_in_our_fit() -> SuitedNode {
 #[must_use]
 pub fn compete_with_a_jump() -> SuitedNode {
     compete(COMPETE[1], 1)
+}
+
+/// 4 of our major, when the trumps and strength we expect reach the four
+/// level: competing by expectation, unlike the proven major game, which
+/// comes first
+#[must_use]
+pub fn competitive_game() -> SuitedNode {
+    GenericNode::new(COMPETITIVE_GAME)
+        .notes(
+            "Their contract at the three level or lower, and a major our side has bid: 4 of it when our trumps \
+             (8+ between us, mine and what partner has shown) and the HCP we expect reach the four level, by the \
+             same table as competing in our fit. Once per side.",
+        )
+        .available(competing())
+        .for_each_suit(SuitRole::Ours)
+        .within(SuitRole::Major)
+        .bid(4, SUIT)
+        .when_seen(competes)
+        .discriminate_suits(longest_then_higher())
+        .contested()
 }
 
 /// In a game-forcing auction they've bid into: 3NT, unless something else
@@ -260,6 +287,11 @@ pub fn nodes() -> Vec<GenericNode> {
         (Stage::Reopening, MESSY_PASS_REOPENING),
         (Stage::CompetitiveSupport, MESSY_PASS_COMPETITIVE),
     ]));
+    nodes.extend(GenericNode::from(competitive_game()).per_stage(&[
+        (Stage::Messy, COMPETITIVE_GAME),
+        (Stage::Reopening, COMPETITIVE_GAME_REOPENING),
+        (Stage::CompetitiveSupport, COMPETITIVE_GAME_COMPETITIVE),
+    ]));
     nodes.extend(GenericNode::from(compete_in_our_fit()).per_stage(&[
         (Stage::Messy, COMPETE_IN_OUR_FIT),
         (Stage::Reopening, COMPETE_IN_OUR_FIT_REOPENING),
@@ -280,8 +312,9 @@ pub fn nodes() -> Vec<GenericNode> {
 
 /// Nodes that come after every other bid at a position: judgement and
 /// deliberate passes
-pub const LAST: [&str; 7] = [
+pub const LAST: [&str; 8] = [
     GAME_FORCED_IN_COMPETITION_THREE_NT,
+    COMPETITIVE_GAME,
     COMPETE_IN_OUR_FIT_JUMP,
     COMPETE_IN_OUR_FIT,
     MESSY_PASS,
@@ -297,11 +330,12 @@ pub fn discriminators() -> Vec<Discriminator> {
         Discriminator::last("any other bid before part-score judgement", &LAST),
         Discriminator::in_order(&[
             GAME_FORCED_IN_COMPETITION_THREE_NT,
+            COMPETITIVE_GAME,
             COMPETE_IN_OUR_FIT_JUMP,
             COMPETE_IN_OUR_FIT,
             MESSY_PASS,
         ])
-        .named("forced to game, else compete to our limit, before the messy pass"),
+        .named("forced to game, else compete to our limit (game first), before the messy pass"),
     ]
 }
 

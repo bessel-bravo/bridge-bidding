@@ -2,6 +2,23 @@
 //! advancer over an overcall, and the responder over interference.
 
 use crate::common::*;
+use bridge_bidding::blocks::competitive::part_scores::COMPETITIVE_GAME;
+
+#[test]
+fn compete_to_game_in_our_fit_over_their_three_level() {
+    // P P 1♠ (2♥) 2♠ (3♥) ?: six spades opposite partner's 3+ (6-9) is a
+    // nine-card fit, and 13 TP opposite the 7 or so we expect is 19-21:
+    // two levels above the two-level baseline, so 4♠, by expectation.
+    assert_eq!(choose("P P 1S 2H 2S 3H", "AKJ654.32.K32.32"), "4♠");
+    let node = chosen_node("P P 1S 2H 2S 3H", "AKJ654.32.K32.32");
+    assert!(bridge_bidding::system::origin_includes(&node, COMPETITIVE_GAME), "{node}");
+}
+
+#[test]
+fn compete_in_our_fit_needs_a_proven_fit() {
+    // 1♦ (1♥) 1♠ (2♥) ?: a spade void and 19 TP is no fit, however strong.
+    assert_ne!(choose("1D 1H 1S 2H", ".AT65.A9643.AKQ2"), "2♠");
+}
 
 
 
@@ -63,12 +80,13 @@ fn in_the_soup_compete_in_a_shown_fit_or_pass() {
     assert_eq!(choose("1H 1S 2H", "32.5432.QJ32.432"), "P"); // no fit shown
     // After a takeout double and their raise, nothing of ours is shown.
     assert!(!has_rules("1H X 2H") || choose("1H X 2H", "K32.432.QJ32.432") == "P");
-    // Opener after 1♥ X P 2♣ competes only with extras or a seventh heart.
+    // Opener after 1♥ X P 2♣, partner silent: our fit is only my hearts,
+    // so it competes only with eight of them (a proven fit, 2026-12-12).
     assert_eq!(choose("1H X P 2C", "K32.AQ432.K32.32"), "P"); // 12
     assert_eq!(choose("1H X P 2C", "Q32.AQJ432.Q32.2"), "P"); // 12 TP, six hearts: 13 TP needed (15 HCP before total points)
-    assert_eq!(choose("1H X P 2C", "K32.AQJ432.KQ2.2"), "2♥"); // 15, six hearts
-    assert_eq!(choose("1H X P 2C", "Q2.AQJ5432.Q32.2"), "2♥"); // 11 TP, seven hearts
-    assert_eq!(choose("1H X P 2C", "K.AQJ65432.K32.2"), "3♥"); // 13, eight hearts
+    assert_eq!(choose("1H X P 2C", "K32.AQJ432.KQ2.2"), "P"); // 15, six hearts: no fit
+    assert_eq!(choose("1H X P 2C", "Q2.AQJ5432.Q32.2"), "P"); // seven hearts: no fit yet
+    assert_eq!(choose("1H X P 2C", "K.AQJ65432.K32.2"), "4♥"); // 13, eight hearts: the four level, competitive game
 }
 
 #[test]

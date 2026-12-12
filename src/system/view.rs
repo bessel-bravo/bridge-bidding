@@ -83,6 +83,26 @@ impl Stage {
         Self::Messy,
     ];
 
+    /// The stage of the seat about to call after these calls, read plainly
+    /// (without the defenders' reading of the multi, which never moves a stage)
+    #[must_use]
+    pub fn after(auction: &[Call]) -> Self {
+        let actor = auction.len() % 4;
+        let mut acted = [0; 4];
+        let mut opener = None;
+        for (index, call) in auction.iter().enumerate() {
+            if *call == Call::Pass {
+                continue;
+            }
+            let who = (index % 4 + 4 - actor) % 4;
+            acted[who] += 1;
+            if opener.is_none() && matches!(call, Call::Bid(_)) {
+                opener = Some(who);
+            }
+        }
+        Self::of(acted, opener == Some(0))
+    }
+
     /// The stage from who has bid or doubled (by [`Who`] order: me, LHO,
     /// partner, RHO) and whether I made the opening bid
     #[must_use]
