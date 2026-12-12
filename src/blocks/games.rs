@@ -28,9 +28,9 @@
 //! the bar ([`margin`]), so they end here too.
 
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
-use crate::constraint::{Pred, all, partnership};
+use crate::constraint::{Pred, all, always, partnership};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
-use crate::system::available::{Available, competitive, contract_below, has_acted, our_side_bid, has_bid, last_bid_was, last_bid_was_any, opening_was, role};
+use crate::system::available::{Available, competitive, agreed_major, contract_below, has_acted, our_side_bid, partner_limited, has_bid, last_bid_was, last_bid_was_any, opening_was, role};
 use crate::system::goal::{Goal, Margin};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
@@ -64,6 +64,11 @@ pub const NOTRUMP_SMALL_SLAM: &str = "notrump small slam";
 /// The node 'notrump grand slam'
 pub const NOTRUMP_GRAND_SLAM: &str = "notrump grand slam";
 
+/// The node 'quantitative 4NT'
+pub const QUANTITATIVE_FOUR_NT: &str = "quantitative 4NT";
+/// The node 'quantitative 5NT'
+pub const QUANTITATIVE_FIVE_NT: &str = "quantitative 5NT";
+
 /// The node 'major game'
 pub const MAJOR_GAME: &str = "major game";
 /// The node 'notrump game'
@@ -75,13 +80,26 @@ pub const MINOR_GAME: &str = "minor game";
 /// Combined total points proven for a minor game (agreed 2026-12-11)
 pub const MINOR_GAME_POINTS: u8 = 28;
 
-/// The generic game and notrump slam nodes' names
-pub const GAMES: [&str; 5] = [MAJOR_GAME, NOTRUMP_GAME, MINOR_GAME, NOTRUMP_SMALL_SLAM, NOTRUMP_GRAND_SLAM];
+/// The generic game, notrump slam and quantitative nodes' names
+pub const GAMES: [&str; 7] =
+    [MAJOR_GAME, NOTRUMP_GAME, MINOR_GAME, NOTRUMP_SMALL_SLAM, NOTRUMP_GRAND_SLAM, QUANTITATIVE_FOUR_NT, QUANTITATIVE_FIVE_NT];
 
-/// The notrump slams, by HCP alone: 6NT at 34 proven, 7NT at 37 (agreed
-/// 2026-11-13).  TODO: quantitative invitations; suited slams (tricks, key
-/// cards and controls) and grand slams.
-const SLAMS: [(&str, u8, u8); 2] = [(NOTRUMP_SMALL_SLAM, 6, 34), (NOTRUMP_GRAND_SLAM, 7, 37)];
+/// Combined total points for 6NT (2026-12-12: 33, with the quantitative 4NT;
+/// it was 34)
+pub const SMALL_SLAM_POINTS: u8 = 33;
+/// Combined total points for 7NT
+pub const GRAND_SLAM_POINTS: u8 = 37;
+
+/// The notrump slams, by total points alone: 6NT at 33 proven, 7NT at 37
+/// (agreed 2026-11-13, 6NT lowered from 34 with the quantitative invitations
+/// 2026-12-12).  TODO: suited slams (tricks, key cards and controls) and
+/// grand slams.
+const SLAMS: [(&str, u8, u8); 2] =
+    [(NOTRUMP_SMALL_SLAM, 6, SMALL_SLAM_POINTS), (NOTRUMP_GRAND_SLAM, 7, GRAND_SLAM_POINTS)];
+
+/// The quantitative invitations: 4NT for 6NT, 5NT for 7NT
+const QUANTITATIVE: [(&str, u8, u8); 2] =
+    [(QUANTITATIVE_FOUR_NT, 4, SMALL_SLAM_POINTS), (QUANTITATIVE_FIVE_NT, 5, GRAND_SLAM_POINTS)];
 
 /// Either partner, once partner has bid: the opening side, or the
 /// overcalling side (a 1NT overcall's system on, say)
@@ -140,11 +158,41 @@ pub fn minor_game() -> SuitedNode {
 fn notrump_slam(name: &str, level: u8, hcp: u8) -> FixedNode {
     GenericNode::new(name)
         .notes(format!("{hcp}+ TP between us proven: {level}NT, whatever the shape. TODO: suited slams."))
-        // Only by points, before 4NT: after a key-card ask the slam is placed
-        // there.  TODO: quantitative 4NT and 5NT.
-        .available(our_auction().and(contract_below("4NT")))
+        // Only by points, before 4NT (after a key-card ask the slam is placed
+        // there), or answering a quantitative invitation.
+        .available(
+            our_auction().and(
+                contract_below("4NT")
+                    .or(last_bid_was_any(Who::Partner, &[QUANTITATIVE_FOUR_NT, QUANTITATIVE_FIVE_NT])),
+            ),
+        )
         .bid(level, Strain::Notrump)
         .when(combined(hcp))
+}
+
+/// 4NT or 5NT, quantitative: the slam's points possible between us, but not
+/// proven; with no major agreed (there 4NT asks for key cards)
+///
+/// 5NT also needs 6NT's points proven, so partner can always bid 6NT.
+/// Partner accepts with the generic slam, once the points are proven, and
+/// declines a 4NT by passing.  No shape gate: every suited slam line comes
+/// first.
+/// How wide partner's shown range may be for a quantitative invitation:
+/// 15-17, 18-19 and 12-14 alike, a little wider in total points
+const QUANTITATIVE_PARTNER_WIDTH: u8 = 4;
+
+fn quantitative(name: &str, level: u8, hcp: u8) -> FixedNode {
+    let floor = if level == 5 { combined(SMALL_SLAM_POINTS) } else { always() };
+    let below = if level == 5 { "5NT" } else { "4NT" };
+    GenericNode::new(name)
+        .notes(format!("{hcp}+ TP between us possible but not proven, no major agreed: invites {}NT.", level + 2))
+        // Only opposite a limited hand: against an unlimited one the slam's
+        // points are always possible, and the invitation would say nothing.
+        .available(
+            our_auction().and(contract_below(below)).and(!agreed_major()).and(partner_limited(QUANTITATIVE_PARTNER_WIDTH)),
+        )
+        .bid(level, Strain::Notrump)
+        .when(all(vec![floor, partnership(PairFact::CombinedPoints(hcp), Status::Open)]))
 }
 
 fn combined(hcp: u8) -> Pred {
@@ -156,6 +204,7 @@ fn combined(hcp: u8) -> Pred {
 pub fn nodes() -> Vec<GenericNode> {
     let mut nodes: Vec<GenericNode> = vec![major_game().into(), notrump_game().into(), minor_game().into()];
     nodes.extend(SLAMS.iter().map(|(name, level, hcp)| GenericNode::from(notrump_slam(name, *level, *hcp))));
+    nodes.extend(QUANTITATIVE.iter().map(|(name, level, hcp)| GenericNode::from(quantitative(name, *level, *hcp))));
     nodes
 }
 
@@ -176,11 +225,11 @@ pub fn package(system: &crate::system::author::Authored) -> crate::system::autho
 pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
     let contested: Vec<&str> = contested.iter().copied().filter(|node| !GAMES.contains(node)).collect();
     vec![
-        Discriminator::prefer("in competition, a proven notrump slam first", &[NOTRUMP_GRAND_SLAM, NOTRUMP_SMALL_SLAM], &contested),
+        Discriminator::prefer("in competition, a proven notrump slam first (5NT proves 6NT)", &[NOTRUMP_GRAND_SLAM, NOTRUMP_SMALL_SLAM, QUANTITATIVE_FIVE_NT],&contested),
         Discriminator::prefer("in competition, a proven major game first", &[MAJOR_GAME], &contested),
         Discriminator::prefer(
-            "game values: 3NT before the strong double's rebid",
-            &[NOTRUMP_GAME],
+            "game values: 3NT (or a quantitative invitation) before the strong double's rebid",
+            &[NOTRUMP_GAME, QUANTITATIVE_FOUR_NT, QUANTITATIVE_FIVE_NT],
             &[STRONG_DOUBLE_MAJOR, STRONG_DOUBLE_MINOR, STRONG_DOUBLE_NOTRUMP],
         ),
         Discriminator::last("any other bid before a generic game", &GAMES),
@@ -188,9 +237,20 @@ pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
         Discriminator::prefer("a major game or 3NT before a minor game", &[MAJOR_GAME, NOTRUMP_GAME], &[MINOR_GAME]),
         Discriminator::in_order(&[NOTRUMP_GRAND_SLAM, NOTRUMP_SMALL_SLAM]).named("7NT before 6NT"),
         Discriminator::prefer(
-            "a notrump slam before game",
-            &[NOTRUMP_GRAND_SLAM, NOTRUMP_SMALL_SLAM],
+            "a notrump slam (or 5NT, which proves one) before game",
+            &[NOTRUMP_GRAND_SLAM, NOTRUMP_SMALL_SLAM, QUANTITATIVE_FIVE_NT],
             &[MAJOR_GAME, NOTRUMP_GAME, MINOR_GAME],
+        ),
+        Discriminator::prefer(
+            "5NT, inviting 7NT, before settling for 6NT",
+            &[QUANTITATIVE_FIVE_NT],
+            &[NOTRUMP_SMALL_SLAM],
+        ),
+        Discriminator::prefer("a major game before 4NT, quantitative", &[MAJOR_GAME], &[QUANTITATIVE_FOUR_NT]),
+        Discriminator::prefer(
+            "4NT, quantitative, before 3NT or a minor game",
+            &[QUANTITATIVE_FOUR_NT],
+            &[NOTRUMP_GAME, MINOR_GAME],
         ),
     ]
 }

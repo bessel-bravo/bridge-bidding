@@ -69,6 +69,8 @@ pub enum Available {
     GameForced,
     /// My most total points and partner's fewest, as shown, reach this between us
     SlamPossible(u8),
+    /// Partner's shown total points span at most this many above the fewest
+    PartnerLimited(u8),
     /// Both of us have shown 8+ cards in a major between us
     AgreedMajor,
     /// The contract is ours, at game or higher
@@ -308,6 +310,12 @@ pub const fn slam_possible(hcp: u8) -> Available {
     Available::SlamPossible(hcp)
 }
 
+/// Partner's shown total points span at most this many above the fewest
+#[must_use]
+pub const fn partner_limited(width: u8) -> Available {
+    Available::PartnerLimited(width)
+}
+
 /// Our side has made a game-forcing bid, and nobody has bid game since
 #[must_use]
 pub const fn game_forced() -> Available {
@@ -394,6 +402,9 @@ impl Available {
             Self::SlamPossible(hcp) => {
                 let (Some((mine, _)), Some((partners, _))) = (view.ranges(Who::Me), view.ranges(Who::Partner)) else { return false };
                 mine.1 + partners.0 >= *hcp
+            }
+            Self::PartnerLimited(width) => {
+                view.ranges(Who::Partner).is_some_and(|((fewest, most), _)| most - fewest <= *width)
             }
             Self::LastBidArtificial => view.last_bid_artificial(),
             Self::LastBidForcing => view.last_bid_forcing(),
@@ -509,6 +520,7 @@ impl fmt::Display for Available {
             Self::OurSideBid(bid) => write!(f, "we've bid {bid}"),
             Self::GameForced => f.write_str("we're forced to game"),
             Self::SlamPossible(hcp) => write!(f, "{hcp} TP between us is possible"),
+            Self::PartnerLimited(width) => write!(f, "partner's points shown within {width}"),
             Self::AgreedMajor => f.write_str("we've agreed a major"),
             Self::OurGame => f.write_str("we've bid game"),
             Self::LastBidArtificial => f.write_str("the latest bid was artificial"),

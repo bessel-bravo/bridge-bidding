@@ -102,7 +102,7 @@ fn the_strong_arm_is_system_on() {
     assert_eq!(choose("2D P 2H P 2N P", "K432.32.Q432.432"), "3♣"); // 5, four spades: Stayman
     assert_eq!(choose("2D P 2H P 2N P", "32.Q5432.432.432"), "3♦"); // five hearts: transfer
     assert_eq!(choose("2D P 2H P 2N P", "432.32.Q432.K432"), "3NT"); // 5: 27+
-    assert_eq!(choose("2D P 2H P 2N P", "K32.Q2.AQ32.K432"), "6NT"); // 14: 36+
+    assert_eq!(choose("2D P 2H P 2N P", "K32.Q2.AQ32.K432"), "5NT"); // 14: 36-37, so 5NT invites 7NT
 }
 
 /// Responder never passes an artificial minimum answer: the sign-off and
