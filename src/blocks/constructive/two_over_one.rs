@@ -11,7 +11,10 @@
 //! 3. Jump in a new suit with 5-5, where the cheapest bid would be at the 2
 //!    level (so the jump is to the 3 level).
 //! 4. A new four-card suit at the cheapest level: every 5-4.
-//! 5. 2NT, balanced.
+//! 5. Balanced, by strength (agreed 2026-12-12): 2NT 12-14, 4NT 18-19
+//!    (quantitative).  The agreed 3NT (15-17) has no hands: 15-17 balanced
+//!    opens 1NT (the compiler reports a node that can never be made), so a
+//!    balanced opener of one of a suit is 12-14 or 18-19 (20-21 opens 2NT).
 //! 6. Raise partner's minor with four.
 //!
 //! Responder then confirms a fit in opener's major at the 3 level (three
@@ -48,6 +51,8 @@ pub const TWO_ONE_FIVE_FIVE: &str = "2/1: five-five";
 pub const TWO_ONE_SECOND_SUIT: &str = "2/1: second suit";
 /// The node '2/1: 2NT'
 pub const TWO_ONE_TWO_NT: &str = "2/1: 2NT";
+/// The node '2/1: 4NT'
+pub const TWO_ONE_FOUR_NT: &str = "2/1: 4NT";
 /// The node '2/1: confirm the fit'
 pub const TWO_ONE_CONFIRM_THE_FIT: &str = "2/1: confirm the fit";
 /// The node '2/1: waiting 2NT'
@@ -159,15 +164,31 @@ pub fn second_suit() -> SuitedNode<[Suit; 2]> {
         .discriminate_suits(vec![SuitDiscriminator::cheapest()])
 }
 
-/// 2NT: balanced
+/// 2NT: balanced, a minimum
 #[must_use]
-pub fn notrump() -> FixedNode {
+pub fn notrump(bands: &Bands) -> FixedNode {
+    let bands = *bands;
     GenericNode::new(TWO_ONE_TWO_NT)
         .stage(Stage::Continuation)
-        .notes("Balanced, without a fit or a four-card suit to show.")
+        .notes(format!("{} HCP balanced, without a fit or a four-card suit to show.", bands.minimum()))
         .available(after_two_over_one())
         .bid(2, Strain::Notrump)
-        .when(shape(ShapeClass::Balanced))
+        .when(all(vec![bands.opener_minimum(), shape(ShapeClass::Balanced)]))
+}
+
+/// 4NT: balanced, 18+, quantitative
+///
+/// Opposite a 2/1 slam is possible: responder bids 6NT with the points for
+/// it (the generic notrump slams), and otherwise passes.
+#[must_use]
+pub fn four_notrump(bands: &Bands) -> FixedNode {
+    let bands = *bands;
+    GenericNode::new(TWO_ONE_FOUR_NT)
+        .stage(Stage::Continuation)
+        .notes(format!("{} HCP balanced, without a fit or a four-card suit to show: quantitative.", bands.game()))
+        .available(after_two_over_one())
+        .bid(4, Strain::Notrump)
+        .when(all(vec![bands.opener_game(), shape(ShapeClass::Balanced)]))
 }
 
 // Responder's second bid
@@ -320,7 +341,8 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         raise_minor().into(),
         five_five().into(),
         second_suit().into(),
-        notrump().into(),
+        notrump(&bands).into(),
+        four_notrump(&bands).into(),
         waiting().into(),
         waiting_six_cards().into(),
         waiting_support().into(),
@@ -341,6 +363,7 @@ pub fn discriminators() -> Vec<Discriminator> {
             TWO_ONE_FIVE_FIVE,
             TWO_ONE_SECOND_SUIT,
             TWO_ONE_TWO_NT,
+            TWO_ONE_FOUR_NT,
             TWO_ONE_RAISE_A_MINOR,
         ])
         .named("2/1: a major fit, then shape, then notrump"),
