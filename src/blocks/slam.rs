@@ -34,6 +34,7 @@
 //! it signs off in 4♠; partner, seeing only 15+ opposite, can't ask either.
 //! Left for real slam bidding (2026-12-08).
 
+use crate::system::view::Stage;
 use crate::abstractions::knowledge::{PairFact, Status};
 use crate::abstractions::vocabulary::{key_cards, trump_queen};
 use crate::constraint::{Pred, all, any, not, partnership};
@@ -92,6 +93,7 @@ fn combined(hcp: u8) -> Pred {
 #[must_use]
 pub fn key_card_ask() -> SuitedNode {
     GenericNode::new(ASK)
+        .stage(Stage::Continuation)
         .notes(format!(
             "{SLAM_HCP}+ TP between us, a major we've both shown, and at least one key card: asks how many key \
              cards partner holds (1430). TODO: asking with none."
@@ -108,6 +110,7 @@ pub fn key_card_ask() -> SuitedNode {
 /// One answer: this strain, these key-card counts, and the queen if it says
 fn answer(name: &'static str, strain: Strain, counts: &'static [u8], queen: Option<bool>) -> SuitedNode {
     GenericNode::new(name)
+        .stage(Stage::Continuation)
         .notes(format!("Answering the key-card ask: {}.", name.trim_start_matches("key cards: ")))
         .available(last_bid_was(Who::Partner, ASK))
         .for_each_suit(SuitRole::AgreedMajor)
@@ -182,6 +185,7 @@ fn deciding() -> Available {
 #[must_use]
 pub fn slam_bid() -> SuitedNode {
     GenericNode::new(KEY_CARDS_SLAM)
+        .stage(Stage::Continuation)
         .notes("Four or more key cards between us, reading partner's answer: 6 of the major.")
         .available(deciding())
         .for_each_suit(SuitRole::AgreedMajor)
@@ -194,6 +198,7 @@ pub fn slam_bid() -> SuitedNode {
 #[must_use]
 pub fn sign_off() -> SuitedNode {
     GenericNode::new(KEY_CARDS_SIGN_OFF)
+        .stage(Stage::Continuation)
         .notes("Fewer than four key cards between us: the major, cheapest (over 5♠ with hearts, 6♥ anyway).")
         .available(deciding())
         .for_each_suit(SuitRole::AgreedMajor)

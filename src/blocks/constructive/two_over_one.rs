@@ -19,6 +19,7 @@
 //! the 2 level, 2NT (waiting), so opener can show a sixth card or support;
 //! else the generic games.
 
+use crate::system::view::Stage;
 use crate::system::available::after;
 use crate::abstractions::knowledge::fit;
 use crate::abstractions::private::ShapeClass;
@@ -91,6 +92,7 @@ fn after_two_over_one() -> Available {
 #[must_use]
 pub fn raise_major() -> SuitedNode {
     GenericNode::new(TWO_ONE_RAISE_A_MAJOR)
+        .stage(Stage::Continuation)
         .notes("A fit in partner's major: raise it.")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::PartnerLast)
@@ -104,6 +106,7 @@ pub fn raise_major() -> SuitedNode {
 #[must_use]
 pub fn six_card_rebid() -> SuitedNode {
     GenericNode::new(TWO_ONE_REBID_THE_SUIT)
+        .stage(Stage::Continuation)
         .notes("Six or more in the opened suit. With six in a major and four in the other, the four first.")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::Own)
@@ -116,6 +119,7 @@ pub fn six_card_rebid() -> SuitedNode {
 #[must_use]
 pub fn raise_minor() -> SuitedNode {
     GenericNode::new(TWO_ONE_RAISE_A_MINOR)
+        .stage(Stage::Continuation)
         .notes("Proves an 8+ fit in partner's minor, from what partner has shown (2♣ 3+, 2♦ 4+).")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::PartnerLast)
@@ -128,6 +132,7 @@ pub fn raise_minor() -> SuitedNode {
 #[must_use]
 pub fn five_five() -> SuitedNode {
     GenericNode::new(TWO_ONE_FIVE_FIVE)
+        .stage(Stage::Continuation)
         .notes("Five in a new suit as well as the opened one, as a jump to the 3 level.")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::Unbid)
@@ -141,6 +146,7 @@ pub fn five_five() -> SuitedNode {
 #[must_use]
 pub fn second_suit() -> SuitedNode<[Suit; 2]> {
     GenericNode::new(TWO_ONE_SECOND_SUIT)
+        .stage(Stage::Continuation)
         .notes("Four or more in a new suit, at the cheapest level: every 5-4, and 6-4 in the majors.")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::Unbid)
@@ -157,6 +163,7 @@ pub fn second_suit() -> SuitedNode<[Suit; 2]> {
 #[must_use]
 pub fn notrump() -> FixedNode {
     GenericNode::new(TWO_ONE_TWO_NT)
+        .stage(Stage::Continuation)
         .notes("Balanced, without a fit or a four-card suit to show.")
         .available(after_two_over_one())
         .bid(2, Strain::Notrump)
@@ -173,6 +180,7 @@ const OPENER_REBIDS: [&str; 5] =
 #[must_use]
 pub fn confirm_fit() -> SuitedNode {
     GenericNode::new(TWO_ONE_CONFIRM_THE_FIT)
+        .stage(Stage::Continuation)
         .notes("A fit in opener's major (three opposite five): 3 of it, below game.")
         // And after the strong 2♣ opener's suit (agreed 2026-12-11).
         .available(after(Role::Responder, &OPENER_REBIDS).or(after(Role::Responder, &OPENER_SUIT_REBIDS)))
@@ -187,6 +195,7 @@ pub fn confirm_fit() -> SuitedNode {
 #[must_use]
 pub fn waiting() -> FixedNode {
     GenericNode::new(TWO_ONE_WAITING_TWO_NT)
+        .stage(Stage::Continuation)
         .notes("No major fit yet: leaves opener room to show a sixth card or support.")
         .available(after(Role::Responder, &[TWO_ONE_SECOND_SUIT]))
         .bid(2, Strain::Notrump)
@@ -204,6 +213,7 @@ fn after_waiting() -> Available {
 #[must_use]
 pub fn waiting_six_cards() -> SuitedNode {
     GenericNode::new(TWO_ONE_TWO_NT_SIX_CARDS)
+        .stage(Stage::Continuation)
         .notes("Six cards in the opened major, after showing four in the other.")
         .available(after_waiting())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -216,6 +226,7 @@ pub fn waiting_six_cards() -> SuitedNode {
 #[must_use]
 pub fn waiting_support() -> SuitedNode {
     GenericNode::new(TWO_ONE_TWO_NT_SUPPORT)
+        .stage(Stage::Continuation)
         .notes("A fit in partner's suit.")
         .available(after_waiting())
         .for_each_suit(SuitRole::PartnerFirst)
@@ -243,6 +254,7 @@ fn after_jacoby() -> Available {
 #[must_use]
 pub fn jacoby_shortness() -> SuitedNode {
     GenericNode::new(JACOBY_SHORTNESS)
+        .stage(Stage::Continuation)
         .notes("A singleton or void in the suit bid, at the 3 level, whatever the strength. With two, the cheapest.")
         .available(after_jacoby())
         .for_each_suit(SuitRole::Unbid)
@@ -257,6 +269,7 @@ pub fn jacoby_shortness() -> SuitedNode {
 #[must_use]
 pub fn jacoby_six_cards() -> SuitedNode {
     GenericNode::new(JACOBY_SIX_CARDS)
+        .stage(Stage::Continuation)
         .notes("Six or more in the major, without a singleton or void to show.")
         .available(after_jacoby())
         .for_each_suit(SuitRole::Own)
@@ -269,6 +282,7 @@ pub fn jacoby_six_cards() -> SuitedNode {
 pub fn jacoby_minimum(bands: &Bands) -> FixedNode {
     let bands = *bands;
     GenericNode::new(JACOBY_MINIMUM)
+        .stage(Stage::Continuation)
         .notes(format!("{} HCP, without shortness or a sixth card.", bands.minimum()))
         .available(after_jacoby())
         .bid(3, Strain::Notrump)
@@ -282,6 +296,7 @@ pub fn jacoby_minimum(bands: &Bands) -> FixedNode {
 pub fn jacoby_extras(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(JACOBY_EXTRAS)
+        .stage(Stage::Continuation)
         .notes(format!("{} HCP, without shortness or a sixth card: slam interest.", bands.extras()))
         .available(after_jacoby())
         .for_each_suit(SuitRole::Own)

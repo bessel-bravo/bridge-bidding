@@ -152,6 +152,24 @@ pub enum Finding {
         /// The missing name
         name: String,
     },
+    /// A generic node declares no stage (see [`crate::system::view::Stage`])
+    #[error("generic node {node} declares no stage")]
+    NoStage {
+        /// The generic node
+        node: String,
+    },
+    /// A generic node's availability holds outside the one stage it declares
+    #[error("generic node {node} declares {declared} but is available in {stage}, e.g. after {example}")]
+    OutOfStage {
+        /// The generic node
+        node: String,
+        /// The stage it declares
+        declared: String,
+        /// The stage it's also available in
+        stage: String,
+        /// An auction there
+        example: String,
+    },
     /// A generic node is never available anywhere the auction reaches
     #[error("generic node {node} is never available")]
     NeverAvailable {

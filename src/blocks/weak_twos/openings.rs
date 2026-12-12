@@ -19,6 +19,7 @@
 //!
 //! TODO: 3NT to play, which might unify with other paths' to-play game rules.
 
+use crate::system::view::Stage;
 use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{Points, at_least, exactly, shape};
 use crate::constraint::{Pred, all, always, any, named};
@@ -99,6 +100,7 @@ impl Default for Params {
 pub fn natural_weak_two(params: &Params) -> SuitedNode {
     let weak = params.weak;
     GenericNode::new(WEAK_OPENING)
+        .stage(Stage::Opening)
         .notes(format!("{weak} HCP and 6+ cards in the suit."))
         .available(role(Role::Unopened))
         .for_each_suit(SuitRole::Except(Suit::Clubs))
@@ -114,6 +116,7 @@ pub fn natural_weak_two(params: &Params) -> SuitedNode {
 pub fn weak_five_four(params: &Params) -> SuitedNode {
     let weak = params.weak;
     GenericNode::new(WEAK_FIVE_FOUR)
+        .stage(Stage::Opening)
         .notes(format!("{weak} HCP, exactly 5 cards in the major, and 4+ cards in another suit."))
         .available(role(Role::Unopened))
         .for_each_suit(SuitRole::Major)
@@ -142,6 +145,7 @@ pub fn multi_opening(params: &Params) -> FixedNode {
     let weak_major = named("a weak two in a major", any(vec![weak_in(weak, Suit::Hearts), weak_in(weak, Suit::Spades)]));
 
     GenericNode::new(MULTI)
+        .stage(Stage::Opening)
         .notes(format!(
             "{weak} HCP with 6+ hearts, or {weak} HCP with 6+ spades, or {} HCP balanced.",
             params.strong
@@ -160,6 +164,7 @@ fn first_response() -> Available {
 #[must_use]
 pub fn pass_or_correct() -> FixedNode {
     GenericNode::new(MULTI_PASS_OR_CORRECT)
+        .stage(Stage::Responding)
         .notes("Any hand without a better response: opener passes with hearts, and otherwise corrects.")
         .available(first_response())
         .bid(2, Strain::Hearts)
@@ -172,6 +177,7 @@ pub fn pass_or_correct() -> FixedNode {
 #[must_use]
 pub fn ask(params: &Params) -> FixedNode {
     GenericNode::new(MULTI_ASK)
+        .stage(Stage::Responding)
         .notes(format!("{} HCP: asks opener which major, and how strong.", params.ask))
         .available(first_response())
         .bid(2, Strain::Notrump)
@@ -190,6 +196,7 @@ fn opener_after(node: &str) -> Available {
 #[must_use]
 pub fn correct_to_spades() -> FixedNode {
     GenericNode::new(MULTI_CORRECTION)
+        .stage(Stage::Continuation)
         .notes("Spades: corrects pass or correct.")
         .available(opener_after(MULTI_PASS_OR_CORRECT))
         .bid(2, Strain::Spades)
@@ -200,6 +207,7 @@ pub fn correct_to_spades() -> FixedNode {
 #[must_use]
 pub fn strong_rebid(params: &Params) -> FixedNode {
     GenericNode::new(MULTI_STRONG_REBID)
+        .stage(Stage::Continuation)
         .notes(format!("{} HCP balanced.", params.strong))
         .available(opener_after(MULTI_PASS_OR_CORRECT))
         .bid(2, Strain::Notrump)
@@ -209,6 +217,7 @@ pub fn strong_rebid(params: &Params) -> FixedNode {
 /// One answer to the 2NT ask: this suit, in this range
 fn answer(name: &str, strain: Strain, suit: Suit, range: Points) -> FixedNode {
     GenericNode::new(name)
+        .stage(Stage::Continuation)
         .notes(format!("6+ {suit}, {range} HCP."))
         .available(opener_after(MULTI_ASK))
         .bid(3, strain)

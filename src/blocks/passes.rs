@@ -26,6 +26,7 @@
 //! must say why.  A pass no node names is unauthored, and reported
 //! (`cargo run -- passes`).
 
+use crate::system::view::Stage;
 use crate::constraint::always;
 use crate::system::author::{Authored, Discriminator, FixedNode, GenericNode, PassKind};
 use crate::system::available::{
@@ -137,6 +138,7 @@ pub fn no_competing_high() -> FixedNode {
 #[must_use]
 pub fn silent_defenders() -> FixedNode {
     GenericNode::new(SILENT_DEFENDERS)
+        .stage(Stage::Overcalling)
         .notes("Defending, our side silent, and nothing written over their auction so far: pass. TODO: coming in later.")
         .available(
             they_called_last()
@@ -169,16 +171,50 @@ pub fn no_rescue() -> FixedNode {
 /// Every node here
 #[must_use]
 pub fn nodes() -> Vec<GenericNode> {
-    vec![
-        to_play().into(),
-        too_weak().into(),
-        cant_compete().into(),
-        no_development().into(),
-        no_competing_high().into(),
-        silent_defenders().into(),
-        no_rescue().into(),
-    ]
+    let mut nodes = vec![GenericNode::from(silent_defenders())];
+    nodes.extend(GenericNode::from(to_play()).per_stage(&[(Stage::Continuation, TO_PLAY), (Stage::Messy, TO_PLAY_MESSY)]));
+    nodes.extend(GenericNode::from(too_weak()).per_stage(&[(Stage::Opening, TOO_WEAK), (Stage::Responding, TOO_WEAK_RESPONDING), (Stage::Overcalling, TOO_WEAK_OVERCALLING), (Stage::CompetitiveSupport, TOO_WEAK_COMPETITIVE), (Stage::Continuation, TOO_WEAK_CONTINUATION), (Stage::Messy, TOO_WEAK_MESSY)]));
+    nodes.extend(GenericNode::from(cant_compete()).per_stage(&[(Stage::Reopening, CANT_COMPETE), (Stage::CompetitiveSupport, CANT_COMPETE_COMPETITIVE), (Stage::Messy, CANT_COMPETE_MESSY)]));
+    nodes.extend(GenericNode::from(no_development()).per_stage(&[(Stage::Responding, NO_DEVELOPMENT), (Stage::CompetitiveSupport, NO_DEVELOPMENT_COMPETITIVE), (Stage::Continuation, NO_DEVELOPMENT_CONTINUATION), (Stage::Messy, NO_DEVELOPMENT_MESSY)]));
+    nodes.extend(GenericNode::from(no_competing_high()).per_stage(&[(Stage::Overcalling, NO_COMPETING_HIGH), (Stage::Reopening, NO_COMPETING_HIGH_REOPENING), (Stage::CompetitiveSupport, NO_COMPETING_HIGH_COMPETITIVE), (Stage::Messy, NO_COMPETING_HIGH_MESSY)]));
+    nodes.extend(GenericNode::from(no_rescue()).per_stage(&[(Stage::Reopening, NO_RESCUE), (Stage::CompetitiveSupport, NO_RESCUE_COMPETITIVE), (Stage::Messy, NO_RESCUE_MESSY)]));
+    nodes
 }
+
+// The catch-all passes in each stage beyond their first: copies of the
+// same menu, each available only in its stage (see `Stage`).
+/// The node 'to play' when messy
+pub const TO_PLAY_MESSY: &str = "to play (messy)";
+/// The node 'too weak' when responding
+pub const TOO_WEAK_RESPONDING: &str = "too weak (responding)";
+/// The node 'too weak' when overcalling
+pub const TOO_WEAK_OVERCALLING: &str = "too weak (overcalling)";
+/// The node 'too weak' when competitive support
+pub const TOO_WEAK_COMPETITIVE: &str = "too weak (competitive support)";
+/// The node 'too weak' when continuation
+pub const TOO_WEAK_CONTINUATION: &str = "too weak (continuation)";
+/// The node 'too weak' when messy
+pub const TOO_WEAK_MESSY: &str = "too weak (messy)";
+/// The node 'can't compete' when competitive support
+pub const CANT_COMPETE_COMPETITIVE: &str = "can't compete (competitive support)";
+/// The node 'can't compete' when messy
+pub const CANT_COMPETE_MESSY: &str = "can't compete (messy)";
+/// The node 'no development coded' when competitive support
+pub const NO_DEVELOPMENT_COMPETITIVE: &str = "no development coded (competitive support)";
+/// The node 'no development coded' when continuation
+pub const NO_DEVELOPMENT_CONTINUATION: &str = "no development coded (continuation)";
+/// The node 'no development coded' when messy
+pub const NO_DEVELOPMENT_MESSY: &str = "no development coded (messy)";
+/// The node 'no competing at 3NT or higher yet' when reopening
+pub const NO_COMPETING_HIGH_REOPENING: &str = "no competing at 3NT or higher yet (reopening)";
+/// The node 'no competing at 3NT or higher yet' when competitive support
+pub const NO_COMPETING_HIGH_COMPETITIVE: &str = "no competing at 3NT or higher yet (competitive support)";
+/// The node 'no competing at 3NT or higher yet' when messy
+pub const NO_COMPETING_HIGH_MESSY: &str = "no competing at 3NT or higher yet (messy)";
+/// The node 'doubled: no rescue coded' when competitive support
+pub const NO_RESCUE_COMPETITIVE: &str = "doubled: no rescue coded (competitive support)";
+/// The node 'doubled: no rescue coded' when messy
+pub const NO_RESCUE_MESSY: &str = "doubled: no rescue coded (messy)";
 
 /// Every bid comes before these passes
 ///

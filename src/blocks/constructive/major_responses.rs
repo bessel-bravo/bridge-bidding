@@ -6,6 +6,7 @@
 //! raises, because the single raise promises exactly three.  A splinter binds
 //! two suits: the short suit it bids, and opener's major it supports.
 
+use crate::system::view::Stage;
 use crate::system::author::{Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode};
 use crate::system::available::{Available, has_bid, opening_was, passed_hand, role};
 use crate::system::view::{Role, Who};
@@ -46,6 +47,7 @@ pub fn unpassed_response_to_a_major() -> Available {
 pub fn single_raise(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(SINGLE_RAISE)
+        .stage(Stage::Responding)
         .notes(format!("{} HCP with exactly three-card support. With four, jump raise.", bands.weak_response()))
         .available(unpassed_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -58,6 +60,7 @@ pub fn single_raise(bands: &Bands) -> SuitedNode {
 pub fn jump_raise(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(JUMP_RAISE)
+        .stage(Stage::Responding)
         .notes(format!("{} HCP with four-card or longer support.", bands.weak_response()))
         .available(unpassed_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -70,6 +73,7 @@ pub fn jump_raise(bands: &Bands) -> SuitedNode {
 pub fn notrump_response(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(FORCING_NOTRUMP)
+        .stage(Stage::Responding)
         .notes(format!(
             "{} HCP with three-card or longer support, or {} HCP without three-card support.",
             bands.responder_invite,
@@ -92,6 +96,7 @@ pub fn notrump_response(bands: &Bands) -> SuitedNode {
 pub fn jacoby_two_notrump(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(JACOBY)
+        .stage(Stage::Responding)
         .notes(format!("{} HCP with four-card or longer support for opener's major. Game forcing.", bands.responder_game_force))
         .available(unpassed_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -109,6 +114,7 @@ pub fn jacoby_two_notrump(bands: &Bands) -> SuitedNode {
 pub fn splinter(bands: &Bands) -> SuitedNode<[Suit; 2]> {
     let bands = *bands;
     GenericNode::new(SPLINTER)
+        .stage(Stage::Responding)
         .notes(format!(
             "{} HCP with 4+ support, and a singleton or void in the suit bid, as a double jump. \
              With two short suits, the cheapest splinter.",

@@ -7,6 +7,7 @@
 //! pre-empt (8-11, 7+) beats a weak two in the same suit.  Weak twos are a separate package
 //! ([`weak_twos::openings`](crate::blocks::weak_twos::openings)).
 
+use crate::system::view::Stage;
 use crate::system::author::{
     Authored, Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
     longest_then_higher,
@@ -96,6 +97,7 @@ pub fn has_opening_length(suit: Suit) -> Pred {
 #[must_use]
 pub fn notrump_opening(params: &Params) -> FixedNode {
     GenericNode::new(ONE_NOTRUMP)
+        .stage(Stage::Opening)
         .available(nobody_has_bid())
         .bid(1, Strain::Notrump)
         .when(all(vec![params.one_notrump.hands(), shape(ShapeClass::Balanced)]))
@@ -105,6 +107,7 @@ pub fn notrump_opening(params: &Params) -> FixedNode {
 #[must_use]
 pub fn two_notrump_opening(params: &Params) -> FixedNode {
     GenericNode::new(TWO_NOTRUMP)
+        .stage(Stage::Opening)
         .available(nobody_has_bid())
         .bid(2, Strain::Notrump)
         .when(all(vec![params.two_notrump.hands(), shape(ShapeClass::Balanced)]))
@@ -114,6 +117,7 @@ pub fn two_notrump_opening(params: &Params) -> FixedNode {
 #[must_use]
 pub fn strong_two_clubs(params: &Params) -> FixedNode {
     GenericNode::new(STRONG_TWO_CLUBS)
+        .stage(Stage::Opening)
         .notes(format!(
             "{} HCP unbalanced, or {} HCP balanced. Responses to come.",
             params.strong_unbalanced, params.strong_balanced
@@ -133,6 +137,7 @@ pub fn strong_two_clubs(params: &Params) -> FixedNode {
 pub fn major_opening(params: &Params) -> SuitedNode {
     let strength = opening_strength(params);
     GenericNode::new(MAJOR_OPENING)
+        .stage(Stage::Opening)
         .available(nobody_has_bid())
         .for_each_suit(SuitRole::Major)
         .bid(1, SUIT)
@@ -146,6 +151,7 @@ pub fn major_opening(params: &Params) -> SuitedNode {
 pub fn minor_opening(params: &Params) -> SuitedNode {
     let strength = opening_strength(params);
     GenericNode::new(MINOR_OPENING)
+        .stage(Stage::Opening)
         .available(nobody_has_bid())
         .for_each_suit(SuitRole::Minor)
         .bid(1, SUIT)
@@ -165,6 +171,7 @@ pub fn minor_opening(params: &Params) -> SuitedNode {
 pub fn three_level_preempt(params: &Params) -> SuitedNode {
     let preempt = params.preempt;
     GenericNode::new(THREE_LEVEL_PREEMPT)
+        .stage(Stage::Opening)
         .notes(format!("{preempt} HCP and 7+ cards in the suit."))
         .available(nobody_has_bid())
         .for_each_suit(SuitRole::Any)

@@ -16,6 +16,7 @@
 //! invitation or a raise keeps its place.  `cargo run -- unacceptable` lists
 //! the lines that can still stop in an unacceptable contract.
 
+use crate::system::view::Stage;
 use crate::abstractions::knowledge::acceptable;
 use crate::constraint::{all, never, not};
 use crate::abstractions::vocabulary::at_least;
@@ -51,6 +52,7 @@ fn after_a_part_score() -> Available {
 #[must_use]
 pub fn escape_to_first() -> SuitedNode<[Suit; 2]> {
     GenericNode::new(ESCAPE_TO_FIRST)
+        .stage(Stage::Continuation)
         .notes("Partner's last suit can be a poor fit (worse than 6-0, 5-2 or 4-4), and partner's first suit is acceptable with my 2+ cards: back to it, at the 3 level at most.")
         .available(after_a_part_score().and(!partner_escaped()))
         .for_each_suit(SuitRole::PartnerFirst)
@@ -66,6 +68,7 @@ pub fn escape_to_first() -> SuitedNode<[Suit; 2]> {
 #[must_use]
 pub fn escape_to_six() -> SuitedNode<[Suit; 2]> {
     GenericNode::new(ESCAPE_TO_SIX)
+        .stage(Stage::Continuation)
         .notes("Partner's last suit can be a poor fit (worse than 6-0, 5-2 or 4-4): bid my new six-card suit (not the fourth suit), at the 2 level.")
         .available(after_a_part_score().and(!our_suits_at_least(3)).and(!partner_escaped()))
         .for_each_suit(SuitRole::Unbid)
@@ -81,6 +84,7 @@ pub fn escape_to_six() -> SuitedNode<[Suit; 2]> {
 #[must_use]
 pub fn escape_to_six_minor() -> SuitedNode<[Suit; 2]> {
     GenericNode::new(ESCAPE_TO_SIX_MINOR)
+        .stage(Stage::Continuation)
         .notes("Partner's last suit can be a poor fit (worse than 6-0, 5-2 or 4-4): bid my new six-card minor (not the fourth suit) at the 3 level.")
         .available(after_a_part_score().and(!our_suits_at_least(3)).and(!partner_escaped()))
         .for_each_suit(SuitRole::Unbid)
@@ -97,6 +101,7 @@ pub fn escape_to_six_minor() -> SuitedNode<[Suit; 2]> {
 #[must_use]
 pub fn escape_to_six_bid() -> SuitedNode<[Suit; 2]> {
     GenericNode::new(ESCAPE_TO_SIX_BID)
+        .stage(Stage::Continuation)
         .notes("Partner's last suit can be a poor fit (worse than 6-0, 5-2 or 4-4): bid my six-card suit already bid by our side, at the 3 level at most.")
         .available(after_a_part_score().and(!partner_escaped()))
         .for_each_suit(SuitRole::Ours)

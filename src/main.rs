@@ -607,6 +607,13 @@ fn print_frequency(count: &str, seed: &str) -> Result<ExitCode, Box<dyn Error>> 
         .flat_map(|position| position.rules.iter().map(|rule| ((position.auction.as_slice(), rule.call), rule)))
         .collect();
 
+    // A node's copy in another stage is counted under its own name.
+    let copies: HashMap<(&str, bridge_bidding::system::view::Stage), &str> = loaded
+        .authored
+        .nodes
+        .iter()
+        .filter_map(|node| Some(((node.menu(), node.declared_stage()?), node.name.as_str())))
+        .collect();
     // name -> (deals using it, total uses)
     let mut tally: HashMap<String, (usize, usize)> = HashMap::new();
     for _ in 0..count {
@@ -629,7 +636,9 @@ fn print_frequency(count: &str, seed: &str) -> Result<ExitCode, Box<dyn Error>> 
                 .unwrap_or(UNAUTHORED);
             let nodes: Vec<&str> =
                 if met.is_empty() { origin.split(bridge_bidding::system::ORIGIN_SEPARATOR).collect() } else { met };
+            let stage = bridge_bidding::system::view::Stage::after(&calls);
             for node in nodes {
+                let node = copies.get(&(node, stage)).copied().unwrap_or(node);
                 tally.entry(node.to_owned()).or_default().1 += 1;
                 used.insert(node.to_owned());
             }

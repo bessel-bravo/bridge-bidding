@@ -518,6 +518,22 @@ The shifted range is a plain `hcp` predicate in the compiled rule, so what each 
 | Re-opener, competitive opener | opener when neither advancer nor responder has bid | opener reopens; the weak two opener after interference |
 | Messy bidder | anyone, once three or more players have bid or doubled | uniform nodes reading partnership facts: for now compete in our fit, else `messy: pass` (TODO), outside forcing lines (forced answers still come first) |
 
+**Bidding stages** (agreed 2026-12-12; `Stage` in `system/view.rs`). Every position has exactly one stage, computed from the auction view; a double or redouble counts as having bid, passes don't. Every generic node declares exactly one stage (`.stage(..)`), and is available nowhere else.
+
+| Stage | Definition | Examples |
+|---|---|---|
+| Opening | nobody has bid | `P P ?` |
+| Responding | partner has bid, the opponents haven't, my first bid | `1♥ P ?`, `P 1♥ P ?` |
+| Overcalling | an opponent has bid, our side hasn't | `(1♥) ?`, `(1♥) P (P) ?` |
+| Reopening | I opened, partner hasn't bid, the opponents have | `1♦ (1♠) P (P) ?`, `1♦ (1♠) P (2♠) ?`, `2♥ (2♠) P (P) ?` |
+| Competitive support | both sides have bid, I haven't, partner bid first for us | `(1♥) 1♠ (2♥) ?`, `1♥ (1♠) ?`, `1♥ (X) ?`; one shared menu |
+| Continuation | the opponents haven't bid, both of us have | `1♥ P 1♠ P ?`, `1♥ P 1♠ P 2♦ P ?` |
+| Messy | everything else | `1♥ P 1♠ (2♦) ?`, `1♥ (1♠) 2♥ (P) ?`, the overcaller's rebid `(1♥) 1♠ (P) 2♠ (P) ?` or `(1♥) 1♠ (2♥) P (P) ?` |
+
+The definitions are applied strictly. Competitive support is tested before messy, so the advancer is in competitive support although three players have bid; a responder who passed and now hears opener reopen (`1♥ (1♠) P (P) 2♥ (P) ?`) is too. Opener answering a negative double, and the overcaller over the advancer's Stayman after a 1NT overcall, are messy.
+
+A node whose menu applies in several stages is written once and split with `GenericNode::per_stage`: one node per stage, each with its own `pub const` name, each available only in its stage. The copies answer to the first node's name (`menu()`) in the auction's history and in discriminators, so whatever follows or beats the node treats its copies alike, and the split changes no bid. The compiler reports a node with no stage, and a node whose availability (ignoring its stage) holds in another stage (`findings`).
+
 **Deliberate passes** (`blocks/competitive/part_scores.rs`), each a placeholder that says why it passes: `multi 2♦: wait` (directly over the multi; TODO a direct defence), `no defence to notrump yet` (over their 1NT or 2NT and its Stayman and transfers; TODO), `no defence yet` (over their other openings that aren't natural: strong 2♣, the multi's 2NT; TODO), `messy: pass` (TODO messy nodes), `1m-1y-1NT: don't escape` and `1NT: don't escape` (TODO escapes, below). Each comes after every other bid at its position. The compiler treats a position whose only bids are passes as quiet, like one with none: recorded, but two quiet positions in a row end the line, as two silent seats always have. `messy: pass` is only a label (`.label()`): it names the pass where other bids are on offer, and never makes a position by itself, since the messy region is large.
 
 **What a pass means** (agreed 2026-12-08; `blocks/passes.rs`, `PassKind`). There's no default pass: every pass is named by the nodes that make it, each of one kind, and a pass none names is unauthored.
@@ -582,7 +598,8 @@ To play and can't compete decline something, so they only name a pass beside bid
 
 **Competing nodes** (`blocks/competitive/part_scores.rs`), never 3NT or higher (games are proved elsewhere), after every other bid:
 
-- **Compete in our fit** (and a jump to it): the contract theirs at the two level and natural (not over a transfer or Stayman), a suit our side has bid, never in a game-forcing auction; bid it to the level our trumps (mine plus what partner has *shown*: a fit we know of) and the HCP we expect reach, at once (our limit) and once per side. In the messy auction, and the weak two opener after interference (2♥-2♠-P-P: with partner showing no hearts, nothing). So after 1♥-1♠-2♥-2♠ opener with 12-17 and five hearts opposite a raise competes 3♥ (19-21 between us); after 1♥-X-P-2♣ opener needs 15 with six hearts, or seven.
+- **Compete in our fit** (and a jump to it): the contract theirs at the three level or lower (2026-12-12; it was two) and natural (not over a transfer or Stayman), a suit our side has bid, never in a game-forcing auction; bid it to the level our trumps (mine plus what partner has *shown*: a fit we know of) and the HCP we expect reach, at once (our limit) and once per side. In the messy auction, and the weak two opener after interference (2♥-2♠-P-P: with partner showing no hearts, nothing). A proven fit comes first (2026-12-12): 8+ trumps between my length and partner's shown, so points never stand in for trumps (1♦ (1♥) 1♠ (2♥) with a spade void and 19 no longer bids 2♠). So after 1♥-1♠-2♥-2♠ opener with 12-17 and five hearts opposite a raise competes 3♥ (19-21 between us); after 1♥-X-P-2♣ opener competes only with eight hearts.
+- **Competitive game** (`competitive game`, 2026-12-12): where competing in our fit applies and our level reaches four in a major, 4M at once, by expectation: separate from the proven major game, which comes first. P P 1♠ (2♥) 2♠ (3♥) ? with six spades and 13 TP: nine trumps and 19-21 expected, so 4♠. Never 3NT; once per side, with the other competing nodes.
 - **Game forced in competition: 3NT** (placeholder): our side made a game-forcing bid and they've bid into it; with nothing else written (a proven major game comes first), 3NT. TODO: the opening side's continuations after interference in a game-forcing auction.
 - **Balancing over their fit** (1M-P-2M-P-P, for now): the plain overcalls with the presumed-fit discount above. With the balancing seat's -3 alone, a hand that passed directly could never overcall here (the discount only pays for the extra level).
 

@@ -49,6 +49,7 @@
 //! first- and second-round control per suit for it), responder's own suit
 //! after opener's, and opener's sixth card after 3NT.
 
+use crate::system::view::Stage;
 use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{at_least, controls, shape};
 use crate::constraint::{Pred, always};
@@ -94,6 +95,7 @@ fn responding() -> Available {
 /// A control response: artificial, read in the controls layer
 fn control_response(name: &str, notes: &str, level: u8, strain: Strain, counts: impl IntoIterator<Item = u8>) -> FixedNode {
     GenericNode::new(name)
+        .stage(Stage::Responding)
         .notes(notes)
         .available(responding())
         .bid(level, strain)
@@ -154,6 +156,7 @@ fn showable(suit: Suit) -> Pred {
 #[must_use]
 pub fn opener_notrump() -> FixedNode {
     GenericNode::new(OPENER_NOTRUMP)
+        .stage(Stage::Continuation)
         .notes("Balanced (24+, from the opening). The notrump system is on, as over a 2NT opening.")
         .available(over_waiting())
         .bid(2, Strain::Notrump)
@@ -164,6 +167,7 @@ pub fn opener_notrump() -> FixedNode {
 #[must_use]
 pub fn opener_suit() -> SuitedNode {
     GenericNode::new(OPENER_SUIT)
+        .stage(Stage::Continuation)
         .notes("Five or more in a major, at the cheapest level. Game forcing.")
         .available(over_waiting().or(over_positive()))
         .for_each_suit(SuitRole::Any)
@@ -181,6 +185,7 @@ pub fn opener_suit() -> SuitedNode {
 #[must_use]
 pub fn opener_minor() -> SuitedNode {
     GenericNode::new(OPENER_MINOR)
+        .stage(Stage::Continuation)
         .notes("Six or more in a minor, at the cheapest level, below 3NT. Game forcing. A five-card major comes first.")
         .available(over_waiting().or(after(Role::Opener, &[TWO_CONTROLS, THREE_CONTROLS, FOUR_CONTROLS])))
         .for_each_suit(SuitRole::Any)
@@ -199,6 +204,7 @@ pub fn opener_minor() -> SuitedNode {
 #[must_use]
 pub fn opener_other() -> FixedNode {
     GenericNode::new(OPENER_OTHER)
+        .stage(Stage::Continuation)
         .notes("Not balanced, and no five-card major or six-card minor. TODO: clunky; work through with Leo.")
         .available(over_waiting())
         .bid(3, Strain::Notrump)
@@ -209,6 +215,7 @@ pub fn opener_other() -> FixedNode {
 #[must_use]
 pub fn opener_notrump_over_positive() -> FixedNode {
     GenericNode::new(OPENER_NOTRUMP_OVER_POSITIVE)
+        .stage(Stage::Continuation)
         .notes("No suit to show: notrump, cheapest.")
         .available(over_positive())
         .bid_cheapest(Strain::Notrump)

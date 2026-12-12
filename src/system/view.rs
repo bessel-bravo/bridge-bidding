@@ -45,6 +45,82 @@ impl Role {
     }
 }
 
+/// Where the auction stands, from the seat about to call (agreed 2026-12-12)
+///
+/// Every position has exactly one stage, and every generic node declares
+/// the one stage it's written for.  A double or redouble counts as having
+/// bid; passes don't.  The definitions are applied strictly; competitive
+/// support is checked before the catch-all messy stage, so the advancer's
+/// (1♥) 1♠ (2♥) ? is competitive support although three players have bid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Stage {
+    /// Nobody has bid
+    Opening,
+    /// Partner has bid, the opponents haven't, and this is my first bid
+    Responding,
+    /// An opponent has bid, our side hasn't
+    Overcalling,
+    /// I opened, partner hasn't bid, and the opponents have: 1♦ (1♠) P (P) ?
+    Reopening,
+    /// Both sides have bid, I haven't, and partner bid first for our side:
+    /// the advancer (1♥) 1♠ (2♥) ? and the responder 1♥ (1♠) ? alike
+    CompetitiveSupport,
+    /// The opponents haven't bid, and both of us have: 1♥ P 1♠ P ?
+    Continuation,
+    /// Everything else: 1♥ P 1♠ (2♦) ?, or the overcaller's rebid
+    Messy,
+}
+
+impl Stage {
+    /// Every stage, in order
+    pub const ALL: [Self; 7] = [
+        Self::Opening,
+        Self::Responding,
+        Self::Overcalling,
+        Self::Reopening,
+        Self::CompetitiveSupport,
+        Self::Continuation,
+        Self::Messy,
+    ];
+
+    /// The stage of the seat about to call after these calls, read plainly
+    /// (without the defenders' reading of the multi, which never moves a stage)
+    #[must_use]
+    pub fn after(auction: &[Call]) -> Self {
+        let actor = auction.len() % 4;
+        let mut acted = [0; 4];
+        let mut opener = None;
+        for (index, call) in auction.iter().enumerate() {
+            if *call == Call::Pass {
+                continue;
+            }
+            let who = (index % 4 + 4 - actor) % 4;
+            acted[who] += 1;
+            if opener.is_none() && matches!(call, Call::Bid(_)) {
+                opener = Some(who);
+            }
+        }
+        Self::of(acted, opener == Some(0))
+    }
+
+    /// The stage from who has bid or doubled (by [`Who`] order: me, LHO,
+    /// partner, RHO) and whether I made the opening bid
+    #[must_use]
+    pub const fn of(acted: [usize; 4], i_opened: bool) -> Self {
+        let (me, partner) = (acted[0] > 0, acted[2] > 0);
+        let theirs = acted[1] + acted[3] > 0;
+        match (me, partner, theirs) {
+            (false, false, false) => Self::Opening,
+            (false, true, false) => Self::Responding,
+            (false, false, true) => Self::Overcalling,
+            (true, false, true) if i_opened => Self::Reopening,
+            (false, true, true) => Self::CompetitiveSupport,
+            (true, true, false) => Self::Continuation,
+            _ => Self::Messy,
+        }
+    }
+}
+
 /// A seat, relative to the player about to call
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Who {
@@ -132,6 +208,8 @@ pub struct AuctionView<'a> {
     last_bid_forcing: bool,
     /// Partner's latest bid's node invites
     partner_invited: bool,
+    /// Where the auction stands
+    stage: Stage,
 }
 
 impl<'a> AuctionView<'a> {
@@ -167,6 +245,7 @@ impl<'a> AuctionView<'a> {
             last_bid_artificial: false,
             last_bid_forcing: false,
             partner_invited: false,
+            stage: Stage::Opening,
         };
 
         // Which side has acted first, from the caller's: our side or theirs
@@ -223,6 +302,7 @@ impl<'a> AuctionView<'a> {
                 suits.push(suit);
             }
         }
+        view.stage = Stage::of(view.acted, view.opener() == Some(Who::Me));
         view
     }
 
@@ -400,6 +480,12 @@ impl<'a> AuctionView<'a> {
     #[must_use]
     pub const fn interfered(&self) -> bool {
         self.interfered
+    }
+
+    /// Where the auction stands: see [`Stage`]
+    #[must_use]
+    pub const fn stage(&self) -> Stage {
+        self.stage
     }
 
     /// Whether players from both sides have acted (bid or doubled)
@@ -665,6 +751,35 @@ mod tests {
         assert!(!view("1H 1S P").complex());
         assert!(view("1H 1S 2H").complex());
         assert!(view("1H X XX").complex());
+    }
+
+    #[test]
+    fn every_position_has_one_stage() {
+        let cases = [
+            ("", Stage::Opening),
+            ("P P", Stage::Opening),
+            ("1H P", Stage::Responding),
+            ("P 1H P", Stage::Responding),
+            ("1H", Stage::Overcalling),
+            ("1H P P", Stage::Overcalling),
+            ("1D 1S P P", Stage::Reopening),
+            ("1D 1S P 2S", Stage::Reopening),
+            ("2H 2S P P", Stage::Reopening),
+            ("1D X P P", Stage::Reopening),
+            ("1H 1S 2H", Stage::CompetitiveSupport),
+            ("1H 1S", Stage::CompetitiveSupport),
+            ("1H X", Stage::CompetitiveSupport),
+            ("1H 1S P P 2H P", Stage::CompetitiveSupport),
+            ("1H P 1S P", Stage::Continuation),
+            ("1H P 1S P 2D P", Stage::Continuation),
+            ("1H P 1S 2D", Stage::Messy),
+            ("1H 1S 2H P", Stage::Messy),
+            ("1H 1S 2H P P", Stage::Messy),
+            ("1H 1S P 2S P", Stage::Messy),
+        ];
+        for (auction, stage) in cases {
+            assert_eq!(view(auction).stage(), stage, "{auction}");
+        }
     }
 
     #[test]

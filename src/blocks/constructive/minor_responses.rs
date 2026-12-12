@@ -3,6 +3,7 @@
 //! Each node is available to responder's first bid after partner opened with a
 //! minor opening.
 
+use crate::system::view::Stage;
 use crate::system::author::{FixedNode, Forcing, GenericNode, SUIT, SuitRole, SuitedNode};
 use crate::system::available::{Available, has_bid, opening_was, role};
 use crate::system::view::{Role, Who};
@@ -38,6 +39,7 @@ fn first_response_to_a_minor() -> Available {
 pub fn inverted_minor(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(INVERTED_MINOR)
+        .stage(Stage::Responding)
         .notes(format!("{} HCP with 4+ cards in opener's minor.", bands.invitational()))
         .available(first_response_to_a_minor())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -51,6 +53,7 @@ pub fn inverted_minor(bands: &Bands) -> SuitedNode {
 pub fn minor_jump_raise(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(MINOR_JUMP_RAISE)
+        .stage(Stage::Responding)
         .notes(format!("{} HCP with 5+ cards in opener's minor.", bands.weak_response()))
         .available(first_response_to_a_minor())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -67,6 +70,7 @@ pub fn minor_jump_raise(bands: &Bands) -> SuitedNode {
 pub fn one_notrump(bands: &Bands) -> FixedNode {
     let bands = *bands;
     GenericNode::new(NOTRUMP_OVER_A_MINOR)
+        .stage(Stage::Responding)
         .notes(format!("{} HCP, any shape: whatever has no other response.", bands.weak_response()))
         .available(first_response_to_a_minor())
         .bid(1, Strain::Notrump)
@@ -78,6 +82,7 @@ pub fn one_notrump(bands: &Bands) -> FixedNode {
 pub fn two_notrump(bands: &Bands) -> FixedNode {
     let bands = *bands;
     GenericNode::new(TWO_NT_OVER_A_MINOR)
+        .stage(Stage::Responding)
         .notes(format!("Balanced, {} HCP.", bands.responder_invite))
         .available(first_response_to_a_minor())
         .bid(2, Strain::Notrump)
