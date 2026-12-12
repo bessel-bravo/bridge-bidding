@@ -14,6 +14,7 @@
 //! Minor stoppers come later: hands only record honour stoppers in the majors.
 
 use crate::system::view::Stage;
+use crate::blocks::constructive::invites::INVITE_IN_A_FIT;
 use crate::abstractions::knowledge::game_values;
 use crate::system::available::after;
 use super::strength::Bands;
@@ -43,8 +44,6 @@ pub const TWO_SUITED_INVITE_SIX: &str = "two-suiter: invite with six";
 /// Opener's 15-17 after the 2-level preference: 3 of the first suit
 pub const TWO_SUITED_OPENER_INVITES: &str = "two-suiter: opener invites";
 
-/// The node 'responder invites in a fit'
-pub const RESPONDER_INVITES_IN_A_FIT: &str = "responder invites in a fit";
 
 /// The node 'inverted: 2NT'
 pub const INVERTED_TWO_NT: &str = "inverted: 2NT";
@@ -601,7 +600,7 @@ pub fn discriminators() -> Vec<Discriminator> {
         .named("inverted: notrump, then stoppers, then the minor"),
         // 11-12 after 1m-1y-1NT: a six-card fit, five cards, 4-4 majors, balanced, then the minor.
         Discriminator::in_order(&[
-            RESPONDER_INVITES_IN_A_FIT,
+            INVITE_IN_A_FIT,
             ONE_M_ONE_M_ONE_NT_FIVE_CARD_INVITE,
             ONE_M_ONE_HEARTS_ONE_NT_TWO_SPADES,
             ONE_M_ONE_M_ONE_NT_THREE_M,
@@ -610,9 +609,9 @@ pub fn discriminators() -> Vec<Discriminator> {
         .named("1m-1y-1NT invitations: the major, then the minor, then the 2NT catch-all"),
         Discriminator::in_order(&[FSF_THREE_CARD_SUPPORT, FSF_NOTRUMP, FSF_REBID_THE_MINOR])
             .named("FSF: support, then a semi-balanced minimum, then the minor"),
-        Discriminator::prefer("11-12 over a minimum rebid: the fit first", &[RESPONDER_INVITES_IN_A_FIT], &[ONE_M_ONE_Y_REBID_TWO_NT]),
+        Discriminator::prefer("11-12 over a minimum rebid: the fit first", &[INVITE_IN_A_FIT], &[ONE_M_ONE_Y_REBID_TWO_NT]),
         Discriminator::in_order(&[
-            RESPONDER_INVITES_IN_A_FIT,
+            INVITE_IN_A_FIT,
             TWO_SUITED_INVITE_SIX,
             TWO_SUITED_INVITE_IN_A_FIT,
             ONE_M_ONE_Y_REBID_TWO_NT,

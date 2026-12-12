@@ -188,6 +188,10 @@ fn forcing_bids_without_continuations_are_caught_by_outcome() {
         "can stop in 4♦: 1♠ P 2♥ X 3NT P P 4♦ P P P",
         "can stop in 4♣: 1♥ P 2♦ X 3NT P P 4♣ P P P",
         "can stop in 4♣: 1♠ P 2♦ X 3NT P P 4♣ P P P",
+        // The 2/1 stopper bids (2026-12-12): without the suspect major stopped
+        // either way the game force ends in 4m, accepted at 25-26.
+        "can stop in 4♦: 1♣ P 2♦ P 2♠ P 3♦ P 4♦ P P P",
+        "can stop in 4♦: 1♦ P 2♣ P 2♠ P 3♦ P 4♦ P P P",
     ]
     .map(str::to_owned)
     .into();

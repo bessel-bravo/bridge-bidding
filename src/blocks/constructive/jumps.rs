@@ -11,6 +11,7 @@
 //! invitation: 6-7), and otherwise signs off in 3M over 2NT or 3m.
 
 use crate::system::view::Stage;
+use crate::blocks::constructive::invites::INVITE_IN_A_FIT;
 use crate::system::available::after;
 use crate::abstractions::knowledge::{fit, game_values};
 use super::strength::Bands;
@@ -24,8 +25,6 @@ use crate::system::view::Role;
 use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::responses::PREEMPTIVE_MAJOR;
 
-/// The node 'pre-empt: 3M'
-pub const PRE_EMPT_THREE_M: &str = "pre-empt: 3M";
 /// The node 'pre-empt: 3m'
 pub const PRE_EMPT_THREE_M_2: &str = "pre-empt: 3m";
 /// The node 'pre-empt: 2NT'
@@ -35,20 +34,6 @@ pub const PRE_EMPT_SIGN_OFF: &str = "pre-empt: sign off";
 
 fn after_preempt() -> crate::system::available::Available {
     after(Role::Opener, &[PREEMPTIVE_MAJOR])
-}
-
-/// 3M: 18-19 with a fit, inviting
-#[must_use]
-pub fn preempt_raise(bands: &Bands) -> SuitedNode {
-    let bands = *bands;
-    GenericNode::new(PRE_EMPT_THREE_M)
-        .stage(Stage::Continuation)
-        .notes(format!("{} HCP with two or more in partner's major: invites.", bands.opener_game_force))
-        .available(after_preempt())
-        .for_each_suit(SuitRole::PartnerLast)
-        .bid(3, SUIT)
-        .when(move |suit| all(vec![bands.opener_game_force.hands(), fit(suit)]))
-        .invites(Goal::MajorGame)
 }
 
 /// 3m: 18-19, no fit, five or more in the minor
@@ -105,7 +90,6 @@ pub fn preempt_sign_off(bands: &Bands) -> SuitedNode {
 pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
     let bands = *bands;
     vec![
-        preempt_raise(&bands).into(),
         preempt_minor(&bands).into(),
         preempt_notrump(&bands).into(),
         preempt_sign_off(&bands).into(),
@@ -116,7 +100,7 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::in_order(&[PRE_EMPT_THREE_M, PRE_EMPT_THREE_M_2, PRE_EMPT_TWO_NT])
+        Discriminator::in_order(&[INVITE_IN_A_FIT, PRE_EMPT_THREE_M_2, PRE_EMPT_TWO_NT])
             .named("pre-empt: a fit, then a minor, then 2NT"),
     ]
 }

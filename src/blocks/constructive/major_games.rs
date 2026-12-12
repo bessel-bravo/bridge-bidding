@@ -23,7 +23,6 @@ use crate::abstractions::vocabulary::{Points, at_least, exactly, shape};
 use crate::constraint::{Pred, all, always, any, never, not};
 use crate::system::author::{
     Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
-    longest_then_higher,
 };
 use crate::system::available::{Available, after, opening_bid, opening_was};
 use crate::system::goal::Goal;
@@ -35,12 +34,10 @@ use crate::blocks::constructive::major_responses::{FORCING_NOTRUMP, SINGLE_RAISE
 use crate::blocks::constructive::responses::MINOR_ONE_OVER_ONE;
 use crate::blocks::constructive::passed_hand::DRURY_TWO_M;
 use crate::blocks::constructive::responses::MAJOR_ONE_OVER_ONE;
-use crate::blocks::constructive::notrump_games::RESPONDER_INVITES_IN_A_FIT;
+use crate::blocks::constructive::invites::INVITE_IN_A_FIT;
 
 /// The node 'raise to two in a fit'
 pub const RAISE_TO_TWO_IN_A_FIT: &str = "raise to two in a fit";
-/// The node 'opener invites in a fit'
-pub const OPENER_INVITES_IN_A_FIT: &str = "opener invites in a fit";
 /// The node 'NMF: three-card support'
 pub const NMF_THREE_CARD_SUPPORT: &str = "NMF: three-card support";
 /// The node 'NMF: other major'
@@ -112,6 +109,10 @@ const fn the_other_major(major: Suit) -> Suit {
 // ---------------------------------------------------------------------------
 // Opener, once partner's bid shows a major fit
 
+/// Opener's 2-level rebids after 1M-1NT that aren't the reverse: 12-14,
+/// or 12-17 (mostly 12-14) for a second suit
+const AFTER_FORCING_NOTRUMP: [&str; 3] = [OTHER_MAJOR, BETTER_MINOR, ONE_M_ONE_NT_REBID_THE_MAJOR];
+
 /// Partner's bids after which opener may find a fit in partner's last major
 ///
 /// Not after the jump raise: [`jumps`](super::jumps) places that game.
@@ -135,57 +136,8 @@ pub fn raise_to_two(bands: &Bands) -> SuitedNode {
     opener_in_the_fit(RAISE_TO_TWO_IN_A_FIT, &format!("{} HCP with a fit in partner's major.", bands.minimum()), 2, bands.opener_minimum())
 }
 
-/// 3 of the major, with a fit: 15-17, inviting
-#[must_use]
-pub fn opener_invites(bands: &Bands) -> SuitedNode {
-    let bands = *bands;
-    opener_in_the_fit(OPENER_INVITES_IN_A_FIT, &format!("{} HCP with a fit: invites game.", bands.opener_invite), 3, bands.opener_invite())
-        .invites(GAME)
-}
-
 // ---------------------------------------------------------------------------
 // Responder, once opener has limited their hand
-
-/// Opener's 2-level rebids after 1M-1NT that aren't the reverse: 12-14,
-/// or 12-17 (mostly 12-14) for a second suit
-const AFTER_FORCING_NOTRUMP: [&str; 3] = [OTHER_MAJOR, BETTER_MINOR, ONE_M_ONE_NT_REBID_THE_MAJOR];
-
-/// Opener's rebids that limit the hand: to 14, or to 17 for the second
-/// suits after 1M-1NT, which responder invites over all the same
-const LIMITED: [&str; 8] = [
-    WALSH_MAJOR,
-    RAISE_TO_TWO_IN_A_FIT,
-    OTHER_MAJOR,
-    BETTER_MINOR,
-    ONE_M_ONE_NT_REBID_THE_MAJOR,
-    MINOR_NOTRUMP_REBID,
-    MINOR_SECOND_SUIT,
-    MINOR_REBID,
-];
-
-fn responder_in_the_fit(name: &str, notes: &str, level: u8, strength: Pred) -> SuitedNode {
-    GenericNode::new(name)
-        .stage(Stage::Continuation)
-        .notes(notes)
-        .available(after(Role::Responder, &LIMITED))
-        .for_each_suit(SuitRole::Major)
-        .bid(level, SUIT)
-        .when(move |suit| all(vec![strength.clone(), fit(suit)]))
-        .discriminate_suits(longest_then_higher())
-}
-
-/// 3 of a major with a fit, after opener limited their hand: 11-12, inviting
-#[must_use]
-pub fn responder_invites(bands: &Bands) -> SuitedNode {
-    let bands = *bands;
-    responder_in_the_fit(
-        RESPONDER_INVITES_IN_A_FIT,
-        &format!("{} HCP with a fit in a major: invites game. Opener accepts with {}.", bands.responder_invite, bands.accepting()),
-        3,
-        bands.responder_invite(),
-    )
-    .invites(GAME)
-}
 
 // ---------------------------------------------------------------------------
 // Opener's rebid after 1M-1NT
@@ -742,8 +694,6 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
     let bands = *bands;
     let mut nodes: Vec<GenericNode> = vec![
         raise_to_two(&bands).into(),
-        opener_invites(&bands).into(),
-        responder_invites(&bands).into(),
         other_major(&bands).into(),
         better_minor(&bands).into(),
         reverse(&bands).into(),
@@ -789,7 +739,7 @@ pub fn discriminators() -> Vec<Discriminator> {
         Discriminator::in_order(&[
             OPENER_SPLINTER,
             RAISE_TO_TWO_IN_A_FIT,
-            OPENER_INVITES_IN_A_FIT,
+            INVITE_IN_A_FIT,
             "opener bids game in a fit",
             MINOR_NOTRUMP_REBID,
             ONE_M_ONE_Y_TWO_NT,
