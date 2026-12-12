@@ -78,5 +78,8 @@ fn escapes_cut_the_misfits_after_one_major_one_notrump() {
         .iter()
         .find(|line| line.auction == calls("1S P 1N P 2H P P"))
         .expect("some 4-3 hands remain");
-    assert!(line.pairs * 20 < line.total, "{line}");
+    // The generic invitation in a fit (2026-12-12) took 8-10 with four hearts
+    // out of the passes (they invite opposite 12-17), which left the misfits
+    // unchanged (13161 pairs) and the passes fewer (414960 to 164880).
+    assert!(line.pairs * 10 < line.total, "{line}");
 }
