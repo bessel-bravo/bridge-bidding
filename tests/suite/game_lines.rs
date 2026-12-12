@@ -39,8 +39,8 @@ fn after_one_notrump_responder_invites_by_shape() {
 #[test]
 fn fourth_suit_forcing_is_game_forcing() {
     assert_eq!(choose("1D P 1H P 2C P", "K32.AJ32.K2.Q432"), "2♠");
-    // The second suit has five, so no 2NT: without three hearts, the minor.
-    assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.3.KQ832.AJ432"), "3♦");
+    assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.K3.Q8432.A432"), "2NT"); // 13, a minimum
+    assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.3.KQ832.AJ432"), "3♦"); // better: the minor
 }
 
 /// The 2-over-1 rebids: a major fit, six cards, 5-5, a 5-4, then 2NT
@@ -128,13 +128,12 @@ fn no_minor_game_after_our_three_notrump() {
     assert_ne!(choose("1C P 1S P 2N P 3D P 3N P", "AKJ32.32.Q2.KJ32"), "5C");
 }
 
-/// Opener's second suit needs five: a 5-4 rebids the minor, a minimum
-/// 4-4-4-1 rebids 1NT, even with the singleton in partner's suit
+/// Uncontested, opener's second suit needs only four
 #[test]
-fn opener_second_suit_has_five() {
-    assert_eq!(choose("1D P 1S P", "K2.Q3.KQ832.A432"), "2♦"); // 5-4, 12-14
-    assert_eq!(choose("1D P 1S P", "A2.K3.QJ832.A432"), "2♦"); // 5-4, 15-17
-    assert_eq!(choose("1D P 1S P", "2.KJ32.AQ32.K432"), "1NT"); // 1=4=4=4, 13
+fn opener_second_suit_has_four() {
+    assert_eq!(choose("1D P 1S P", "K2.Q3.KQ832.A432"), "2♣"); // 5-4, 12-14
+    assert_eq!(choose("1D P 1S P", "A2.K3.QJ832.A432"), "2♣"); // 5-4, 15-17
+    assert_eq!(choose("1D P 1S P", "2.KJ32.AQ32.K432"), "2♣"); // 1=4=4=4, 13
     assert_eq!(choose("1D P 1S P", "K2.3.KQ832.AJ432"), "2♣"); // 5-5
 }
 
@@ -143,15 +142,17 @@ fn opener_second_suit_has_five() {
 #[test]
 fn after_the_two_suiter_invite_bands() {
     assert_eq!(choose("1H P 1S P 2D P", "K8432.Q32.J3.Q32"), "2♥"); // 8, preference
-    assert_eq!(choose("1H P 1S P 2D P", "K8432.Q3.J32.Q32"), "P"); // 8, more diamonds
+    // 8, more diamonds: opener may have only four (2026-12-12), so prefer hearts
+    assert_eq!(choose("1H P 1S P 2D P", "K8432.Q3.J32.Q32"), "2♥");
     assert_eq!(choose("1H P 1S P 2D P", "KJ8432.Q3.J3.432"), "2♠"); // 7, six spades
     assert_eq!(choose("1H P 1S P 2D P", "KQ432.3.KJ32.Q32"), "3♦"); // 11-12, a diamond fit
     assert_eq!(choose("1H P 1S P 2D P 2H P", "3.AKJ32.AQ432.32"), "3♥"); // 15-17 invites
     assert_eq!(choose("1H P 1S P 2D P 2H P", "3.KQJ32.Q8432.K2"), "P"); // minimum
 }
 
-/// Over the fourth suit, 2NT is a minimum without support
+/// Over the fourth suit, 2NT is a semi-balanced minimum without support
 #[test]
 fn over_the_fourth_suit_two_notrump_is_a_minimum() {
-    assert_eq!(choose("1D P 1H P 2C P 2S P", "2.32.AQJ32.KJ432"), "2NT");
+    assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.K3.Q8432.A432"), "2NT");
+    assert_eq!(choose("1D P 1H P 2C P 2S P", "2.32.AQJ32.KJ432"), "3♦"); // a singleton: the minor
 }
