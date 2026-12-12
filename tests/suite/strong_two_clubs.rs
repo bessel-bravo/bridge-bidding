@@ -1,27 +1,45 @@
-//! The strong 2♣ opening, uncontested: responses, opener's rebids, and the
-//! generic continuations that take over.
+//! The strong 2♣ opening, uncontested: control responses, opener's rebids,
+//! and the generic continuations that take over.
 
 use crate::common::*;
-
-
+use bridge_bidding::abstractions::state::Layer;
+use bridge_bidding::system::calls;
+use contract_bridge::auction::Call;
 
 #[test]
-fn responder_waits_without_a_positive() {
-    assert_eq!(choose("2C P", "8765.432.J32.432"), "2♦"); // 1 HCP
-    assert_eq!(choose("2C P", "K8765.432.Q32.32"), "2♦"); // 5 HCP: under 2 controls
-    assert_eq!(choose("2C P", "AK2.Q32.J432.432"), "2♦"); // balanced positive
-    assert_eq!(choose("2C P", "AK32.K432.Q432.2"), "2♦"); // 4-4-4-1: no five-card suit
+fn responder_shows_controls() {
+    assert_eq!(choose("2C P", "8765.432.J32.432"), "2♦"); // none
+    assert_eq!(choose("2C P", "K8765.432.Q32.32"), "2♦"); // one: a king
+    assert_eq!(choose("2C P", "QJ765.QJ2.QJ2.Q2"), "2♦"); // 11 HCP, no controls
+    assert_eq!(choose("2C P", "2.A5432.5432.432"), "2♥"); // an ace
+    assert_eq!(choose("2C P", "K2.K5432.5432.32"), "2♥"); // two kings
+    assert_eq!(choose("2C P", "AK2.Q32.J432.432"), "2♠"); // three, balanced
+    assert_eq!(choose("2C P", "AK32.K432.Q432.2"), "2NT"); // four, 4-4-4-1
+    assert_eq!(choose("2C P", "A2.A5432.5432.32"), "2NT"); // two aces
+    assert_eq!(choose("2C P", "AK2.K32.K432.432"), "3♣"); // five
+    assert_eq!(choose("2C P", "AK2.AK2.A432.432"), "3♣"); // eight
 }
 
 #[test]
-fn responder_shows_a_positive_suit() {
-    assert_eq!(choose("2C P", "2.AK432.Q432.432"), "2♥");
-    assert_eq!(choose("2C P", "KQ432.A2.5432.32"), "2♠");
-    assert_eq!(choose("2C P", "2.432.A32.KQ5432"), "3♣");
-    assert_eq!(choose("2C P", "2.432.KQ5432.A32"), "3♦");
-    assert_eq!(choose("2C P", "2.32.KQ432.A5432"), "2NT"); // 5-5 minors
-    assert_eq!(choose("2C P", "2.AK432.Q5432.32"), "2♥"); // 5-5: the higher
-    assert_eq!(choose("2C P", "2.AK432.Q76543.3"), "3♦"); // 6-5: the longer
+fn only_responders_first_bid_is_in_the_controls_layer() {
+    let layer = |auction: &str| compiled().system.positions.iter().find(|p| p.auction == calls(auction)).unwrap().layer;
+    assert_eq!(layer("2C P"), Layer::Controls);
+    // The responses keep the line there for the opponents' call only:
+    // theirs read no controls, so opener rebids in the base.
+    assert_eq!(layer("2C P 2H P"), Layer::Base);
+    assert_eq!(layer(""), Layer::Base);
+    assert_eq!(layer("1C P"), Layer::Base);
+    assert_eq!(layer("2C P 2D P 2H P"), Layer::Base);
+    // Every position in the layer is responder's first bid or the
+    // opponents' call after it, in any seat.
+    let long: Vec<String> = compiled()
+        .system
+        .positions
+        .iter()
+        .filter(|p| p.layer == Layer::Controls && p.auction.iter().skip_while(|c| **c == Call::Pass).count() > 3)
+        .map(|p| format!("{:?}", p.auction))
+        .collect();
+    assert!(long.is_empty(), "{long:?}");
 }
 
 #[test]
@@ -45,7 +63,7 @@ fn over_two_notrump_the_notrump_system_is_on() {
 }
 
 #[test]
-fn a_major_fit_is_confirmed_then_game_or_the_ask() {
+fn a_major_fit_is_confirmed_then_game() {
     // Three hearts opposite five: confirmed below game.
     assert_eq!(choose("2C P 2D P 2H P", "432.Q32.5432.432"), "3♥");
     // No fit: 3NT.
@@ -55,10 +73,12 @@ fn a_major_fit_is_confirmed_then_game_or_the_ask() {
 }
 
 #[test]
-fn opener_raises_a_positive_and_responder_asks() {
-    assert_eq!(choose("2C P 2H P", "A2.KQ3.AKJ32.AK2"), "3♥"); // fit
+fn opener_shows_a_suit_over_a_control_response() {
     assert_eq!(choose("2C P 2H P", "AKQ32.2.AKJ3.AK2"), "2♠");
     assert_eq!(choose("2C P 2H P", "AK.2.AKQJ32.AQ32"), "3♦");
-    // 7+ opposite 22+ is 29: responder with a key card asks.
-    assert_eq!(choose("2C P 2H P 3H P", "2.AK432.Q432.432"), "4NT");
+    assert_eq!(choose("2C P 2S P", "A2.AKQ32.AKJ3.K2"), "3♥");
+    assert_eq!(choose("2C P 2H P", "KQ2.KQ3.AKJ2.AK2"), "2NT"); // nothing to show
+    assert_eq!(choose("2C P 2N P", "KQ2.KQ3.AKJ2.AK2"), "3NT");
+    // Clubs over 3♣ would pass 3NT: notrump instead.
+    assert_eq!(choose("2C P 3C P", "A2.K2.KQ2.AKQJ32"), "3NT");
 }

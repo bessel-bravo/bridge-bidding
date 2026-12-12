@@ -191,12 +191,16 @@ fn bids(
     }
     let view = view_of(authored, calls, universe, shown, history);
     let bar = authored.game_bar(&view);
-    // Nodes reading key cards bind only in the key-card layer.
-    let base = universe.layer_of() == Layer::Base;
+    // Nodes reading key cards bind only in the key-card layer, and nodes
+    // reading controls only in the controls layer.
+    let layer = universe.layer_of();
+    let key_cards = matches!(layer, Layer::KeyCards(_));
+    let controls = layer == Layer::Controls;
     authored
         .nodes
         .iter()
-        .filter(|node| !(base && node.reads_key_cards()))
+        .filter(|node| key_cards || !node.reads_key_cards())
+        .filter(|node| controls || !node.reads_controls())
         .filter(|node| node.is_available(&view))
         .filter(|node| !node.is_preemptive() || authored.adjustments.preempt_allowed(&view))
         .flat_map(|node| node.bind(&view, &auction, &authored.adjustments))
@@ -489,9 +493,10 @@ impl Compiler<'_> {
     }
 
     /// The knowledge and layer to compile this point in: lifted to the
-    /// key-card layer if a node reading key cards is on offer here
+    /// key-card layer if a node reading key cards is on offer here, or to
+    /// the controls layer if one reading controls is
     fn enter(&self, calls: &[Call], knowledge: [StateSet; 4], layer: Layer) -> ([StateSet; 4], Layer) {
-        if layer != Layer::Base || !self.authored.nodes.iter().any(GenericNode::reads_key_cards) {
+        if layer != Layer::Base || !self.authored.nodes.iter().any(GenericNode::reads_a_layer) {
             return (knowledge, layer);
         }
         let mut auction = Auction::new();
@@ -499,12 +504,16 @@ impl Compiler<'_> {
             return (knowledge, layer);
         }
         let view = view_of(self.authored, calls, self.universe, &knowledge, self.history(calls));
-        let needed = self.authored.nodes.iter().any(|node| node.reads_key_cards() && node.is_available(&view));
-        // The layer of the major agreed: key cards are for trumps.
-        let Some(trumps) = view.agreed_major().filter(|_| needed) else {
-            return (knowledge, layer);
+        let needs = |reads: fn(&GenericNode) -> bool| self.authored.nodes.iter().any(|node| reads(node) && node.is_available(&view));
+        let to = if needs(GenericNode::reads_controls) {
+            Layer::Controls
+        } else {
+            // The layer of the major agreed: key cards are for trumps.
+            match view.agreed_major().filter(|_| needs(GenericNode::reads_key_cards)) {
+                Some(trumps) => Layer::KeyCards(trumps),
+                None => return (knowledge, layer),
+            }
         };
-        let to = Layer::KeyCards(trumps);
         let mut lifted = knowledge.map(|set| self.universe.convert(&set, Layer::Base, to));
         self.universe.layer(to).within_deal(&mut lifted);
         (lifted, to)
@@ -514,7 +523,7 @@ impl Compiler<'_> {
     fn lengths(&mut self, layer: Layer) -> Vec<(Suit, u8, StateSet)> {
         match layer {
             Layer::Base => self.lengths.clone(),
-            Layer::KeyCards(_) => {
+            Layer::KeyCards(_) | Layer::Controls => {
                 let universe = self.universe;
                 self.key_card_lengths.entry(layer).or_insert_with(|| length_sets(universe.layer(layer))).clone()
             }
@@ -676,11 +685,16 @@ impl Compiler<'_> {
         // lines don't pay for the layer.  The cost: a call there proves
         // something about key cards (a 4♠ that didn't ask holds none), which
         // the base forgets, so a few lines below it no deal reaches.
+        // Likewise in the controls layer, for the nodes reading controls.
+        let reads = |node: &GenericNode| match layer {
+            Layer::Base => false,
+            Layer::KeyCards(_) => node.reads_key_cards(),
+            Layer::Controls => node.reads_controls(),
+        };
         let keeps = |rule: &Rule| {
-            layer != Layer::Base
-                && rule.origin.as_deref().is_some_and(|origin| {
-                    self.authored.nodes.iter().any(|node| node.reads_key_cards() && super::origin_includes(origin, &node.name))
-                })
+            rule.origin.as_deref().is_some_and(|origin| {
+                self.authored.nodes.iter().any(|node| reads(node) && super::origin_includes(origin, &node.name))
+            })
         };
         let leads_into: Vec<Layer> =
             rules.iter().map(|rule| if keeps(rule) { layer } else { Layer::Base }).collect();

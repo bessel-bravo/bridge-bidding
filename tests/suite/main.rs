@@ -7,6 +7,7 @@ mod cli;
 mod common;
 mod competition;
 mod consistency;
+mod controls;
 mod escapes;
 mod game_lines;
 mod jacoby;

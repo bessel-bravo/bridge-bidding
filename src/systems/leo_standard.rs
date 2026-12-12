@@ -41,7 +41,7 @@ pub fn authored() -> Authored {
     .with(notrump_games::package(&bands))
     .with(two_over_one::package(&bands))
     .with(passed_hand::package(&bands))
-    .with(strong_two_clubs::package(&strong_two_clubs::Params::default()))
+    .with(strong_two_clubs::package())
     .with(continuations::package(&notrump))
     .with(weak_twos::responses::package(&weak))
     .with(preempts::package())

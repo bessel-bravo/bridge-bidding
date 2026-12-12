@@ -3,7 +3,7 @@
 use super::abstraction::Abstraction;
 use super::fit::length_thresholds;
 use super::private::{ShapeClass, is_second_suited};
-use super::state::{MAX_POINTS, STOPPER_SUITS};
+use super::state::{MAX_POINTS, STOPPER_SUITS, SuitControl};
 use crate::constraint::{Pred, any, named};
 use contract_bridge::Suit;
 use core::fmt;
@@ -237,6 +237,46 @@ pub fn key_cards(trumps: Suit, counts: &[u8]) -> Pred {
 #[must_use]
 pub fn trump_queen(trumps: Suit) -> Pred {
     Pred::classes(trump_queen_abstraction(trumps), vec![1], format!("{trumps}Q"))
+}
+
+/// Controls (A=2, K=1), 0-12, in the controls layer only: base states
+/// aren't classified
+#[must_use]
+pub fn controls_abstraction() -> Arc<Abstraction> {
+    let classes = (0..=12).map(|count| format!("{count} controls")).collect();
+    Arc::new(Abstraction::scoped("controls", classes, crate::constraint::always(), |state| {
+        state.control_count().map(usize::from)
+    }))
+}
+
+/// This many controls (A=2, K=1), any of `counts`
+#[must_use]
+pub fn controls(counts: impl IntoIterator<Item = u8>) -> Pred {
+    let counts: Vec<u8> = counts.into_iter().collect();
+    let label = format!("{} controls", counts.iter().map(ToString::to_string).collect::<Vec<_>>().join(" or "));
+    Pred::classes(controls_abstraction(), counts.iter().map(|count| usize::from(*count)).collect(), label)
+}
+
+/// How well a suit is controlled (none, second round, first round), in the
+/// controls layer only
+#[must_use]
+pub fn suit_control_abstraction(suit: Suit) -> Arc<Abstraction> {
+    let classes = vec![format!("no {suit} control"), format!("{suit} second-round control"), format!("{suit} first-round control")];
+    Arc::new(Abstraction::scoped(format!("{suit} control"), classes, crate::constraint::always(), move |state| {
+        state.suit_control(suit).map(|control| control as usize)
+    }))
+}
+
+/// At least this control of a suit: first round (the ace or a void), or
+/// second (also the king or a singleton)
+#[must_use]
+pub fn suit_control(suit: Suit, at_least: SuitControl) -> Pred {
+    let classes = [SuitControl::Second, SuitControl::First].into_iter().filter(|c| *c >= at_least).map(|c| c as usize).collect();
+    let label = match at_least {
+        SuitControl::First => format!("{suit} first-round control"),
+        _ => format!("{suit} second-round control"),
+    };
+    Pred::classes(suit_control_abstraction(suit), classes, label)
 }
 
 /// A shape kind

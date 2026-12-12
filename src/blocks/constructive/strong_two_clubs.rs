@@ -1,19 +1,32 @@
-//! After the strong 2♣ opening, uncontested (agreed 2026-12-11).
+//! After the strong 2♣ opening, uncontested (agreed 2026-12-11; control
+//! responses 2026-12-12).
 //!
-//! Responder's first bid:
+//! Responder's first bid shows controls (A=2, K=1), step by step:
 //!
-//! - **2♦**: waiting.  Anything without a positive: under 2 controls, any
-//!   balanced hand, and the unbalanced positives with no five-card suit
-//!   (4-4-4-1, say).
-//! - **2NT**: 5-5 in the minors, positive.
-//! - **2♥, 2♠, 3♣, 3♦**: five or more, positive.  With two, the longer, then
-//!   the higher-ranking.
+//! | Bid | Controls | Meaning |
+//! |-----|----------|---------|
+//! | 2♦  | 0-1      | waiting / negative, one round forcing |
+//! | 2♥  | 2        | positive, game forcing |
+//! | 2♠  | 3        | positive, game forcing |
+//! | 2NT | 4        | positive, game forcing |
+//! | 3♣  | 5+       | positive, game forcing |
 //!
-//! "Positive" is meant as 2+ controls (A=2, K=1), but the hidden base
-//! records no controls: only the key-card layer knows the aces, and it knows
-//! one major's king.  So it's stood in for by HCP ([`Params::positive`],
-//! 7+: an ace and a king, the fewest HCP that make two controls with
-//! something else).  TODO: a controls layer, like the key-card one.
+//! Every response is artificial: none shows a suit, and shape plays no
+//! part.  The controls are read from the controls layer
+//! ([`Layer::Controls`](crate::abstractions::state::Layer::Controls)),
+//! entered only at responder's first bid (every node here that reads it is
+//! on offer only there), so no other position pays for it.  The responses'
+//! calls keep the line in the layer, as the key-card ask's do, but only to
+//! the next player: the opponents' calls there read no controls, so they go
+//! back to the base, and opener rebids there.
+//!
+//! These replace the natural positives (2♥/2♠/3♣/3♦ with five, 2NT with
+//! both minors, a positive standing in as 7+ HCP).  The two can't share the
+//! 2♥-3♣ bids, and the control steps are the cleaner of the two: they
+//! partition every hand by one fact, with no shape exceptions (4-4-4-1 and
+//! balanced positives, both waiting before), and they are what slam
+//! decisions opposite a 22+ hand turn on.  Responder's suit comes later
+//! (TODO: responder's own suit after opener's rebid).
 //!
 //! Opener over 2♦, the first that applies:
 //!
@@ -25,20 +38,20 @@
 //! 3. 3NT: every other hand.  TODO: clunky (a 4-4-4-1 or a 5-4 with a
 //!    five-card minor ends here); work it through with Leo.
 //!
-//! Opener over a positive (game forcing): raise with a fit, else a suit as
-//! over 2♦, else notrump at the cheapest level.
+//! Opener over a control response (game forcing): a suit as over 2♦, at the
+//! cheapest level, else notrump at the cheapest level.
 //!
 //! From there the generic continuations take over by what's been shown:
 //! responder confirms a major fit at the 3 level (the 2/1 node), the key-card
 //! ask follows a major agreed with 28 between us, and the generic games end
 //! every line (game values at 22, [`games::margin`](crate::blocks::games::margin)).
-//! TODO: cue bidding (no cue-bid nodes exist yet), responder's own suit
+//! TODO: cue bidding (no cue-bid nodes exist yet; the controls layer records
+//! first- and second-round control per suit for it), responder's own suit
 //! after opener's, and opener's sixth card after 3NT.
 
-use crate::abstractions::knowledge::fit;
 use crate::abstractions::private::ShapeClass;
-use crate::abstractions::vocabulary::{Points, at_least, longer, shape};
-use crate::constraint::{Pred, all, always, never, not};
+use crate::abstractions::vocabulary::{at_least, controls, shape};
+use crate::constraint::{Pred, always};
 use crate::system::author::{
     Authored, Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode, longest_then_higher,
 };
@@ -47,14 +60,16 @@ use crate::system::view::Role;
 use contract_bridge::{Strain, Suit};
 use super::openings::STRONG_TWO_CLUBS;
 
-/// Responder's waiting 2♦
+/// Responder's 2♦: 0-1 controls, waiting
 pub const WAITING: &str = "2♣: waiting 2♦";
-/// Responder's 2NT: both minors
-pub const MINORS: &str = "2♣: 2NT minors";
-/// Responder's 2♥ or 2♠
-pub const POSITIVE_MAJOR: &str = "2♣: positive major";
-/// Responder's 3♣ or 3♦
-pub const POSITIVE_MINOR: &str = "2♣: positive minor";
+/// Responder's 2♥: two controls
+pub const TWO_CONTROLS: &str = "2♣: 2♥ two controls";
+/// Responder's 2♠: three controls
+pub const THREE_CONTROLS: &str = "2♣: 2♠ three controls";
+/// Responder's 2NT: four controls
+pub const FOUR_CONTROLS: &str = "2♣: 2NT four controls";
+/// Responder's 3♣: five or more controls
+pub const FIVE_CONTROLS: &str = "2♣: 3♣ five+ controls";
 /// Opener's 2NT over 2♦: balanced, notrump system on
 pub const OPENER_NOTRUMP: &str = "2♣-2♦: 2NT";
 /// Opener's suit
@@ -63,86 +78,61 @@ pub const OPENER_SUIT: &str = "2♣: opener's suit";
 pub const OPENER_MINOR: &str = "2♣: opener's minor";
 /// Opener's 3NT over 2♦: everything else
 pub const OPENER_OTHER: &str = "2♣-2♦: 3NT";
-/// Opener raising a positive
-pub const OPENER_RAISE: &str = "2♣: raise the positive";
 /// Opener's notrump over a positive
 pub const OPENER_NOTRUMP_OVER_POSITIVE: &str = "2♣: notrump over a positive";
 
-/// Responder's positives
-const POSITIVES: [&str; 3] = [MINORS, POSITIVE_MAJOR, POSITIVE_MINOR];
+/// Responder's positives: two or more controls
+pub const POSITIVES: [&str; 4] = [TWO_CONTROLS, THREE_CONTROLS, FOUR_CONTROLS, FIVE_CONTROLS];
 
 /// Opener's rebids showing a suit: what responder confirms a fit in
 pub const OPENER_SUIT_REBIDS: [&str; 2] = [OPENER_SUIT, OPENER_MINOR];
-
-/// This block's parameters
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Params {
-    /// A positive response: stands in for 2+ controls
-    pub positive: Points,
-}
-
-impl Default for Params {
-    /// 7+ HCP
-    fn default() -> Self {
-        Self { positive: Points::from(7) }
-    }
-}
 
 fn responding() -> Available {
     after(Role::Responder, &[STRONG_TWO_CLUBS])
 }
 
-/// An unbalanced positive
-fn positive(params: &Params) -> Pred {
-    all(vec![params.positive.hands(), not(shape(ShapeClass::Balanced))])
+/// A control response: artificial, read in the controls layer
+fn control_response(name: &str, notes: &str, level: u8, strain: Strain, counts: impl IntoIterator<Item = u8>) -> FixedNode {
+    GenericNode::new(name)
+        .notes(notes)
+        .available(responding())
+        .bid(level, strain)
+        .when(controls(counts))
+        .artificial()
+        .controls()
 }
 
-/// 2♦: waiting, every hand without a positive
+/// 2♦: 0-1 controls, waiting
 #[must_use]
 pub fn waiting() -> FixedNode {
-    GenericNode::new(WAITING)
-        .notes("Waiting: under 2 controls, or balanced, or no five-card suit to show.")
-        .available(responding())
-        .bid(2, Strain::Diamonds)
-        .when(always())
+    control_response(WAITING, "Waiting: 0-1 controls (A=2, K=1). One round forcing.", 2, Strain::Diamonds, 0..=1)
         .forcing(Forcing::OneRound)
-        .artificial()
 }
 
-/// 2NT: 5-5 in the minors, positive
+/// 2♥: two controls
 #[must_use]
-pub fn minors(params: &Params) -> FixedNode {
-    GenericNode::new(MINORS)
-        .notes(format!("5-5 in the minors, {} HCP (standing in for 2+ controls).", params.positive))
-        .available(responding())
-        .bid(2, Strain::Notrump)
-        .when(all(vec![positive(params), at_least(Suit::Clubs, 5), at_least(Suit::Diamonds, 5)]))
-        .forcing(Forcing::Game)
-        .artificial()
-}
-
-fn positive_suit(name: &str, role: SuitRole, level: u8, params: &Params) -> SuitedNode {
-    let positive = positive(params);
-    GenericNode::new(name)
-        .notes(format!("Five or more, {} HCP (standing in for 2+ controls). Game forcing.", params.positive))
-        .available(responding())
-        .for_each_suit(role)
-        .bid(level, SUIT)
-        .when(move |suit| all(vec![positive.clone(), at_least(suit, 5)]))
-        .discriminate_suits(longest_then_higher())
+pub fn two_controls() -> FixedNode {
+    control_response(TWO_CONTROLS, "Two controls (A=2, K=1): an ace, or two kings. Game forcing.", 2, Strain::Hearts, [2])
         .forcing(Forcing::Game)
 }
 
-/// 2♥ or 2♠: five or more, positive
+/// 2♠: three controls
 #[must_use]
-pub fn positive_major(params: &Params) -> SuitedNode {
-    positive_suit(POSITIVE_MAJOR, SuitRole::Major, 2, params)
+pub fn three_controls() -> FixedNode {
+    control_response(THREE_CONTROLS, "Three controls (A=2, K=1). Game forcing.", 2, Strain::Spades, [3]).forcing(Forcing::Game)
 }
 
-/// 3♣ or 3♦: five or more, positive
+/// 2NT: four controls
 #[must_use]
-pub fn positive_minor(params: &Params) -> SuitedNode {
-    positive_suit(POSITIVE_MINOR, SuitRole::Minor, 3, params)
+pub fn four_controls() -> FixedNode {
+    control_response(FOUR_CONTROLS, "Four controls (A=2, K=1). Game forcing.", 2, Strain::Notrump, [4]).forcing(Forcing::Game)
+}
+
+/// 3♣: five or more controls
+#[must_use]
+pub fn five_controls() -> FixedNode {
+    control_response(FIVE_CONTROLS, "Five or more controls (A=2, K=1). Game forcing.", 3, Strain::Clubs, 5..=12)
+        .forcing(Forcing::Game)
 }
 
 // ---------------------------------------------------------------------------
@@ -160,7 +150,6 @@ fn over_positive() -> Available {
 fn showable(suit: Suit) -> Pred {
     at_least(suit, if matches!(suit, Suit::Hearts | Suit::Spades) { 5 } else { 6 })
 }
-
 /// 2NT over 2♦: balanced; the notrump system is on
 #[must_use]
 pub fn opener_notrump() -> FixedNode {
@@ -187,13 +176,13 @@ pub fn opener_suit() -> SuitedNode {
 
 /// Opener's minor, at the cheapest level: six or more
 ///
-/// Not over responder's positive minor, where it would go past 3NT to 4m
-/// with nothing after it (TODO: minor games).  A major comes first.
+/// Not over 3♣ (five+ controls), where clubs would go past 3NT to 4♣ with
+/// nothing after it (TODO: minor games).  A major comes first.
 #[must_use]
 pub fn opener_minor() -> SuitedNode {
     GenericNode::new(OPENER_MINOR)
         .notes("Six or more in a minor, at the cheapest level, below 3NT. Game forcing. A five-card major comes first.")
-        .available(over_waiting().or(after(Role::Opener, &[MINORS, POSITIVE_MAJOR])))
+        .available(over_waiting().or(after(Role::Opener, &[TWO_CONTROLS, THREE_CONTROLS, FOUR_CONTROLS])))
         .for_each_suit(SuitRole::Any)
         .within(SuitRole::Minor)
         .bid_cheapest(SUIT)
@@ -216,26 +205,11 @@ pub fn opener_other() -> FixedNode {
         .when(always())
 }
 
-/// Raise partner's positive: a proven fit
-#[must_use]
-pub fn opener_raise() -> SuitedNode {
-    GenericNode::new(OPENER_RAISE)
-        .notes("A fit in responder's major: raise it, cheapest. TODO: minor fits, once there are minor games.")
-        .available(over_positive())
-        .for_each_suit(SuitRole::Any)
-        // A minor raise goes past 3NT to 4m, where nothing reaches game.
-        .within(SuitRole::Major)
-        .bid_cheapest(SUIT)
-        .when(fit)
-        // An eight-card suit is a fit on its own: the longer.
-        .discriminate_suits(vec![SuitDiscriminator::longest()])
-}
-
-/// Notrump at the cheapest level over a positive: no fit, no suit to show
+/// Notrump at the cheapest level over a positive: no suit to show
 #[must_use]
 pub fn opener_notrump_over_positive() -> FixedNode {
     GenericNode::new(OPENER_NOTRUMP_OVER_POSITIVE)
-        .notes("No fit and no suit to show: notrump, cheapest.")
+        .notes("No suit to show: notrump, cheapest.")
         .available(over_positive())
         .bid_cheapest(Strain::Notrump)
         .when(always())
@@ -243,42 +217,37 @@ pub fn opener_notrump_over_positive() -> FixedNode {
 
 /// Every node here
 #[must_use]
-pub fn nodes(params: &Params) -> Vec<GenericNode> {
+pub fn nodes() -> Vec<GenericNode> {
     vec![
         waiting().into(),
-        minors(params).into(),
-        positive_major(params).into(),
-        positive_minor(params).into(),
+        two_controls().into(),
+        three_controls().into(),
+        four_controls().into(),
+        five_controls().into(),
         opener_notrump().into(),
         opener_suit().into(),
         opener_minor().into(),
         opener_other().into(),
-        opener_raise().into(),
         opener_notrump_over_positive().into(),
     ]
 }
 
 /// The choices between these nodes
+///
+/// The control responses partition every hand, so none is needed between
+/// them.
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::new("2♣ positive: the longest suit", &[POSITIVE_MAJOR, POSITIVE_MINOR], |x, y| {
-            match (x.suit(), y.suit()) {
-                (Some(x), Some(y)) => longer(x, y),
-                _ => never(),
-            }
-        }),
-        Discriminator::in_order(&[MINORS, POSITIVE_MAJOR, POSITIVE_MINOR, WAITING])
-            .named("2♣: both minors, then the higher suit, then waiting"),
         Discriminator::in_order(&[OPENER_NOTRUMP, OPENER_SUIT, OPENER_MINOR, OPENER_OTHER])
             .named("2♣-2♦: balanced, then a suit, then 3NT"),
-        Discriminator::in_order(&[OPENER_RAISE, OPENER_SUIT, OPENER_MINOR, OPENER_NOTRUMP_OVER_POSITIVE])
-            .named("2♣ positive: a fit, then a suit, then notrump"),
+        Discriminator::in_order(&[OPENER_SUIT, OPENER_MINOR, OPENER_NOTRUMP_OVER_POSITIVE])
+            .named("2♣ positive: a suit, then notrump"),
     ]
 }
 
 /// This block's nodes and discriminators, as a package
 #[must_use]
-pub fn package(params: &Params) -> Authored {
-    Authored::new(nodes(params), discriminators())
+pub fn package() -> Authored {
+    Authored::new(nodes(), discriminators())
 }

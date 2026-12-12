@@ -107,6 +107,65 @@ pub enum Layer {
     Base,
     /// The base, and the aces and this major's king and queen
     KeyCards(Suit),
+    /// The base, and each suit's ace and king: controls (A=2, K=1) and
+    /// first- and second-round control, for the strong 2♣ responses
+    Controls,
+}
+
+/// Each suit's ace and king, a bit per suit in [`Suit::ASC`] order, or
+/// unknown outside the controls layer
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Controls {
+    aces: u8,
+    kings: u8,
+}
+
+impl Controls {
+    /// Not recorded: every layer's states but the controls layer's
+    pub const UNKNOWN: Self = Self { aces: u8::MAX, kings: u8::MAX };
+
+    fn of(hand: Hand) -> Self {
+        let bits = |rank| Suit::ASC.iter().filter(|&&suit| hand[suit].contains(rank)).fold(0, |bits, &suit| bits | 1 << suit as u8);
+        Self { aces: bits(Rank::A), kings: bits(Rank::K) }
+    }
+
+    /// Whether these are recorded: a controls layer state, or a real hand
+    #[must_use]
+    pub const fn known(self) -> bool {
+        self.aces != u8::MAX
+    }
+
+    /// Controls: two an ace, one a king
+    #[must_use]
+    pub const fn count(self) -> u8 {
+        #[allow(clippy::cast_possible_truncation, reason = "at most four of each")]
+        let count = 2 * self.aces.count_ones() as u8 + self.kings.count_ones() as u8;
+        count
+    }
+
+    /// Whether the suit's ace is held
+    #[must_use]
+    pub const fn ace(self, suit: Suit) -> bool {
+        self.aces >> suit as u8 & 1 == 1
+    }
+
+    /// Whether the suit's king is held
+    #[must_use]
+    pub const fn king(self, suit: Suit) -> bool {
+        self.kings >> suit as u8 & 1 == 1
+    }
+}
+
+/// How well a hand controls a suit (agreed 2026-12-12): the first round
+/// with the ace or a void, the second with the king or a singleton
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SuitControl {
+    /// Neither
+    None,
+    /// The king or a singleton, without the ace or a void
+    Second,
+    /// The ace or a void
+    First,
 }
 
 /// The key cards a hand holds: how many aces, and the majors' kings and
@@ -191,6 +250,8 @@ pub struct HandState {
     upgrade: u8,
     /// Key cards, unknown in the base layer (last, so the base sorts as before)
     keys: Keys,
+    /// Each suit's ace and king, unknown outside the controls layer
+    controls: Controls,
 }
 
 impl HandState {
@@ -225,7 +286,7 @@ impl HandState {
                 suit_halves(lengths[suit as usize], honours, roles[suit as usize])
             })
             .sum();
-        Ok(Self { hcp, lengths, stoppers, upgrade: upgrade_of(halves), keys: Keys::of(hand) })
+        Ok(Self { hcp, lengths, stoppers, upgrade: upgrade_of(halves), keys: Keys::of(hand), controls: Controls::of(hand) })
     }
 
     /// Total points: HCP and the upgrade, which every bid reads
@@ -246,10 +307,10 @@ impl HandState {
         self.upgrade
     }
 
-    /// The same hand in the base layer: key cards forgotten
+    /// The same hand in the base layer: key cards and controls forgotten
     #[must_use]
     pub const fn base(&self) -> Self {
-        Self { keys: Keys::UNKNOWN, ..*self }
+        Self { keys: Keys::UNKNOWN, controls: Controls::UNKNOWN, ..*self }
     }
 
     /// The same hand as a layer records it: in a major's key-card layer,
@@ -260,12 +321,46 @@ impl HandState {
             Layer::Base => self.base(),
             Layer::KeyCards(trumps) => {
                 if !self.keys.known() {
-                    return *self;
+                    return Self { controls: Controls::UNKNOWN, ..*self };
                 }
                 let tracked = Keys::tracked_for(trumps);
-                Self { keys: Keys { aces: self.keys.aces, honours: self.keys.honours & tracked, tracked }, ..*self }
+                Self {
+                    keys: Keys { aces: self.keys.aces, honours: self.keys.honours & tracked, tracked },
+                    controls: Controls::UNKNOWN,
+                    ..*self
+                }
             }
+            Layer::Controls => Self { keys: Keys::UNKNOWN, ..*self },
         }
+    }
+
+    /// Each suit's ace and king, if recorded
+    #[must_use]
+    pub const fn controls(&self) -> Option<Controls> {
+        if self.controls.known() { Some(self.controls) } else { None }
+    }
+
+    /// Controls (A=2, K=1), if recorded
+    #[must_use]
+    pub const fn control_count(&self) -> Option<u8> {
+        if self.controls.known() { Some(self.controls.count()) } else { None }
+    }
+
+    /// How well this hand controls a suit, if recorded: first round with
+    /// the ace or a void, second with the king or a singleton
+    #[must_use]
+    pub const fn suit_control(&self, suit: Suit) -> Option<SuitControl> {
+        if !self.controls.known() {
+            return None;
+        }
+        let length = self.len(suit);
+        Some(if length == 0 || self.controls.ace(suit) {
+            SuitControl::First
+        } else if length == 1 || self.controls.king(suit) {
+            SuitControl::Second
+        } else {
+            SuitControl::None
+        })
     }
 
     /// The key cards, if recorded
@@ -340,6 +435,16 @@ impl fmt::Display for HandState {
                 }
             }
         }
+        if let Some(controls) = self.controls() {
+            write!(f, " {}c", controls.count())?;
+            for suit in Suit::DESC {
+                for (held, rank) in [(controls.ace(suit), "A"), (controls.king(suit), "K")] {
+                    if held {
+                        write!(f, " {rank}{suit}")?;
+                    }
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -381,8 +486,10 @@ pub struct Universe {
     layer: Layer,
     /// For the key-card layer: each state's base state, by index
     base_of: std::sync::Arc<Vec<u32>>,
-    /// For the base: its key-card layer, built the first time it's needed
+    /// For the base: its key-card layers, built the first time they're needed
     key_cards: KeyCardLayer,
+    /// For the base: its controls layer, built the first time it's needed
+    controls: ControlsLayer,
     class_sets: ClassSets,
     /// `hcp_at_most[h]`: the states with at most h HCP
     hcp_at_most: std::sync::Arc<Vec<StateSet>>,
@@ -393,6 +500,9 @@ pub struct Universe {
     /// In the key-card layer: the states with exactly n aces, and those
     /// holding each honour bit (by bit position)
     key_sets: std::sync::Arc<Option<([StateSet; 5], [StateSet; 4])>>,
+    /// In the controls layer: the states holding each ace, then each king
+    /// (by suit, [`Suit::ASC`] order)
+    control_sets: std::sync::Arc<Option<[StateSet; 8]>>,
 }
 
 /// The states in each class of each abstraction, worked out once per
@@ -434,6 +544,25 @@ impl PartialEq for KeyCardLayer {
 }
 
 impl Eq for KeyCardLayer {}
+
+/// The controls layer, built on first use and shared by clones
+#[derive(Default, Clone)]
+struct ControlsLayer(std::sync::Arc<std::sync::OnceLock<Universe>>);
+
+impl core::fmt::Debug for ControlsLayer {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("ControlsLayer")
+    }
+}
+
+/// A cache: every base builds the same layer
+impl PartialEq for ControlsLayer {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ControlsLayer {}
 
 /// Every 13-card split of lengths, in [`Suit::ASC`] order
 fn all_lengths() -> impl Iterator<Item = [u8; 4]> {
@@ -480,7 +609,7 @@ impl Universe {
             }
             let mut found: Vec<HandState> = partial
                 .into_iter()
-                .map(|(hcp, stoppers, halves)| HandState { hcp, lengths, stoppers, upgrade: upgrade_of(halves), keys: Keys::UNKNOWN })
+                .map(|(hcp, stoppers, halves)| HandState { hcp, lengths, stoppers, upgrade: upgrade_of(halves), keys: Keys::UNKNOWN, controls: Controls::UNKNOWN })
                 .collect();
             found.sort_unstable();
             found.dedup();
@@ -496,11 +625,13 @@ impl Universe {
             layer,
             base_of: std::sync::Arc::new(base_of),
             key_cards: KeyCardLayer::default(),
+            controls: ControlsLayer::default(),
             class_sets: ClassSets::default(),
             hcp_at_most: std::sync::Arc::default(),
             points_at_most: std::sync::Arc::default(),
             length_at_most: std::sync::Arc::default(),
             key_sets: std::sync::Arc::new(None),
+            control_sets: std::sync::Arc::new(None),
         };
         universe.hcp_at_most = std::sync::Arc::new((0..=40).map(|hcp| universe.set_where(|state| state.hcp <= hcp)).collect());
         universe.points_at_most =
@@ -515,6 +646,13 @@ impl Universe {
                 universe.set_where(|state| state.keys().is_some_and(|keys| keys.honours >> bit & 1 == 1))
             });
             universe.key_sets = std::sync::Arc::new(Some((aces, honours)));
+        }
+        if layer == Layer::Controls {
+            let sets = core::array::from_fn(|bit| {
+                let suit = Suit::ASC[bit % 4];
+                universe.set_where(|state| state.controls().is_some_and(|c| if bit < 4 { c.ace(suit) } else { c.king(suit) }))
+            });
+            universe.control_sets = std::sync::Arc::new(Some(sets));
         }
         universe
     }
@@ -543,7 +681,54 @@ impl Universe {
                 let slot = usize::from(trumps == Suit::Spades);
                 self.key_cards.0[slot].get_or_init(|| self.build_key_cards(trumps))
             }
+            Layer::Controls => self.controls.0.get_or_init(|| self.build_controls()),
         }
+    }
+
+    /// Every controls state: each base state with every holding of the
+    /// four aces and kings
+    fn build_controls(&self) -> Self {
+        let mut states = Vec::new();
+        for lengths in all_lengths() {
+            let roles = roles(lengths);
+            // (hcp, stoppers, upgrade half points capped, aces, kings) so far
+            let mut partial: Vec<(u8, u8, u8, u8, u8)> = vec![(0, 0, 0, 0, 0)];
+            for suit in Suit::ASC {
+                let holdings = suit_holdings(lengths[suit as usize], STOPPER_SUITS.contains(&suit), roles[suit as usize]);
+                let bit = 1 << suit as u8;
+                let mut next: Vec<(u8, u8, u8, u8, u8)> = partial
+                    .iter()
+                    .flat_map(|&(hcp, stoppers, halves, aces, kings)| {
+                        holdings.iter().map(move |&(points, stop, more, ace, king, _)| {
+                            (
+                                hcp + points,
+                                stoppers | u8::from(stop) << suit as u8,
+                                (halves + more).min(MAX_HALVES),
+                                if ace { aces | bit } else { aces },
+                                if king { kings | bit } else { kings },
+                            )
+                        })
+                    })
+                    .collect();
+                next.sort_unstable();
+                next.dedup();
+                partial = next;
+            }
+            states.extend(partial.into_iter().map(|(hcp, stoppers, halves, aces, kings)| HandState {
+                hcp,
+                lengths,
+                stoppers,
+                upgrade: upgrade_of(halves),
+                keys: Keys::UNKNOWN,
+                controls: Controls { aces, kings },
+            }));
+        }
+        states.sort_unstable();
+        states.dedup();
+        #[allow(clippy::cast_possible_truncation, reason = "the base has fewer than 2^32 states")]
+        let base_of =
+            states.iter().map(|state| self.index(&state.base()).expect("every controls state refines a base one") as u32).collect();
+        Self::of_states(states, Layer::Controls, base_of)
     }
 
     /// Every key-card state for a major as trumps: each base state with
@@ -591,6 +776,7 @@ impl Universe {
                 stoppers,
                 upgrade: upgrade_of(halves),
                 keys: Keys { aces, honours, tracked },
+                controls: Controls::UNKNOWN,
             }));
         }
         states.sort_unstable();
@@ -768,6 +954,9 @@ impl Universe {
             if let Layer::KeyCards(trumps) = self.layer {
                 changed |= self.within_key_cards(knowledge, Keys::tracked_for(trumps));
             }
+            if let Some(cards) = self.control_sets.as_ref() {
+                changed |= within_cards(knowledge, cards);
+            }
             if !changed {
                 return;
             }
@@ -854,6 +1043,45 @@ impl Universe {
             .collect();
         Some(Summary { points, hcp, lengths, shapes })
     }
+}
+
+/// The controls layer's part of [`Universe::within_deal`]: each ace and
+/// king in exactly one hand
+fn within_cards(knowledge: &mut [StateSet; 4], cards: &[StateSet]) -> bool {
+    // Per seat: the cards every hand holds, and the cards some hand holds
+    let summary: Vec<Option<(u32, u32)>> = knowledge
+        .iter()
+        .map(|hands| {
+            if hands.is_empty() {
+                return None;
+            }
+            let all = (0..cards.len()).filter(|bit| hands.is_subset(&cards[*bit])).fold(0, |bits, bit| bits | 1 << bit);
+            let any = (0..cards.len()).filter(|bit| hands.intersects(&cards[*bit])).fold(0, |bits, bit| bits | 1 << bit);
+            Some((all, any))
+        })
+        .collect();
+    let mut changed = false;
+    for (seat, hands) in knowledge.iter_mut().enumerate() {
+        let others: Vec<(u32, u32)> = (0..4).filter(|other| *other != seat).filter_map(|other| summary[other]).collect();
+        if others.len() < 3 {
+            continue;
+        }
+        let held_elsewhere = others.iter().fold(0, |bits, other| bits | other.0);
+        let possible_elsewhere = others.iter().fold(0, |bits, other| bits | other.1);
+        let mut kept = hands.clone();
+        for (bit, holding) in cards.iter().enumerate() {
+            if held_elsewhere >> bit & 1 == 1 {
+                kept = kept.minus(holding);
+            } else if possible_elsewhere >> bit & 1 == 0 {
+                kept = kept.and(holding);
+            }
+        }
+        if kept != *hands {
+            *hands = kept;
+            changed = true;
+        }
+    }
+    changed
 }
 
 fn bounds(values: impl Iterator<Item = u8>) -> Option<(u8, u8)> {
@@ -1118,22 +1346,22 @@ mod tests {
     #[test]
     fn impossible_states_are_excluded() {
         let universe = Universe::new();
-        let state = |hcp, lengths| universe.index(&HandState { hcp, lengths, stoppers: 0, upgrade: 0, keys: Keys::UNKNOWN });
+        let state = |hcp, lengths| universe.index(&HandState { hcp, lengths, stoppers: 0, upgrade: 0, keys: Keys::UNKNOWN, controls: Controls::UNKNOWN });
 
         // 13 spades are all four honors (and three voids, the most upgrade),
         // and 37 HCP needs a 4-3-3-3.
-        let solid = |upgrade| universe.index(&HandState { hcp: 10, lengths: [0, 0, 0, 13], stoppers: 0, upgrade, keys: Keys::UNKNOWN });
+        let solid = |upgrade| universe.index(&HandState { hcp: 10, lengths: [0, 0, 0, 13], stoppers: 0, upgrade, keys: Keys::UNKNOWN, controls: Controls::UNKNOWN });
         assert!(solid(3).is_some());
         assert!(solid(2).is_none());
         assert!(state(11, [0, 0, 0, 13]).is_none());
         assert!(state(9, [0, 0, 0, 13]).is_none());
         // Three hearts holding AKQ stop them.
         assert!(state(37, [3, 3, 3, 4]).is_none());
-        assert!(universe.index(&HandState { hcp: 37, lengths: [3, 3, 3, 4], stoppers: 1 << Suit::Hearts as u8, upgrade: 0, keys: Keys::UNKNOWN }).is_some());
+        assert!(universe.index(&HandState { hcp: 37, lengths: [3, 3, 3, 4], stoppers: 1 << Suit::Hearts as u8, upgrade: 0, keys: Keys::UNKNOWN, controls: Controls::UNKNOWN }).is_some());
         assert!(state(37, [2, 3, 4, 4]).is_none());
 
         // A singleton spade stopper is the ace: 4 HCP at least.
-        let stopped = |hcp, lengths| universe.index(&HandState { hcp, lengths, stoppers: 1 << Suit::Spades as u8, upgrade: 0, keys: Keys::UNKNOWN });
+        let stopped = |hcp, lengths| universe.index(&HandState { hcp, lengths, stoppers: 1 << Suit::Spades as u8, upgrade: 0, keys: Keys::UNKNOWN, controls: Controls::UNKNOWN });
         assert!(stopped(4, [4, 4, 4, 1]).is_some());
         assert!(stopped(3, [4, 4, 4, 1]).is_none());
         assert!(state(4, [4, 4, 4, 1]).is_some());

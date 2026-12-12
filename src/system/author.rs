@@ -436,6 +436,9 @@ struct Extra {
     /// Reads the key-card layer: compiled there, and its calls keep the
     /// line there
     key_cards: bool,
+    /// Reads the controls layer: compiled there, and its calls keep the
+    /// line there
+    controls: bool,
     /// What a pass node's pass means
     pass_kind: Option<PassKind>,
     /// Only names the pass where no bid is on offer
@@ -580,6 +583,18 @@ impl GenericNode {
     #[must_use]
     pub const fn reads_key_cards(&self) -> bool {
         self.extra.key_cards
+    }
+
+    /// Whether this node reads the controls layer
+    #[must_use]
+    pub const fn reads_controls(&self) -> bool {
+        self.extra.controls
+    }
+
+    /// Whether this node reads a layer above the base
+    #[must_use]
+    pub const fn reads_a_layer(&self) -> bool {
+        self.extra.key_cards || self.extra.controls
     }
 
     /// What this node's pass means, if it passes
@@ -1033,6 +1048,14 @@ impl<B: Binding> SuitedNode<B> {
         self.extra.key_cards = true;
         self
     }
+
+    /// Reads controls (the controls layer): positions where it's on offer
+    /// are compiled in that layer, and its calls keep the line there
+    #[must_use]
+    pub const fn controls(mut self) -> Self {
+        self.extra.controls = true;
+        self
+    }
 }
 
 impl FixedNode {
@@ -1178,6 +1201,14 @@ impl FixedNode {
     #[must_use]
     pub const fn key_cards(mut self) -> Self {
         self.extra.key_cards = true;
+        self
+    }
+
+    /// Reads controls (the controls layer): positions where it's on offer
+    /// are compiled in that layer, and its calls keep the line there
+    #[must_use]
+    pub const fn controls(mut self) -> Self {
+        self.extra.controls = true;
         self
     }
 
