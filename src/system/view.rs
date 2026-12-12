@@ -447,6 +447,16 @@ impl<'a> AuctionView<'a> {
         self.opening_index.map_or(&[], |index| &self.auction[index..])
     }
 
+    /// Whether I or partner has made this bid
+    #[must_use]
+    pub fn our_side_bid(&self, bid: Bid) -> bool {
+        let mine = self.calls % 4;
+        self.auction
+            .iter()
+            .enumerate()
+            .any(|(index, call)| index % 2 == mine % 2 && *call == Call::Bid(bid))
+    }
+
     /// Whether the latest bid was the opponents'
     #[must_use]
     pub fn their_contract(&self) -> bool {
