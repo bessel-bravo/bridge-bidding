@@ -13,7 +13,7 @@ use bridge_bidding::system::compile::{Compiled, compile};
 use bridge_bidding::system::flatten::flatten;
 use bridge_bidding::blocks::constructive::openings as opening;
 use bridge_bidding::system::available::{Available, call_count, role, shows};
-use bridge_bidding::system::view::{Role, Who};
+use bridge_bidding::system::view::{Role, Stage, Who};
 use bridge_bidding::system::{System, calls};
 use contract_bridge::{Strain, Suit};
 use contract_bridge::auction::Call;
@@ -32,7 +32,7 @@ fn first_seat() -> Available {
 
 /// A notrump node at the first seat, for building small systems
 fn notrump(name: &str, level: u8, hcp_range: core::ops::RangeInclusive<u8>) -> GenericNode {
-    GenericNode::new(name)
+    GenericNode::new(name).stage(Stage::Opening)
         .available(first_seat())
         .bid(level, Strain::Notrump)
         .when(points(hcp_range))
@@ -199,7 +199,7 @@ fn a_discriminator_between_nodes_that_never_meet_is_unused() {
 
 #[test]
 fn a_node_never_available_is_reported() {
-    let nowhere: GenericNode = GenericNode::new("nowhere").bid(1, Strain::Notrump).when(points(12..)).into();
+    let nowhere: GenericNode = GenericNode::new("nowhere").stage(Stage::Opening).bid(1, Strain::Notrump).when(points(12..)).into();
     let authored = Authored::new(vec![notrump("somewhere", 1, 0..=37), nowhere], Vec::new());
     let (compiled, _) = compiled(&authored);
 
@@ -213,7 +213,7 @@ fn a_node_never_available_is_reported() {
 #[test]
 fn a_node_that_can_never_fire_is_reported_once() {
     // Passed hands can't hold 12+, so this fires at the first seat but not later.
-    let late: GenericNode = GenericNode::new("passed hand opens")
+    let late: GenericNode = GenericNode::new("passed hand opens").stage(Stage::Opening)
         .available(role(Role::Unopened).and(!call_count(0)))
         .bid(1, Strain::Notrump)
         .when(points(12..))
@@ -229,7 +229,7 @@ fn a_node_that_can_never_fire_is_reported_once() {
 fn suit_discriminators_decide_within_a_node() {
     let suited = |discriminators| -> Authored {
         Authored::new(vec![
-                GenericNode::new("any suit")
+                GenericNode::new("any suit").stage(Stage::Opening)
                     .available(first_seat())
                     .for_each_suit(SuitRole::Any)
                     .bid(1, SUIT)
@@ -253,7 +253,7 @@ fn suit_discriminators_decide_within_a_node() {
 
 #[test]
 fn a_node_can_bid_a_fixed_suit() {
-    let strong: GenericNode = GenericNode::new("strong two clubs")
+    let strong: GenericNode = GenericNode::new("strong two clubs").stage(Stage::Opening)
         .available(first_seat())
         .bid(2, Strain::Clubs)
         .when(points(22..))
@@ -269,7 +269,7 @@ fn a_node_can_bid_a_fixed_suit() {
 
 #[test]
 fn a_generic_node_binds_one_bid_per_suit() {
-    let raise: GenericNode = GenericNode::new("game in a major")
+    let raise: GenericNode = GenericNode::new("game in a major").stage(Stage::Opening)
         .available(first_seat())
         .for_each_suit(SuitRole::Major)
         .bid(4, SUIT)
@@ -285,7 +285,7 @@ fn a_generic_node_binds_one_bid_per_suit() {
 #[test]
 fn availability_reads_what_partner_has_proved() {
     // Public: partner proved 3+ diamonds.  Private: this hand's strength and support.
-    let raise: GenericNode = GenericNode::new("diamond raise")
+    let raise: GenericNode = GenericNode::new("diamond raise").stage(Stage::Responding)
         .available(role(Role::Responder).and(shows(Who::Partner, at_least(Suit::Diamonds, 3))))
         .bid(3, Strain::Diamonds)
         .when(all(vec![points(10..=12), at_least(Suit::Diamonds, 4)]))
@@ -407,7 +407,7 @@ fn flat_conditions_are_in_core_terms_and_end_in_else() {
 fn a_discriminator_can_read_forcing() {
     use bridge_bidding::system::author::{Forcing, forcing};
     let node = |name: &str, level: u8| {
-        GenericNode::new(name).available(role(Role::Unopened)).bid(level, Strain::Notrump).when(points(20..))
+        GenericNode::new(name).stage(Stage::Opening).available(role(Role::Unopened)).bid(level, Strain::Notrump).when(points(20..))
     };
     let authored = Authored::new(vec![
             node("quiet", 2).into(),

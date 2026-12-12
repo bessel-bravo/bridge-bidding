@@ -9,6 +9,7 @@
 //! minimum signs off in 3 of opener's major without them.  Opposite a maximum
 //! 15+ is always game values; opposite a minimum it takes 18 (24 combined).
 
+use crate::system::view::Stage;
 use crate::system::available::after;
 use crate::abstractions::vocabulary::at_least;
 use crate::abstractions::knowledge::game_values;
@@ -46,6 +47,7 @@ pub const FIVE_FOUR_MINIMUM: &str = "five-four ask: minimum";
 /// and game: "16 or fewer" left a 17 passing the artificial 3♣ (game takes 18).
 fn multi_sign_off(name: &str, answer: &str, strain: Strain) -> FixedNode {
     GenericNode::new(name)
+        .stage(Stage::Continuation)
         .notes("Without game values: 3 of opener's major, never a pass of the artificial answer.")
         .available(after(Role::Responder, &[answer]))
         .bid(3, strain)
@@ -59,6 +61,7 @@ fn multi_sign_off(name: &str, answer: &str, strain: Strain) -> FixedNode {
 #[must_use]
 pub fn five_four_ask(params: &Params) -> FixedNode {
     GenericNode::new(FIVE_FOUR_ASK)
+        .stage(Stage::Responding)
         .notes(format!("{} HCP: game curious. Opener shows a minimum's side suit, or a maximum.", params.ask))
         .available(role(Role::Responder).and(opening_was(WEAK_FIVE_FOUR)).and(!has_bid(Who::Me)))
         .bid(2, Strain::Notrump)
@@ -76,6 +79,7 @@ fn after_five_four_ask() -> Available {
 pub fn five_four_minimum(params: &Params) -> SuitedNode {
     let minimum = params.minimum;
     GenericNode::new(FIVE_FOUR_MINIMUM)
+        .stage(Stage::Continuation)
         .notes(format!("{minimum} HCP: the four-card side suit."))
         .available(after_five_four_ask())
         .for_each_suit(SuitRole::Unbid)
@@ -89,6 +93,7 @@ pub fn five_four_minimum(params: &Params) -> SuitedNode {
 pub fn five_four_maximum(params: &Params) -> SuitedNode {
     let maximum = params.maximum;
     GenericNode::new(FIVE_FOUR_MAXIMUM)
+        .stage(Stage::Continuation)
         .notes(format!("{maximum} HCP."))
         .available(after_five_four_ask())
         .for_each_suit(SuitRole::Own)
@@ -100,6 +105,7 @@ pub fn five_four_maximum(params: &Params) -> SuitedNode {
 #[must_use]
 pub fn five_four_sign_off() -> SuitedNode {
     GenericNode::new(FIVE_FOUR_MINIMUM_THREE_M)
+        .stage(Stage::Continuation)
         .notes("Without game values: 3 of opener's major.")
         .available(after(Role::Responder, &[FIVE_FOUR_MINIMUM]))
         .for_each_suit(SuitRole::PartnerFirst)

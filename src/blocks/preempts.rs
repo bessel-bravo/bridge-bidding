@@ -11,6 +11,7 @@
 //! possible).  TODO: 5 of a minor, raising to pre-empt further, new suits
 //! forcing, and vulnerability (see the openings' TODO).
 
+use crate::system::view::Stage;
 use crate::abstractions::knowledge::{fit, game_values};
 use crate::constraint::all;
 use crate::system::author::{Authored, GenericNode, SUIT, SuitRole, SuitedNode};
@@ -26,6 +27,7 @@ pub const PREEMPT_RAISE: &str = "pre-empt: major game";
 #[must_use]
 pub fn preempt_raise() -> SuitedNode {
     GenericNode::new(PREEMPT_RAISE)
+        .stage(Stage::Responding)
         .notes("Over a three-level pre-empt in a major: a fit and game values, game in it.")
         .available(role(Role::Responder).and(opening_was(THREE_LEVEL_PREEMPT)).and(!has_bid(Who::Me)))
         .for_each_suit(SuitRole::PartnerFirst)

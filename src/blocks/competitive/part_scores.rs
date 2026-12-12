@@ -17,6 +17,7 @@
 //!
 //! [`part_score`]: crate::system::part_score
 
+use crate::system::view::Stage;
 use super::overcalls;
 use crate::constraint::{always, never};
 use crate::system::author::{
@@ -37,6 +38,18 @@ use crate::blocks::constructive::major_games::MINOR_NOTRUMP_REBID;
 pub const COMPETE_IN_OUR_FIT: &str = "compete in our fit";
 /// The node 'compete in our fit: jump'
 pub const COMPETE_IN_OUR_FIT_JUMP: &str = "compete in our fit: jump";
+/// The node 'compete in our fit', reopening (the weak two opener)
+pub const COMPETE_IN_OUR_FIT_REOPENING: &str = "compete in our fit (reopening)";
+/// The node 'compete in our fit', in competitive support
+pub const COMPETE_IN_OUR_FIT_COMPETITIVE: &str = "compete in our fit (competitive support)";
+/// The node 'compete in our fit: jump', reopening
+pub const COMPETE_IN_OUR_FIT_JUMP_REOPENING: &str = "compete in our fit: jump (reopening)";
+/// The node 'compete in our fit: jump', in competitive support
+pub const COMPETE_IN_OUR_FIT_JUMP_COMPETITIVE: &str = "compete in our fit: jump (competitive support)";
+/// The node 'messy: pass', reopening
+pub const MESSY_PASS_REOPENING: &str = "messy: pass (reopening)";
+/// The node 'messy: pass', in competitive support
+pub const MESSY_PASS_COMPETITIVE: &str = "messy: pass (competitive support)";
 
 /// The node 'multi 2♦: wait'
 pub const MULTI_TWO_DIAMONDS_WAIT: &str = "multi 2♦: wait";
@@ -74,6 +87,7 @@ fn over_the_multi() -> Available {
 #[must_use]
 pub fn wait_over_the_multi() -> FixedNode {
     GenericNode::new(MULTI_TWO_DIAMONDS_WAIT)
+        .stage(Stage::Overcalling)
         .notes("Pass over the multi and wait: once their major shows, it's a weak two. TODO: a direct defence.")
         .available(silent_defender().and(over_the_multi()))
         .pass(PassKind::Authored)
@@ -86,6 +100,7 @@ pub fn wait_over_the_multi() -> FixedNode {
 #[must_use]
 pub fn no_defence_to_notrump() -> FixedNode {
     GenericNode::new(NO_DEFENCE_TO_NOTRUMP_YET)
+        .stage(Stage::Overcalling)
         .notes("Over their notrump, and its Stayman and transfers: pass. TODO: a defence to notrump.")
         .available(silent_defender().and(over_their_notrump()))
         .pass(PassKind::Authored)
@@ -99,6 +114,7 @@ pub fn no_defence_to_notrump() -> FixedNode {
 #[must_use]
 pub fn no_defence_yet() -> FixedNode {
     GenericNode::new(NO_DEFENCE_YET)
+        .stage(Stage::Overcalling)
         .notes("Over their artificial openings and asks (strong 2♣, the multi's 2NT): pass. TODO: defences.")
         .available(
             silent_defender()
@@ -196,6 +212,7 @@ pub fn compete_with_a_jump() -> SuitedNode {
 #[must_use]
 pub fn forced_game_in_competition() -> FixedNode {
     GenericNode::new(GAME_FORCED_IN_COMPETITION_THREE_NT)
+        .stage(Stage::Messy)
         .notes("A game-forcing auction they've bid into, with nothing else written: 3NT. TODO: continuations.")
         .available(game_forced().and(competitive()))
         .bid(3, Strain::Notrump)
@@ -210,6 +227,7 @@ pub fn forced_game_in_competition() -> FixedNode {
 #[must_use]
 pub fn dont_escape_one_notrump_rebid() -> FixedNode {
     GenericNode::new(ONE_M_ONE_Y_ONE_NT_DON_T_ESCAPE)
+        .stage(Stage::Continuation)
         .notes("Nothing else to say over opener's 1NT rebid: pass. TODO: escape to a suit with a poor notrump hand.")
         .available(role(Role::Responder).and(last_bid_was(Who::Partner, MINOR_NOTRUMP_REBID)).and(!competitive()))
         .pass(PassKind::Authored)
@@ -222,6 +240,7 @@ pub fn dont_escape_one_notrump_rebid() -> FixedNode {
 #[must_use]
 pub fn dont_escape_one_notrump() -> FixedNode {
     GenericNode::new(ONE_NT_DON_T_ESCAPE)
+        .stage(Stage::Responding)
         .notes("Nothing else to say over partner's 1NT: pass. TODO: escapes beyond the transfers.")
         .available(role(Role::Responder).and(opening_was(ONE_NOTRUMP)).and(!has_bid(Who::Me)).and(!competitive()))
         .pass(PassKind::Authored)
@@ -230,18 +249,33 @@ pub fn dont_escape_one_notrump() -> FixedNode {
 
 /// Every part-score node
 #[must_use]
-pub fn nodes() -> Vec<crate::system::author::GenericNode> {
-    vec![
+pub fn nodes() -> Vec<GenericNode> {
+    let mut nodes: Vec<GenericNode> = vec![
         wait_over_the_multi().into(),
         no_defence_to_notrump().into(),
         no_defence_yet().into(),
-        messy_pass().into(),
-        compete_in_our_fit().into(),
-        compete_with_a_jump().into(),
+    ];
+    nodes.extend(GenericNode::from(messy_pass()).per_stage(&[
+        (Stage::Messy, MESSY_PASS),
+        (Stage::Reopening, MESSY_PASS_REOPENING),
+        (Stage::CompetitiveSupport, MESSY_PASS_COMPETITIVE),
+    ]));
+    nodes.extend(GenericNode::from(compete_in_our_fit()).per_stage(&[
+        (Stage::Messy, COMPETE_IN_OUR_FIT),
+        (Stage::Reopening, COMPETE_IN_OUR_FIT_REOPENING),
+        (Stage::CompetitiveSupport, COMPETE_IN_OUR_FIT_COMPETITIVE),
+    ]));
+    nodes.extend(GenericNode::from(compete_with_a_jump()).per_stage(&[
+        (Stage::Messy, COMPETE_IN_OUR_FIT_JUMP),
+        (Stage::Reopening, COMPETE_IN_OUR_FIT_JUMP_REOPENING),
+        (Stage::CompetitiveSupport, COMPETE_IN_OUR_FIT_JUMP_COMPETITIVE),
+    ]));
+    nodes.extend([
         dont_escape_one_notrump_rebid().into(),
         dont_escape_one_notrump().into(),
         forced_game_in_competition().into(),
-    ]
+    ]);
+    nodes
 }
 
 /// Nodes that come after every other bid at a position: judgement and

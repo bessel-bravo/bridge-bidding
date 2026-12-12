@@ -23,6 +23,7 @@
 //! Every other response (1-over-1, 1NT, the minor raises, the pre-empts,
 //! the invitational jumps, 2NT over a minor) keeps its meaning.
 
+use crate::system::view::Stage;
 use super::major_responses::first_response_to_a_major;
 use super::strength::Bands;
 use crate::abstractions::knowledge::fit;
@@ -63,6 +64,7 @@ pub fn passed_response_to_a_major() -> Available {
 
 fn drury(name: &str, notes: &str, level: u8, strain: Option<Strain>, strength: Pred, support: fn(contract_bridge::Suit) -> Pred) -> SuitedNode {
     let start = GenericNode::new(name)
+        .stage(Stage::Responding)
         .notes(notes)
         .available(passed_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit);
@@ -136,6 +138,7 @@ pub fn drury_jump_raise() -> SuitedNode {
 #[must_use]
 pub fn two_notrump() -> SuitedNode {
     GenericNode::new(PASSED_HAND_TWO_NT)
+        .stage(Stage::Responding)
         .notes("Passed hand: 11-12 HCP balanced, without three-card support: invites 3NT.")
         .available(passed_response_to_a_major())
         .for_each_suit(SuitRole::OpeningSuit)
@@ -149,6 +152,7 @@ pub fn two_notrump() -> SuitedNode {
 
 fn opener_over(drury: &'static str, name: &str, notes: &str, level: u8, strength: Pred) -> SuitedNode {
     GenericNode::new(name)
+        .stage(Stage::Continuation)
         .notes(notes)
         .available(after(Role::Opener, &[drury]))
         .for_each_suit(SuitRole::Own)

@@ -5,6 +5,7 @@
 //! of a suit (a major or minor opening).  The 1-over-1 is split by whether the
 //! suit is a major, because the preferences treat the two differently.
 
+use crate::system::view::Stage;
 use crate::system::author::{
     BidProperty, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitDiscriminator, SuitRole,
     SuitedNode, confirms_fit, longest_then_better_minor, longest_then_higher, proposes_fit,
@@ -61,6 +62,7 @@ pub fn four_up_five_down() -> SuitDiscriminator {
 fn one_over_one(bands: Bands, name: &str, notes: &str, suits: SuitRole) -> SuitedNode {
     let response = bands.response();
     GenericNode::new(name)
+        .stage(Stage::Responding)
         .notes(format!("{response} HCP {notes}"))
         .available(first_response_to_one_of_a_suit())
         .for_each_suit(SuitRole::AboveOpening)
@@ -101,6 +103,7 @@ pub fn minor_one_over_one(bands: &Bands) -> SuitedNode {
 pub fn two_over_one(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(TWO_OVER_ONE_RESPONSE)
+        .stage(Stage::Responding)
         .notes(format!(
             "{} HCP and opening length in a suit ranking below the opening suit, bid at the 2 level.",
             bands.responder_game_force
@@ -124,6 +127,7 @@ pub fn two_over_one(bands: &Bands) -> SuitedNode {
 pub fn two_diamonds_over_one_club(bands: &Bands) -> FixedNode {
     let bands = *bands;
     GenericNode::new(TWO_DIAMONDS_OVER_CLUBS)
+        .stage(Stage::Responding)
         .notes(format!(
             "{} HCP and opening length in diamonds. Plays the part of a 2-over-1, which 1♣ has no room for.",
             bands.responder_game_force
@@ -140,6 +144,7 @@ pub fn two_diamonds_over_one_club(bands: &Bands) -> FixedNode {
 pub fn preemptive_major(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(PREEMPTIVE_MAJOR)
+        .stage(Stage::Responding)
         .notes(format!(
             "{} HCP and 6+ cards in a major ranking above the opening suit, as a jump to the 2 level. \
              Over 1♣, 2♦ is taken by the 2♦ over 1♣ response, so only majors pre-empt.",
@@ -162,6 +167,7 @@ pub fn preemptive_major(bands: &Bands) -> SuitedNode {
 pub fn invitational_jump(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(INVITATIONAL_JUMP)
+        .stage(Stage::Responding)
         .notes(format!(
             "{} HCP and 6+ cards in a suit ranking below the opening suit, as a jump to 3. With 6-6, the lower.",
             bands.responder_invite

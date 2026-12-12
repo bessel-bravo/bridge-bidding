@@ -23,7 +23,7 @@ use crate::constraint::{Pred, all, any, not};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SUIT_ABOVE, SuitRole, SuitedNode};
 use crate::system::available::{Available, opening_was};
 use crate::system::goal::Goal;
-use crate::system::view::Role;
+use crate::system::view::{Role, Stage};
 use super::stayman_transfers::four_card_major;
 use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::openings::{ONE_NOTRUMP, TWO_NOTRUMP};
@@ -74,6 +74,35 @@ pub const ONE_NT_TWO_CLUBS_TWO_DIAMONDS_TWO_M_TWO_NT: &str = "1NT-2♣-2♦-2M: 
 pub const ONE_NT_TWO_CLUBS_TWO_NT: &str = "1NT-2♣: 2NT";
 /// The node 'transfer super accept'
 pub const TRANSFER_SUPER_ACCEPT: &str = "transfer super accept";
+
+/// The node '1NT-2♣-2♥: 3♥' over our 1NT overcall
+pub const ONE_NT_TWO_CLUBS_TWO_HEARTS_THREE_HEARTS_OVERCALL: &str = "1NT-2♣-2♥: 3♥ (overcall)";
+/// The node '1NT-2♣-2♥: 2NT' over our 1NT overcall
+pub const ONE_NT_TWO_CLUBS_TWO_HEARTS_TWO_NT_OVERCALL: &str = "1NT-2♣-2♥: 2NT (overcall)";
+/// The node '1NT-2♣-2♥: 2♠' over our 1NT overcall
+pub const ONE_NT_TWO_CLUBS_TWO_HEARTS_TWO_SPADES_OVERCALL: &str = "1NT-2♣-2♥: 2♠ (overcall)";
+/// The node '1NT-2♣-2♥-2NT: 3♠' over our 1NT overcall
+pub const ONE_NT_TWO_CLUBS_TWO_HEARTS_TWO_NT_THREE_SPADES_OVERCALL: &str = "1NT-2♣-2♥-2NT: 3♠ (overcall)";
+/// The node '1NT-2♣-2♥-2♠: 2NT' over our 1NT overcall
+pub const ONE_NT_TWO_CLUBS_TWO_HEARTS_TWO_SPADES_TWO_NT_OVERCALL: &str = "1NT-2♣-2♥-2♠: 2NT (overcall)";
+/// The node '1NT-2♣-2♠: 3♠' over our 1NT overcall
+pub const ONE_NT_TWO_CLUBS_TWO_SPADES_THREE_SPADES_OVERCALL: &str = "1NT-2♣-2♠: 3♠ (overcall)";
+/// The node '1NT-2♣: 2NT' over our 1NT overcall
+pub const ONE_NT_TWO_CLUBS_TWO_NT_OVERCALL: &str = "1NT-2♣: 2NT (overcall)";
+/// The node '1NT-2♣-2♦: 2♥' over our 1NT overcall
+pub const ONE_NT_TWO_CLUBS_TWO_DIAMONDS_TWO_HEARTS_OVERCALL: &str = "1NT-2♣-2♦: 2♥ (overcall)";
+/// The node '1NT-2♣-2♦: 2♠' over our 1NT overcall
+pub const ONE_NT_TWO_CLUBS_TWO_DIAMONDS_TWO_SPADES_OVERCALL: &str = "1NT-2♣-2♦: 2♠ (overcall)";
+/// The node '1NT-2♣-2♦-2M: 2NT' over our 1NT overcall
+pub const ONE_NT_TWO_CLUBS_TWO_DIAMONDS_TWO_M_TWO_NT_OVERCALL: &str = "1NT-2♣-2♦-2M: 2NT (overcall)";
+/// The node 'transfer super accept' over our 1NT overcall
+pub const TRANSFER_SUPER_ACCEPT_OVERCALL: &str = "transfer super accept (overcall)";
+/// The node 'transfer: 2NT' over our 1NT overcall
+pub const TRANSFER_TWO_NT_OVERCALL: &str = "transfer: 2NT (overcall)";
+/// The node 'transfer: 3M' over our 1NT overcall
+pub const TRANSFER_THREE_M_OVERCALL: &str = "transfer: 3M (overcall)";
+/// The node 'transfer 2NT: 3M' over our 1NT overcall
+pub const TRANSFER_TWO_NT_THREE_M_OVERCALL: &str = "transfer 2NT: 3M (overcall)";
 
 const MAJOR: Goal = Goal::MajorGame;
 const NOTRUMP: Goal = Goal::NotrumpGame;
@@ -145,19 +174,19 @@ impl Params {
 
 /// What Stayman needs over each notrump: the entries for [`stayman_transfers::after`](super::stayman_transfers::after)
 #[must_use]
-pub fn stayman(params: &Params) -> Vec<(&'static str, &'static str, Pred)> {
+pub fn stayman(params: &Params) -> Vec<(&'static str, &'static str, Pred, Stage)> {
     let invite = params.invite();
     let one = all(vec![Points::from(invite.min).hands(), any(vec![four_card_major(), invite.hands()])]);
     vec![
-        (ONE_NOTRUMP, STAYMAN, one.clone()),
-        (TWO_NOTRUMP, TWO_NT_STAYMAN, all(vec![Params::stayman_from(params.two_notrump).hands(), four_card_major()])),
+        (ONE_NOTRUMP, STAYMAN, one.clone(), Stage::Responding),
+        (TWO_NOTRUMP, TWO_NT_STAYMAN, all(vec![Params::stayman_from(params.two_notrump).hands(), four_card_major()]), Stage::Responding),
         // The multi's strong arm, 22-23 balanced (2♦-P-2♥-P-2NT): system on.
-        (MULTI_STRONG_REBID, MULTI_TWO_NT_STAYMAN, all(vec![Params::stayman_from(params.strong).hands(), four_card_major()])),
+        (MULTI_STRONG_REBID, MULTI_TWO_NT_STAYMAN, all(vec![Params::stayman_from(params.strong).hands(), four_card_major()]), Stage::Continuation),
         // 2♣-2♦-2NT, 24+ balanced: system on, as over a 2NT opening.
-        (OPENER_NOTRUMP, TWO_CLUBS_TWO_NT_STAYMAN, all(vec![Params::stayman_from(params.strong_two_clubs).hands(), four_card_major()])),
+        (OPENER_NOTRUMP, TWO_CLUBS_TWO_NT_STAYMAN, all(vec![Params::stayman_from(params.strong_two_clubs).hands(), four_card_major()]), Stage::Continuation),
         // System on over a 1NT overcall: the same Stayman, with Leo's
         // continuations still to come (they follow the 1NT opening only).
-        (NOTRUMP_OVERCALL, STAYMAN_OVER_ONE_NT_OVERCALL, one),
+        (NOTRUMP_OVERCALL, STAYMAN_OVER_ONE_NT_OVERCALL, one, Stage::CompetitiveSupport),
     ]
 }
 
@@ -425,22 +454,31 @@ pub fn transfer_invite_decline(params: &Params) -> SuitedNode {
 /// Every node in these lines
 #[must_use]
 pub fn nodes(params: &Params) -> Vec<GenericNode> {
-    vec![
-        hearts_raise_invite(params).into(),
-        hearts_spades_invite(params).into(),
-        hearts_no_major_invite(params).into(),
-        decline_in_spades(params).into(),
-        decline_no_major(params).into(),
-        spades_raise_invite(params).into(),
-        stayman_notrump_invite(params).into(),
-        diamonds_spades_invite(params).into(),
-        diamonds_hearts_invite(params).into(),
-        decline_diamonds_major(params).into(),
-        super_accept(params).into(),
-        transfer_notrump_invite(params).into(),
-        transfer_raise_invite(params).into(),
-        transfer_invite_decline(params).into(),
+    [
+        system_on(hearts_raise_invite(params), ONE_NT_TWO_CLUBS_TWO_HEARTS_THREE_HEARTS_OVERCALL),
+        system_on(hearts_spades_invite(params), ONE_NT_TWO_CLUBS_TWO_HEARTS_TWO_NT_OVERCALL),
+        system_on(hearts_no_major_invite(params), ONE_NT_TWO_CLUBS_TWO_HEARTS_TWO_SPADES_OVERCALL),
+        system_on(decline_in_spades(params), ONE_NT_TWO_CLUBS_TWO_HEARTS_TWO_NT_THREE_SPADES_OVERCALL),
+        system_on(decline_no_major(params), ONE_NT_TWO_CLUBS_TWO_HEARTS_TWO_SPADES_TWO_NT_OVERCALL),
+        system_on(spades_raise_invite(params), ONE_NT_TWO_CLUBS_TWO_SPADES_THREE_SPADES_OVERCALL),
+        system_on(stayman_notrump_invite(params), ONE_NT_TWO_CLUBS_TWO_NT_OVERCALL),
+        system_on(diamonds_spades_invite(params), ONE_NT_TWO_CLUBS_TWO_DIAMONDS_TWO_HEARTS_OVERCALL),
+        system_on(diamonds_hearts_invite(params), ONE_NT_TWO_CLUBS_TWO_DIAMONDS_TWO_SPADES_OVERCALL),
+        system_on(decline_diamonds_major(params), ONE_NT_TWO_CLUBS_TWO_DIAMONDS_TWO_M_TWO_NT_OVERCALL),
+        system_on(super_accept(params), TRANSFER_SUPER_ACCEPT_OVERCALL),
+        system_on(transfer_notrump_invite(params), TRANSFER_TWO_NT_OVERCALL),
+        system_on(transfer_raise_invite(params), TRANSFER_THREE_M_OVERCALL),
+        system_on(transfer_invite_decline(params), TRANSFER_TWO_NT_THREE_M_OVERCALL),
     ]
+    .concat()
+}
+
+/// A continuation over 1NT (and its system-on cousins), and the same menu
+/// over our 1NT overcall, where three players have bid: messy
+fn system_on(node: impl Into<GenericNode>, overcall: &str) -> Vec<GenericNode> {
+    let node: GenericNode = node.into();
+    let name = node.name.clone();
+    node.per_stage(&[(Stage::Continuation, &name), (Stage::Messy, overcall)])
 }
 
 /// The choices between these nodes

@@ -14,7 +14,7 @@ use super::author::{Authored, Bound, FitAction, FitEffect, GenericNode, PassKind
 use crate::abstractions::fit::SIDED_FITS;
 use crate::abstractions::knowledge::Status;
 use contract_bridge::Suit;
-use super::view::{AuctionView, Who};
+use super::view::{AuctionView, Stage, Who};
 use super::{Position, Rule, System};
 use crate::abstractions::state::{Layer, StateSet, Universe};
 use crate::check::{Finding, node_name};
@@ -74,6 +74,7 @@ pub fn compile(authored: &Authored, universe: &Universe) -> Compiled {
         live: BTreeMap::new(),
         index: std::collections::HashMap::new(),
         key_card_lengths: std::collections::HashMap::new(),
+        stages: StageRecord::default(),
     };
 
     compiler.descend(&[], core::array::from_fn(|_| universe.all()), Layer::Base, false);
@@ -94,6 +95,30 @@ pub fn compile(authored: &Authored, universe: &Universe) -> Compiled {
         }
     }
     for node in &authored.nodes {
+        if node.declared_stage().is_none() {
+            findings.push(Finding::NoStage { node: node.name.clone() });
+        }
+    }
+    for ((node, stage), example) in &compiler.stages.strays {
+        let declared = authored.nodes.iter().find(|n| n.name == *node).and_then(GenericNode::declared_stage);
+        if let Some(declared) = declared {
+            findings.push(Finding::OutOfStage {
+                node: node.clone(),
+                declared: declared.to_string(),
+                stage: stage.to_string(),
+                example: example.clone(),
+            });
+        }
+    }
+    for node in &authored.nodes {
+        // A copy in another stage binds under its menu's name: it's checked
+        // only for being available somewhere.
+        if node.menu() != node.name {
+            if !compiler.stages.seen.contains(&node.name) {
+                findings.push(Finding::NeverAvailable { node: node.name.clone() });
+            }
+            continue;
+        }
         let calls: Vec<_> = compiler.live.iter().filter(|((name, _), _)| *name == node.name).collect();
         if calls.is_empty() {
             findings.push(Finding::NeverAvailable { node: node.name.clone() });
@@ -138,7 +163,7 @@ pub struct Ambiguity {
 pub fn ambiguity(authored: &Authored, calls: &[Call], universe: &Universe) -> Ambiguity {
     let partner = universe.all();
     let nothing_shown = core::array::from_fn(|_| universe.all());
-    let offers: Vec<Offer> = bids(authored, calls, universe, &nothing_shown, Vec::new())
+    let offers: Vec<Offer> = bids(authored, calls, universe, &nothing_shown, Vec::new(), &mut StageRecord::default())
         .into_iter()
         .map(|bound| Offer {
             node: bound.node,
@@ -185,6 +210,7 @@ fn bids(
     universe: &Universe,
     shown: &[StateSet; 4],
     history: Vec<Option<String>>,
+    stages: &mut StageRecord,
 ) -> Vec<Bound> {
     let mut auction = Auction::new();
 
@@ -198,12 +224,25 @@ fn bids(
     let layer = universe.layer_of();
     let key_cards = matches!(layer, Layer::KeyCards(_));
     let controls = layer == Layer::Controls;
-    authored
-        .nodes
-        .iter()
+    // Each node's availability is read once: where it holds outside the
+    // node's stage, that's recorded, to be reported.
+    let stage = view.stage();
+    let mut available = Vec::new();
+    for node in &authored.nodes {
+        if !node.holds_anywhere(&view) {
+            continue;
+        }
+        if node.declared_stage() == Some(stage) {
+            stages.seen.insert(node.name.clone());
+            available.push(node);
+        } else {
+            stages.strays.entry((node.name.clone(), stage)).or_insert_with(|| node_name(calls));
+        }
+    }
+    available
+        .into_iter()
         .filter(|node| key_cards || !node.reads_key_cards())
         .filter(|node| controls || !node.reads_controls())
-        .filter(|node| node.is_available(&view))
         .filter(|node| !node.is_preemptive() || authored.adjustments.preempt_allowed(&view))
         .flat_map(|node| node.bind(&view, &auction, &authored.adjustments))
         .map(|mut bound| {
@@ -372,6 +411,18 @@ struct Compiler<'a> {
     index: std::collections::HashMap<Vec<Call>, usize>,
     /// `lengths` in each key-card layer, worked out when first needed
     key_card_lengths: std::collections::HashMap<Layer, Vec<(Suit, u8, StateSet)>>,
+    /// Where each node's availability held, by stage
+    stages: StageRecord,
+}
+
+/// Where each node's availability held, by stage
+#[derive(Default)]
+struct StageRecord {
+    /// Nodes available here, in their own stage
+    seen: BTreeSet<String>,
+    /// Nodes whose availability holds outside their stage, by the stage,
+    /// with an auction there
+    strays: BTreeMap<(String, Stage), String>,
 }
 
 impl Compiler<'_> {
@@ -399,7 +450,7 @@ impl Compiler<'_> {
         let partner = &knowledge[(position + 2) % 4];
         let history = self.history(calls);
         let mut live = Vec::new();
-        for mut bid in bids(self.authored, calls, universe, knowledge, history) {
+        for mut bid in bids(self.authored, calls, universe, knowledge, history, &mut self.stages) {
             bid.eligible = bid.eligible.resolve(partner, universe);
             if bid.eligible.set(universe).and(reach).is_empty() {
                 self.live.entry((bid.node.clone(), bid.call.to_string())).or_insert((bid.call, false));

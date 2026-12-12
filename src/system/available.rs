@@ -7,7 +7,7 @@
 
 use super::line::Line;
 use super::origin_includes;
-use super::view::{AuctionView, Role, Who};
+use super::view::{AuctionView, Role, Stage, Who};
 use crate::abstractions::knowledge::Status;
 use crate::abstractions::vocabulary::at_least;
 use crate::constraint::Pred;
@@ -23,6 +23,8 @@ pub enum Available {
     Never,
     /// The caller has this role
     Role(Role),
+    /// The auction is at this stage
+    Stage(Stage),
     /// Exactly this many calls have been made
     CallCount(usize),
     /// The opening bid came from this generic node
@@ -119,6 +121,12 @@ impl Available {
 #[must_use]
 pub const fn role(role: Role) -> Available {
     Available::Role(role)
+}
+
+/// The auction is at this stage (see [`Stage`])
+#[must_use]
+pub const fn stage(stage: Stage) -> Available {
+    Available::Stage(stage)
 }
 
 /// Exactly this many calls have been made
@@ -367,6 +375,7 @@ impl Available {
         match self {
             Self::Never => false,
             Self::Role(role) => view.role == *role,
+            Self::Stage(stage) => view.stage() == *stage,
             Self::CallCount(calls) => view.calls == *calls,
             Self::OpeningWas(node) => view.opening_node().is_some_and(|origin| origin_includes(origin, node)),
             Self::OpeningBid(bid) => view.opening == Some(*bid),
@@ -471,6 +480,20 @@ impl fmt::Display for Role {
     }
 }
 
+impl fmt::Display for Stage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Opening => "opening",
+            Self::Responding => "responding",
+            Self::Overcalling => "overcalling",
+            Self::Reopening => "reopening",
+            Self::CompetitiveSupport => "competitive support",
+            Self::Continuation => "continuation",
+            Self::Messy => "messy",
+        })
+    }
+}
+
 impl fmt::Display for Who {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -500,6 +523,7 @@ impl fmt::Display for Available {
         match self {
             Self::Never => f.write_str("nowhere"),
             Self::Role(role) => write!(f, "{role}"),
+            Self::Stage(stage) => write!(f, "{stage}"),
             Self::CallCount(calls) => write!(f, "after {calls} calls"),
             Self::OpeningWas(node) => write!(f, "the opening was a {node}"),
             Self::OpeningBid(bid) => write!(f, "the opening was {bid}"),

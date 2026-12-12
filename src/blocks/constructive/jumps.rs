@@ -10,6 +10,7 @@
 //! Responder accepts through the generic games (24 proven opposite an
 //! invitation: 6-7), and otherwise signs off in 3M over 2NT or 3m.
 
+use crate::system::view::Stage;
 use crate::system::available::after;
 use crate::abstractions::knowledge::{fit, game_values};
 use super::strength::Bands;
@@ -41,6 +42,7 @@ fn after_preempt() -> crate::system::available::Available {
 pub fn preempt_raise(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(PRE_EMPT_THREE_M)
+        .stage(Stage::Continuation)
         .notes(format!("{} HCP with two or more in partner's major: invites.", bands.opener_game_force))
         .available(after_preempt())
         .for_each_suit(SuitRole::PartnerLast)
@@ -54,6 +56,7 @@ pub fn preempt_raise(bands: &Bands) -> SuitedNode {
 pub fn preempt_minor(bands: &Bands) -> SuitedNode<[Suit; 2]> {
     let bands = *bands;
     GenericNode::new(PRE_EMPT_THREE_M_2)
+        .stage(Stage::Continuation)
         .notes(format!(
             "{} HCP without a fit, and five or more in the minor bid (so 5-4 or 6+): invites.",
             bands.opener_game_force
@@ -72,6 +75,7 @@ pub fn preempt_minor(bands: &Bands) -> SuitedNode<[Suit; 2]> {
 pub fn preempt_notrump(bands: &Bands) -> FixedNode {
     let bands = *bands;
     GenericNode::new(PRE_EMPT_TWO_NT)
+        .stage(Stage::Continuation)
         .notes(format!("{} HCP without a fit or a minor to show: invites.", bands.opener_game_force))
         .available(after_preempt())
         .bid(2, Strain::Notrump)
@@ -84,6 +88,7 @@ pub fn preempt_notrump(bands: &Bands) -> FixedNode {
 pub fn preempt_sign_off(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(PRE_EMPT_SIGN_OFF)
+        .stage(Stage::Continuation)
         .notes(format!(
             "Without game values ({} opposite {}): 3 of my major.",
             bands.preemptive_major.min,

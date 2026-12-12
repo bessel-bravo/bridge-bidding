@@ -12,7 +12,7 @@
 use super::adjust::{Adjustments, Cost, Strength};
 use super::available::Available;
 use super::goal::{GameBar, Goal, Margin, Toward};
-use super::view::AuctionView;
+use super::view::{AuctionView, Stage};
 use crate::abstractions::fit::SidedFit;
 use crate::abstractions::vocabulary::{longer, stopper};
 use crate::constraint::{Pred, all, always, any, never, not};
@@ -409,6 +409,9 @@ impl core::fmt::Display for Forcing {
 pub struct GenericNode {
     /// Name, for reports and discriminators
     pub name: String,
+    /// The node this one is a copy of, in another stage: it answers to that
+    /// name in the auction's history and in discriminators
+    menu: Option<String>,
     available: Available,
     notes: String,
     forcing: Option<Forcing>,
@@ -444,6 +447,8 @@ struct Extra {
     pass_kind: Option<PassKind>,
     /// Only names the pass where no bid is on offer
     nothing_else: bool,
+    /// The one stage the node is written for
+    stage: Option<Stage>,
 }
 
 /// What a pass means (agreed 2026-12-08).  Every pass is one of these: a
@@ -495,6 +500,7 @@ pub struct NodeStart {
     name: String,
     available: Available,
     notes: String,
+    stage: Option<Stage>,
 }
 
 /// A generic node over some suits, before its bid is chosen
@@ -502,6 +508,7 @@ pub struct GenericStart<B: Binding = Suit> {
     name: String,
     available: Available,
     notes: String,
+    stage: Option<Stage>,
     /// Each bound suit's roles: the suit must be named by every one
     slots: Vec<Vec<SuitRole>>,
     binding: PhantomData<B>,
@@ -554,6 +561,7 @@ impl GenericNode {
             name: name.into(),
             available: Available::Never,
             notes: String::new(),
+            stage: None,
         }
     }
 
@@ -564,7 +572,51 @@ impl GenericNode {
     /// first did.
     #[must_use]
     pub fn is_available(&self, view: &AuctionView<'_>) -> bool {
+        self.extra.stage == Some(view.stage()) && self.holds_anywhere(view)
+    }
+
+    /// Whether this node's availability holds here, ignoring its stage: for
+    /// checking it holds only in its stage
+    #[must_use]
+    pub fn holds_anywhere(&self, view: &AuctionView<'_>) -> bool {
         (self.extra.contested || !view.interfered()) && self.available.holds(view)
+    }
+
+    /// The name this node answers to in the auction's history and in
+    /// discriminators: its own, or the node it's a copy of
+    #[must_use]
+    pub fn menu(&self) -> &str {
+        self.menu.as_deref().unwrap_or(&self.name)
+    }
+
+    /// A node whose availability spans several stages, as one node per
+    /// stage, each under its own name and available only there
+    ///
+    /// The node keeps its own name in the stage that names it; every copy
+    /// answers to that name in the auction's history and in discriminators
+    /// (its [`menu`](Self::menu)), so whatever follows or beats the node
+    /// treats its copies alike.
+    #[must_use]
+    pub fn per_stage(self, stages: &[(Stage, &str)]) -> Vec<Self> {
+        stages
+            .iter()
+            .map(|(stage, name)| {
+                let mut copy = self.clone();
+                if *name != self.name {
+                    copy.menu = Some(self.menu().to_owned());
+                    (*name).clone_into(&mut copy.name);
+                }
+                copy.extra.stage = Some(*stage);
+                copy.available = super::available::stage(*stage).and(self.available.clone());
+                copy
+            })
+            .collect()
+    }
+
+    /// The one stage this node is written for, once declared
+    #[must_use]
+    pub const fn declared_stage(&self) -> Option<Stage> {
+        self.extra.stage
     }
 
     /// Whether this node is still available once the opponents bid over us
@@ -688,7 +740,7 @@ impl GenericNode {
                 eligible = all(core::iter::once(eligible).chain(stoppers).collect());
             }
             Bound {
-                node: self.name.clone(),
+                node: self.menu().to_owned(),
                 label: self.extra.label,
                 pass_kind: self.extra.pass_kind,
                 nothing_else: self.extra.nothing_else,
@@ -749,6 +801,13 @@ impl NodeStart {
         self
     }
 
+    /// The one stage this node is written for: it's available nowhere else
+    #[must_use]
+    pub const fn stage(mut self, stage: Stage) -> Self {
+        self.stage = Some(stage);
+        self
+    }
+
     /// Where this node can be used: a test of public information only
     ///
     /// That's the auction, and everything each seat's calls have proved, such
@@ -766,6 +825,7 @@ impl NodeStart {
             name: self.name,
             available: self.available,
             notes: self.notes,
+            stage: self.stage,
             slots: vec![vec![suits]],
             binding: PhantomData,
         }
@@ -810,7 +870,7 @@ impl NodeStart {
             pass_or_correct: false,
             artificial: false,
             toward: None,
-            extra: Extra::default(),
+            extra: Extra { stage: self.stage, ..Extra::default() },
             seen: None,
             level,
             target,
@@ -829,6 +889,7 @@ impl<B: Grow> GenericStart<B> {
             name: self.name,
             available: self.available,
             notes: self.notes,
+            stage: self.stage,
             slots: self.slots,
             binding: PhantomData,
         }
@@ -886,7 +947,7 @@ impl<B: Binding> GenericStart<B> {
             pass_or_correct: false,
             artificial: false,
             toward: None,
-            extra: Extra::default(),
+            extra: Extra { stage: self.stage, ..Extra::default() },
             seen: None,
             slots: self.slots,
             level,
@@ -996,6 +1057,13 @@ impl<B: Binding> SuitedNode<B> {
     #[must_use]
     pub const fn escapes(mut self, goal: Goal) -> Self {
         self.toward = Some((Toward::Escapes, goal));
+        self
+    }
+
+    /// The one stage this node is written for: it's available nowhere else
+    #[must_use]
+    pub const fn stage(mut self, stage: Stage) -> Self {
+        self.extra.stage = Some(stage);
         self
     }
 
@@ -1154,6 +1222,13 @@ impl FixedNode {
         self
     }
 
+    /// The one stage this node is written for: it's available nowhere else
+    #[must_use]
+    pub const fn stage(mut self, stage: Stage) -> Self {
+        self.extra.stage = Some(stage);
+        self
+    }
+
     /// Still available once the opponents have bid or doubled over our side
     #[must_use]
     pub const fn contested(mut self) -> Self {
@@ -1243,6 +1318,7 @@ impl<B: Binding> From<SuitedNode<B>> for GenericNode {
     fn from(node: SuitedNode<B>) -> Self {
         Self {
             name: node.name,
+            menu: None,
             available: node.available,
             notes: node.notes,
             forcing: node.forcing,
@@ -1266,6 +1342,7 @@ impl From<FixedNode> for GenericNode {
     fn from(node: FixedNode) -> Self {
         Self {
             name: node.name,
+            menu: None,
             available: node.available,
             notes: node.notes,
             forcing: node.forcing,
@@ -1601,11 +1678,15 @@ impl Authored {
         let suits = self.nodes.iter().flat_map(|node| {
             node.suit_discriminators()
                 .iter()
-                .map(move |discriminator| format!("{}: {}", node.name, discriminator.name))
+                .map(move |discriminator| format!("{}: {}", node.menu(), discriminator.name))
         });
-        suits
-            .chain(self.discriminators.iter().map(|discriminator| discriminator.name.clone()))
-            .collect()
+        let mut names: Vec<String> = Vec::new();
+        for name in suits.chain(self.discriminators.iter().map(|discriminator| discriminator.name.clone())) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
     }
 
     /// The same system without one discriminator, named as in
@@ -1617,7 +1698,7 @@ impl Authored {
         authored.nodes = authored
             .nodes
             .into_iter()
-            .map(|node| match name.strip_prefix(&format!("{}: ", node.name)) {
+            .map(|node| match name.strip_prefix(&format!("{}: ", node.menu())) {
                 Some(suit_discriminator) => node.without_suit_discriminator(suit_discriminator),
                 None => node,
             })

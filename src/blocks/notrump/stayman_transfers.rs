@@ -18,7 +18,7 @@ use crate::system::author::{
     Authored, FixedNode, Forcing, GenericNode, SUIT_ABOVE, SUIT_BELOW, SuitRole, SuitedNode, longest_then_higher,
 };
 use crate::system::available::{Available, last_bid_was};
-use crate::system::view::Who;
+use crate::system::view::{Stage, Who};
 use contract_bridge::{Strain, Suit};
 
 /// The node 'Stayman: no major'
@@ -32,6 +32,18 @@ pub const STAYMAN_SPADES: &str = "Stayman: spades";
 pub const TRANSFER: &str = "transfer";
 /// The node 'transfer completion', for other blocks to follow
 pub const TRANSFER_COMPLETION: &str = "transfer completion";
+/// The node 'Stayman: no major' over our 1NT overcall: messy
+pub const STAYMAN_NO_MAJOR_OVERCALL: &str = "Stayman: no major (overcall)";
+/// The node 'Stayman: hearts' over our 1NT overcall: messy
+pub const STAYMAN_HEARTS_OVERCALL: &str = "Stayman: hearts (overcall)";
+/// The node 'Stayman: spades' over our 1NT overcall: messy
+pub const STAYMAN_SPADES_OVERCALL: &str = "Stayman: spades (overcall)";
+/// The node 'transfer' over our 1NT overcall: competitive support
+pub const TRANSFER_OVERCALL: &str = "transfer (overcall)";
+/// The node 'transfer' over our own notrump rebid (2♣-2♦-2NT, the multi's 2NT): continuation
+pub const TRANSFER_REBID: &str = "transfer (rebid)";
+/// The node 'transfer completion' over our 1NT overcall: messy
+pub const TRANSFER_COMPLETION_OVERCALL: &str = "transfer completion (overcall)";
 
 /// Partner's latest bid came from one of these notrump nodes
 fn over(notrumps: &[&str]) -> Available {
@@ -74,7 +86,7 @@ pub fn stayman_replies(stayman: &[&str]) -> Vec<FixedNode> {
         stayman_reply(stayman, STAYMAN_NO_MAJOR, Strain::Diamonds, not(four_card_major()))
             .notes("No 4-card major.")
             .artificial(),
-        stayman_reply(stayman, "Stayman: hearts", Strain::Hearts, at_least(Suit::Hearts, 4)).notes("4+ hearts."),
+        stayman_reply(stayman, STAYMAN_HEARTS, Strain::Hearts, at_least(Suit::Hearts, 4)).notes("4+ hearts."),
         stayman_reply(
             stayman,
             STAYMAN_SPADES,
@@ -115,14 +127,28 @@ pub fn complete_transfer() -> SuitedNode {
 /// Each entry names a notrump node, its Stayman node, and what Stayman needs
 /// there.  Transfers are the same over every notrump.
 #[must_use]
-pub fn after(notrumps: &[(&str, &str, Pred)]) -> Authored {
-    let openings: Vec<&str> = notrumps.iter().map(|(notrump, _, _)| *notrump).collect();
-    let staymans: Vec<&str> = notrumps.iter().map(|(_, name, _)| *name).collect();
+pub fn after(notrumps: &[(&str, &str, Pred, Stage)]) -> Authored {
+    let openings: Vec<&str> = notrumps.iter().map(|(notrump, _, _, _)| *notrump).collect();
+    let staymans: Vec<&str> = notrumps.iter().map(|(_, name, _, _)| *name).collect();
     let mut nodes: Vec<GenericNode> = notrumps
         .iter()
-        .map(|(notrump, name, when)| stayman(name, notrump, when.clone()).into())
+        .map(|(notrump, name, when, stage)| stayman(name, notrump, when.clone()).stage(*stage).into())
         .collect();
-    nodes.extend([transfer(&openings).into(), complete_transfer().into()]);
-    nodes.extend(stayman_replies(&staymans).into_iter().map(GenericNode::from));
+    // Over an opening, a rebid (system on), and our 1NT overcall.
+    nodes.extend(GenericNode::from(transfer(&openings)).per_stage(&[
+        (Stage::Responding, TRANSFER),
+        (Stage::Continuation, TRANSFER_REBID),
+        (Stage::CompetitiveSupport, TRANSFER_OVERCALL),
+    ]));
+    nodes.extend(
+        GenericNode::from(complete_transfer())
+            .per_stage(&[(Stage::Continuation, TRANSFER_COMPLETION), (Stage::Messy, TRANSFER_COMPLETION_OVERCALL)]),
+    );
+    let overcall = [STAYMAN_NO_MAJOR_OVERCALL, STAYMAN_HEARTS_OVERCALL, STAYMAN_SPADES_OVERCALL];
+    for (reply, overcall) in stayman_replies(&staymans).into_iter().zip(overcall) {
+        let reply = GenericNode::from(reply);
+        let name = reply.name.clone();
+        nodes.extend(reply.per_stage(&[(Stage::Continuation, &name), (Stage::Messy, overcall)]));
+    }
     Authored::new(nodes, Vec::new())
 }

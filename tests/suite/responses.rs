@@ -11,7 +11,7 @@ use bridge_bidding::system::author::MAJORS;
 use bridge_bidding::system::author::{Authored, Forcing, GenericNode};
 use bridge_bidding::system::available::{has_bid, opening_was, role};
 use bridge_bidding::blocks::constructive::openings::{self as opening, opening_length};
-use bridge_bidding::system::view::{Role, Who};
+use bridge_bidding::system::view::{Role, Stage, Who};
 use bridge_bidding::system::calls;
 use contract_bridge::auction::Call;
 use contract_bridge::{Strain, Suit};
@@ -163,7 +163,8 @@ fn the_forcing_bids_are_the_ones_marked() {
         .nodes
         .iter()
         .filter(|node| !dead.contains(&node.name))
-        .filter_map(|node| Some((node.name.clone(), node.forcing()?)))
+        // A copy in another stage is bid under its menu's name.
+        .filter_map(|node| Some((node.menu().to_owned(), node.forcing()?)))
         .collect();
     assert_eq!(marked, declared);
 }
@@ -198,7 +199,7 @@ fn a_forcing_bid_without_the_points_is_caught() {
     let mut nodes = opening::nodes(&opening::Params::default());
     nodes.extend(bridge_bidding::blocks::weak_twos::openings::natural(&bridge_bidding::blocks::weak_twos::openings::Params::default()).nodes);
     nodes.push(
-        GenericNode::new("weak forcing raise")
+        GenericNode::new("weak forcing raise").stage(Stage::Responding)
             .available(role(Role::Responder).and(opening_was(WEAK_OPENING)).and(!has_bid(Who::Me)))
             .bid(3, Strain::Notrump)
             .when(points(0..=5))

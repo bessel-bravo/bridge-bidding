@@ -27,6 +27,7 @@
 //! or the opponents have: they take room, so get there.  The splinter and strong 2♣ only lower
 //! the bar ([`margin`]), so they end here too.
 
+use crate::system::view::Stage;
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
 use crate::constraint::{Pred, all, always, partnership};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
@@ -202,11 +203,64 @@ fn combined(hcp: u8) -> Pred {
 /// The generic game and notrump slam nodes
 #[must_use]
 pub fn nodes() -> Vec<GenericNode> {
-    let mut nodes: Vec<GenericNode> = vec![major_game().into(), notrump_game().into(), minor_game().into()];
+    let mut nodes: Vec<GenericNode> = vec![major_game().into(), minor_game().into(), notrump_game().into()];
     nodes.extend(SLAMS.iter().map(|(name, level, hcp)| GenericNode::from(notrump_slam(name, *level, *hcp))));
     nodes.extend(QUANTITATIVE.iter().map(|(name, level, hcp)| GenericNode::from(quantitative(name, *level, *hcp))));
-    nodes
+    nodes.into_iter().zip(STAGES).flat_map(|(node, stages)| node.per_stage(stages)).collect()
 }
+
+/// Each generic node's stages, in [`nodes`] order
+const STAGES: [&[(Stage, &str)]; 7] = [
+        &[(Stage::Continuation, MAJOR_GAME), (Stage::CompetitiveSupport, MAJOR_GAME_COMPETITIVE), (Stage::Messy, MAJOR_GAME_MESSY)],
+        &[(Stage::Continuation, MINOR_GAME), (Stage::CompetitiveSupport, MINOR_GAME_COMPETITIVE), (Stage::Messy, MINOR_GAME_MESSY)],
+        &[(Stage::Continuation, NOTRUMP_GAME), (Stage::Responding, NOTRUMP_GAME_RESPONDING), (Stage::CompetitiveSupport, NOTRUMP_GAME_COMPETITIVE), (Stage::Messy, NOTRUMP_GAME_MESSY)],
+        &[(Stage::Continuation, NOTRUMP_SMALL_SLAM), (Stage::Responding, NOTRUMP_SMALL_SLAM_RESPONDING), (Stage::CompetitiveSupport, NOTRUMP_SMALL_SLAM_COMPETITIVE), (Stage::Messy, NOTRUMP_SMALL_SLAM_MESSY)],
+        &[(Stage::Continuation, NOTRUMP_GRAND_SLAM), (Stage::Responding, NOTRUMP_GRAND_SLAM_RESPONDING), (Stage::CompetitiveSupport, NOTRUMP_GRAND_SLAM_COMPETITIVE), (Stage::Messy, NOTRUMP_GRAND_SLAM_MESSY)],
+        &[(Stage::Continuation, QUANTITATIVE_FOUR_NT), (Stage::Responding, QUANTITATIVE_FOUR_NT_RESPONDING), (Stage::CompetitiveSupport, QUANTITATIVE_FOUR_NT_COMPETITIVE), (Stage::Messy, QUANTITATIVE_FOUR_NT_MESSY)],
+        &[(Stage::Continuation, QUANTITATIVE_FIVE_NT), (Stage::Responding, QUANTITATIVE_FIVE_NT_RESPONDING), (Stage::CompetitiveSupport, QUANTITATIVE_FIVE_NT_COMPETITIVE), (Stage::Messy, QUANTITATIVE_FIVE_NT_MESSY)],
+];
+
+// The generic games in each stage beyond continuation: copies of the same
+// menu, each available only in its stage (see `Stage`).
+/// The node 'major game' when competitive support
+pub const MAJOR_GAME_COMPETITIVE: &str = "major game (competitive support)";
+/// The node 'major game' when messy
+pub const MAJOR_GAME_MESSY: &str = "major game (messy)";
+/// The node 'minor game' when competitive support
+pub const MINOR_GAME_COMPETITIVE: &str = "minor game (competitive support)";
+/// The node 'minor game' when messy
+pub const MINOR_GAME_MESSY: &str = "minor game (messy)";
+/// The node 'notrump game' when responding
+pub const NOTRUMP_GAME_RESPONDING: &str = "notrump game (responding)";
+/// The node 'notrump game' when competitive support
+pub const NOTRUMP_GAME_COMPETITIVE: &str = "notrump game (competitive support)";
+/// The node 'notrump game' when messy
+pub const NOTRUMP_GAME_MESSY: &str = "notrump game (messy)";
+/// The node 'notrump small slam' when responding
+pub const NOTRUMP_SMALL_SLAM_RESPONDING: &str = "notrump small slam (responding)";
+/// The node 'notrump small slam' when competitive support
+pub const NOTRUMP_SMALL_SLAM_COMPETITIVE: &str = "notrump small slam (competitive support)";
+/// The node 'notrump small slam' when messy
+pub const NOTRUMP_SMALL_SLAM_MESSY: &str = "notrump small slam (messy)";
+/// The node 'notrump grand slam' when responding
+pub const NOTRUMP_GRAND_SLAM_RESPONDING: &str = "notrump grand slam (responding)";
+/// The node 'notrump grand slam' when competitive support
+pub const NOTRUMP_GRAND_SLAM_COMPETITIVE: &str = "notrump grand slam (competitive support)";
+/// The node 'notrump grand slam' when messy
+pub const NOTRUMP_GRAND_SLAM_MESSY: &str = "notrump grand slam (messy)";
+/// The node 'quantitative 4NT' when responding
+pub const QUANTITATIVE_FOUR_NT_RESPONDING: &str = "quantitative 4NT (responding)";
+/// The node 'quantitative 4NT' when competitive support
+pub const QUANTITATIVE_FOUR_NT_COMPETITIVE: &str = "quantitative 4NT (competitive support)";
+/// The node 'quantitative 4NT' when messy
+pub const QUANTITATIVE_FOUR_NT_MESSY: &str = "quantitative 4NT (messy)";
+/// The node 'quantitative 5NT' when responding
+pub const QUANTITATIVE_FIVE_NT_RESPONDING: &str = "quantitative 5NT (responding)";
+/// The node 'quantitative 5NT' when competitive support
+pub const QUANTITATIVE_FIVE_NT_COMPETITIVE: &str = "quantitative 5NT (competitive support)";
+/// The node 'quantitative 5NT' when messy
+pub const QUANTITATIVE_FIVE_NT_MESSY: &str = "quantitative 5NT (messy)";
+
 
 /// The generic games, ending every line below every other bid of a system's
 /// nodes: in competition a proven major game or notrump slam comes before
