@@ -130,6 +130,8 @@ pub struct AuctionView<'a> {
     last_bid_artificial: bool,
     /// The latest bid's node forces (one round or game)
     last_bid_forcing: bool,
+    /// Partner's latest bid's node invites
+    partner_invited: bool,
 }
 
 impl<'a> AuctionView<'a> {
@@ -164,6 +166,7 @@ impl<'a> AuctionView<'a> {
             game_forced: false,
             last_bid_artificial: false,
             last_bid_forcing: false,
+            partner_invited: false,
         };
 
         // Which side has acted first, from the caller's: our side or theirs
@@ -295,6 +298,19 @@ impl<'a> AuctionView<'a> {
     pub const fn with_last_bid_forcing(mut self, forcing: bool) -> Self {
         self.last_bid_forcing = forcing;
         self
+    }
+
+    /// Record whether partner's latest bid's node invites
+    #[must_use]
+    pub const fn with_partner_invited(mut self, invited: bool) -> Self {
+        self.partner_invited = invited;
+        self
+    }
+
+    /// Whether partner's latest bid's node invites
+    #[must_use]
+    pub const fn partner_invited(&self) -> bool {
+        self.partner_invited
     }
 
     /// Whether the latest bid forces partner to bid on, for a round or to game
@@ -445,6 +461,16 @@ impl<'a> AuctionView<'a> {
     #[must_use]
     pub fn from_opening(&self) -> &[Call] {
         self.opening_index.map_or(&[], |index| &self.auction[index..])
+    }
+
+    /// Whether I or partner has made this bid
+    #[must_use]
+    pub fn our_side_bid(&self, bid: Bid) -> bool {
+        let mine = self.calls % 4;
+        self.auction
+            .iter()
+            .enumerate()
+            .any(|(index, call)| index % 2 == mine % 2 && *call == Call::Bid(bid))
     }
 
     /// Whether the latest bid was the opponents'

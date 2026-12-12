@@ -39,7 +39,8 @@ fn after_one_notrump_responder_invites_by_shape() {
 #[test]
 fn fourth_suit_forcing_is_game_forcing() {
     assert_eq!(choose("1D P 1H P 2C P", "K32.AJ32.K2.Q432"), "2♠");
-    assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.K3.Q8432.A432"), "2NT"); // 13, semi-balanced, two hearts
+    // The second suit has five, so no 2NT: without three hearts, the minor.
+    assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.3.KQ832.AJ432"), "3♦");
 }
 
 /// The 2-over-1 rebids: a major fit, six cards, 5-5, a 5-4, then 2NT
@@ -99,10 +100,58 @@ fn over_the_two_notrump_relay_a_second_suit_has_four() {
     assert_eq!(choose("1S P 1N P 2N P 3C P 3H P", "2.KJ32.K432.Q432"), "4♥");
 }
 
-/// Notrump slams by HCP alone: 6NT at 34 proven, 7NT at 37
+/// Notrump slams by total points alone: 6NT at 33 proven, 7NT at 37
 #[test]
 fn notrump_slams_by_points() {
     assert_eq!(choose("1N P", "AK2.Q32.AQJ2.K32"), "6NT"); // 19 opposite 15-17: 34+
     assert_eq!(choose("1N P", "AK2.KQ2.AKJ2.K32"), "7NT"); // 23: 38+
-    assert_eq!(choose("1N P", "K32.Q32.AQ32.K32"), "3NT"); // 16: no slam yet (TODO quantitative)
+    assert_eq!(choose("1N P", "K32.K32.AQ32.KJ2"), "4NT"); // 16: 31-33, quantitative
+    assert_eq!(choose("1N P", "K32.Q32.Q432.K32"), "3NT"); // 10: slam out of reach
+}
+
+/// Quantitative notrump invitations, with no fit agreed: 4NT where 33 is
+/// possible but not proven, 5NT likewise for 37 (33 proven); partner
+/// accepts once the slam's points are proven
+#[test]
+fn quantitative_notrump_invitations() {
+    // 1♣-1♠-2NT (18-19) with responder 14: 32-33, so invite.
+    assert_eq!(choose("1C P 1S P 2N P", "KJ32.K32.QJ2.K32"), "4NT");
+    assert_eq!(choose("1N P 4N P", "A32.K32.KQ2.KQ32"), "6NT"); // 17 accepts
+    assert_eq!(choose("1N P 4N P", "A32.K32.KQ2.K432"), "P"); // 15 declines
+    assert_eq!(choose("1N P", "AK2.KQ2.AQ32.K32"), "5NT"); // 21: 36-38
+}
+
+/// 5m is a fallback for when we can't reach 3NT, never a pull from it
+#[test]
+fn no_minor_game_after_our_three_notrump() {
+    // W 14 with five spades and four clubs, opposite 1♣-1♠-2NT-3♦-3NT.
+    assert_ne!(choose("1C P 1S P 2N P 3D P 3N P", "AKJ32.32.Q2.KJ32"), "5C");
+}
+
+/// Opener's second suit needs five: a 5-4 rebids the minor, a minimum
+/// 4-4-4-1 rebids 1NT, even with the singleton in partner's suit
+#[test]
+fn opener_second_suit_has_five() {
+    assert_eq!(choose("1D P 1S P", "K2.Q3.KQ832.A432"), "2♦"); // 5-4, 12-14
+    assert_eq!(choose("1D P 1S P", "A2.K3.QJ832.A432"), "2♦"); // 5-4, 15-17
+    assert_eq!(choose("1D P 1S P", "2.KJ32.AQ32.K432"), "1NT"); // 1=4=4=4, 13
+    assert_eq!(choose("1D P 1S P", "K2.3.KQ832.AJ432"), "2♣"); // 5-5
+}
+
+/// After opener's two-suited rebid: 6-10 at the 2 level, 11-12 at the 3
+/// level, and opener invites with 15-17 after the 2-level preference
+#[test]
+fn after_the_two_suiter_invite_bands() {
+    assert_eq!(choose("1H P 1S P 2D P", "K8432.Q32.J3.Q32"), "2♥"); // 8, preference
+    assert_eq!(choose("1H P 1S P 2D P", "K8432.Q3.J32.Q32"), "P"); // 8, more diamonds
+    assert_eq!(choose("1H P 1S P 2D P", "KJ8432.Q3.J3.432"), "2♠"); // 7, six spades
+    assert_eq!(choose("1H P 1S P 2D P", "KQ432.3.KJ32.Q32"), "3♦"); // 11-12, a diamond fit
+    assert_eq!(choose("1H P 1S P 2D P 2H P", "3.AKJ32.AQ432.32"), "3♥"); // 15-17 invites
+    assert_eq!(choose("1H P 1S P 2D P 2H P", "3.KQJ32.Q8432.K2"), "P"); // minimum
+}
+
+/// Over the fourth suit, 2NT is a minimum without support
+#[test]
+fn over_the_fourth_suit_two_notrump_is_a_minimum() {
+    assert_eq!(choose("1D P 1H P 2C P 2S P", "2.32.AQJ32.KJ432"), "2NT");
 }

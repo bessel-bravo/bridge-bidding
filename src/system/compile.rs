@@ -55,6 +55,8 @@ pub struct PassRecord {
     pub unauthored: usize,
     /// One of them
     pub example: Option<crate::abstractions::state::HandState>,
+    /// The most total points among every hand passing here
+    pub strongest: u8,
     /// Where it is, for grouping: who called last and what kind of call,
     /// filled in only where some pass is unauthored
     pub situation: String,
@@ -222,8 +224,13 @@ fn view_of<'u>(
     let forced = game_forced(authored, calls, &history);
     let artificial = last_bid_artificial(authored, calls, &history);
     let forcing = last_bid_forcing(authored, calls, &history);
-    AuctionView::new(calls, universe, shown)
-        .with_history(history)
+    let view = AuctionView::new(calls, universe, shown).with_history(history);
+    let invited = view
+        .last_bid_node(Who::Partner)
+        .and_then(|name| authored.nodes.iter().find(|node| node.name == name))
+        .and_then(GenericNode::toward)
+        .is_some_and(|(toward, _)| toward == crate::system::goal::Toward::Invites);
+    view.with_partner_invited(invited)
         .with_game_forced(forced)
         .with_last_bid_artificial(artificial)
         .with_last_bid_forcing(forcing)
@@ -276,11 +283,8 @@ fn game_forced(authored: &Authored, calls: &[Call], history: &[Option<String>]) 
         .enumerate()
         .position(|(index, origin)| index % 2 == side && origin.as_deref().is_some_and(forces_game));
     start.is_some_and(|start| {
-        !calls[start..].iter().any(|call| {
-            matches!(call, Call::Bid(bid) if bid.level.get() >= 5
-                || (bid.level.get() == 4 && matches!(bid.strain, contract_bridge::Strain::Hearts | contract_bridge::Strain::Spades))
-                || (bid.level.get() == 3 && bid.strain == contract_bridge::Strain::Notrump))
-        })
+        // Any game: 4NT (a quantitative invitation, say) is past 3NT.
+        !calls[start..].iter().any(|call| matches!(call, Call::Bid(bid) if crate::prove::is_game(*bid)))
     })
 }
 
@@ -464,12 +468,23 @@ impl Compiler<'_> {
         }
         let origin = names.join(super::ORIGIN_SEPARATOR);
         let left = reach.minus(&covered);
-        self.record_pass(calls, knowledge, layer, true, origin, &left);
+        self.record_pass(calls, knowledge, layer, true, origin, &left, reach);
     }
 
     /// Record a pass, and what's unauthored about it
-    fn record_pass(&mut self, calls: &[Call], knowledge: &[StateSet; 4], layer: Layer, implicit: bool, origin: String, left: &StateSet) {
+    #[allow(clippy::too_many_arguments, reason = "one record, from two callers")]
+    fn record_pass(
+        &mut self,
+        calls: &[Call],
+        knowledge: &[StateSet; 4],
+        layer: Layer,
+        implicit: bool,
+        origin: String,
+        left: &StateSet,
+        passing: &StateSet,
+    ) {
         let universe = self.universe.layer(layer);
+        let strongest = universe.ranges(passing).map_or(0, |((_, most), _)| most);
         let situation = if left.is_empty() {
             String::new()
         } else {
@@ -488,6 +503,7 @@ impl Compiler<'_> {
             origin,
             unauthored: left.count(),
             example: universe.example(left).map(|state| state.base()),
+            strongest,
             situation,
         });
     }
@@ -675,7 +691,7 @@ impl Compiler<'_> {
         }
         let won = sets.iter().fold(universe.none(), |so_far, set| so_far.or(set));
         let passes = reach.minus(&won);
-        self.record_pass(calls, &knowledge, layer, false, origin, &passes.minus(&named));
+        self.record_pass(calls, &knowledge, layer, false, origin, &passes.minus(&named), &passes);
         let origin = self.compiled.passes.last().map(|record| record.origin.clone()).unwrap_or_default();
         rules.push(Rule::otherwise(Call::Pass).from_generic(origin));
         sets.push(passes);

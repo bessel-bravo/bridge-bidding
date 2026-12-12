@@ -278,7 +278,8 @@ pub struct ForcingCheck {
 }
 
 /// Whether a final bid is game
-pub(crate) fn is_game(bid: Bid) -> bool {
+#[must_use]
+pub fn is_game(bid: Bid) -> bool {
     match bid.strain {
         Strain::Notrump => bid.level.get() >= 3,
         Strain::Spades | Strain::Hearts => bid.level.get() >= 4,

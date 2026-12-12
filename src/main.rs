@@ -9,7 +9,7 @@ use bridge_bidding::board::Board;
 use bridge_bidding::check::{Analysis, Finding, Proof, check, node_name};
 use bridge_bidding::io::pbn::{self, PbnBoard};
 use bridge_bidding::prove::goals::{GoalCheck, Verdict, check_games};
-use bridge_bidding::prove::{check_artificial, check_forcing, check_pass_or_correct, necessity};
+use bridge_bidding::prove::{check_artificial, check_forcing, check_pass_or_correct, is_game, necessity};
 use bridge_bidding::system::goal::Goal;
 use bridge_bidding::system::flatten::{Branch, FlatPosition, flatten_at};
 use bridge_bidding::system::compile::{ambiguity, compile};
@@ -224,8 +224,12 @@ fn print_findings() -> Result<ExitCode, Box<dyn Error>> {
     Ok(if first.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
-/// What names each pass (first seat only), then the unauthored passes by
-/// situation, the most common first
+/// The total points from which a pass below game says the system is
+/// incomplete there: nothing written lets so strong a hand bid
+const STRONG_PASS: u8 = 20;
+
+/// What names each pass (first seat only), the strong hands passing below
+/// game, then the unauthored passes by situation, the most common first
 fn print_passes() -> Result<ExitCode, Box<dyn Error>> {
     use bridge_bidding::system::compile::{PassRecord, compile};
     use std::collections::BTreeMap;
@@ -262,6 +266,31 @@ fn print_passes() -> Result<ExitCode, Box<dyn Error>> {
     let mut groups: Vec<_> = groups.into_iter().collect();
     groups.sort_by_key(|(_, (points, _, _))| core::cmp::Reverse(*points));
     let total: usize = groups.iter().map(|(_, (points, _, _))| points).sum();
+
+    // Strong hands passing below game, other than to defend partner's double:
+    // whatever names the pass (an authored placeholder, can't compete over
+    // their raise, ...), the system has nothing written for them.
+    let punitive = |origin: &str| origin.contains("penalty pass");
+    let mut incomplete: Vec<&&PassRecord> = passes
+        .iter()
+        .filter(|record| record.strongest >= STRONG_PASS && !punitive(&record.origin))
+        // Below game: passing a game or slam is no gap.
+        .filter(|record| {
+            !record.auction.iter().rev().find_map(|call| match call {
+                Call::Bid(bid) => Some(*bid),
+                _ => None,
+            }).is_some_and(is_game)
+        })
+        .collect();
+    incomplete.sort_by_key(|record| (core::cmp::Reverse(record.strongest), record.auction.len()));
+    println!(
+        "\nStrong hands ({STRONG_PASS}+ TP) passing below game, the system incomplete: {} points",
+        incomplete.len()
+    );
+    for record in incomplete.iter().take(40) {
+        println!("  up to {:>2} TP  {}  ({})", record.strongest, show(&record.auction), record.origin);
+    }
+
     println!("\nUnauthored passes: {total} points");
     for ((situation, implicit), (points, hands, examples)) in &groups {
         let kind = if *implicit { "nothing on offer" } else { "beside bids" };
