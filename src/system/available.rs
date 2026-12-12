@@ -63,8 +63,9 @@ pub enum Available {
     Line(Line),
     /// The latest bid was the opponents': the contract is theirs
     TheirContract,
-    /// I or partner has made this bid
-    OurSideBid(Bid),
+    /// The contract is our 3NT, bid as a game: natural, not artificial
+    /// (a gambling 3NT, say, is artificial and doesn't count)
+    OurNotrumpGame,
     /// Our side has made a game-forcing bid, and nobody has bid game since
     GameForced,
     /// My most total points and partner's fewest, as shown, reach this between us
@@ -282,10 +283,11 @@ pub fn contract_below(bid: &str) -> Available {
     Available::ContractBelow(bid.parse().expect("bids are well formed"))
 }
 
-/// I or partner has made this bid, such as `3NT`
+/// The contract is our 3NT, bid as a game: the latest bid was ours, 3NT,
+/// and not artificial
 #[must_use]
-pub fn our_side_bid(bid: &str) -> Available {
-    Available::OurSideBid(bid.parse().expect("bids are well formed"))
+pub const fn our_notrump_game() -> Available {
+    Available::OurNotrumpGame
 }
 
 /// The latest bid was the opponents'
@@ -403,7 +405,7 @@ impl Available {
             Self::PartnerJustDoubled => view.partner_just_doubled(),
             Self::Line(line) => line.matches(view.from_opening()),
             Self::TheirContract => view.their_contract(),
-            Self::OurSideBid(bid) => view.our_side_bid(*bid),
+            Self::OurNotrumpGame => view.our_notrump_game(),
             Self::GameForced => view.game_forced(),
             Self::AgreedMajor => view.agreed_major().is_some(),
             Self::OurGame => view.our_game(),
@@ -526,7 +528,7 @@ impl fmt::Display for Available {
             Self::PartnerJustDoubled => f.write_str("partner just doubled"),
             Self::Line(line) => write!(f, "the auction is {line}"),
             Self::TheirContract => f.write_str("the contract is theirs"),
-            Self::OurSideBid(bid) => write!(f, "we've bid {bid}"),
+            Self::OurNotrumpGame => f.write_str("the contract is our 3NT game"),
             Self::GameForced => f.write_str("we're forced to game"),
             Self::SlamPossible(hcp) => write!(f, "{hcp} TP between us is possible"),
             Self::PartnerLimited(width) => write!(f, "partner's points shown within {width}"),

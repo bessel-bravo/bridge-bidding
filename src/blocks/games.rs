@@ -7,7 +7,8 @@
 //!   comes first.
 //! - Minor game: 5m with a proven fit and 28+ total points between us proven; a major
 //!   game and 3NT come first, so it's reached past 3NT (after 4m, say), and
-//!   never once we've bid 3NT.
+//!   never past our 3NT game (an artificial 3NT, such as a gambling one, can
+//!   still be left).
 //!
 //! Game values come from combined total points, read against what partner has shown
 //! (see [`Margin::game_bar`](crate::system::goal::Margin::game_bar)):
@@ -30,7 +31,7 @@
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
 use crate::constraint::{Pred, all, always, partnership};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
-use crate::system::available::{Available, competitive, agreed_major, contract_below, has_acted, our_side_bid, partner_limited, has_bid, last_bid_was, last_bid_was_any, opening_was, role};
+use crate::system::available::{Available, competitive, agreed_major, contract_below, has_acted, our_notrump_game, partner_limited, has_bid, last_bid_was, last_bid_was_any, opening_was, role};
 use crate::system::goal::{Goal, Margin};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
@@ -145,7 +146,7 @@ pub fn minor_game() -> SuitedNode {
     GenericNode::new(MINOR_GAME)
         .notes(format!("A proven minor fit and {MINOR_GAME_POINTS}+ TP between us proven: game in it. With fits in both, the longer, then diamonds."))
         // A fallback for when we can't get to 3NT, never a pull from it.
-        .available(our_auction().and(has_acted(Who::Me).or(competitive())).and(!our_side_bid("3NT")))
+        .available(our_auction().and(has_acted(Who::Me).or(competitive())).and(!our_notrump_game()))
         .for_each_suit(SuitRole::Minor)
         .within(SuitRole::NotOpponent)
         .bid(5, SUIT)
