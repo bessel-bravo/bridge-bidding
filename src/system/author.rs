@@ -12,7 +12,7 @@
 use super::adjust::{Adjustments, Cost, Strength};
 use super::available::Available;
 use super::goal::{GameBar, Goal, Margin, Toward};
-use super::view::{AuctionView, Who};
+use super::view::AuctionView;
 use crate::abstractions::fit::SidedFit;
 use crate::abstractions::vocabulary::{longer, stopper};
 use crate::constraint::{Pred, all, always, any, never, not};
@@ -22,6 +22,7 @@ use core::marker::PhantomData;
 use std::sync::Arc;
 use crate::blocks::passes::CANT_COMPETE;
 use crate::blocks::passes::TO_PLAY;
+use crate::blocks::passes::TOO_WEAK;
 
 /// A generic name for some suits, resolved against the auction
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -457,6 +458,10 @@ pub enum PassKind {
     /// The opponents made the last call, and we can't afford the competing
     /// bids on offer.  Only where some bid is on offer.
     CantCompete,
+    /// Too weak for any bid on offer where strength is the question: to
+    /// open, to respond, to overcall, or to accept partner's invitation.
+    /// Only where some bid is on offer.
+    TooWeak,
     /// Partner has doubled their contract, and we defend it
     Punitive,
 }
@@ -466,7 +471,7 @@ impl PassKind {
     /// pass to play or not competing declines something
     #[must_use]
     pub const fn declines(self) -> bool {
-        matches!(self, Self::ToPlay | Self::CantCompete)
+        matches!(self, Self::ToPlay | Self::CantCompete | Self::TooWeak)
     }
 }
 
@@ -476,6 +481,7 @@ impl core::fmt::Display for PassKind {
             Self::Authored => "authored",
             Self::ToPlay => TO_PLAY,
             Self::CantCompete => CANT_COMPETE,
+            Self::TooWeak => TOO_WEAK,
             Self::Punitive => "punitive",
         })
     }
@@ -1543,12 +1549,7 @@ impl Authored {
     /// than bidding game unasked, and the margins can lower either
     #[must_use]
     pub fn game_bar(&self, view: &AuctionView<'_>) -> GameBar {
-        let invited = view
-            .last_bid_node(Who::Partner)
-            .and_then(|name| self.nodes.iter().find(|node| node.name == name))
-            .and_then(GenericNode::toward)
-            .is_some_and(|(toward, _)| toward == Toward::Invites);
-        self.margin.game_bar(view, invited)
+        self.margin.game_bar(view, view.partner_invited())
     }
 
     /// This system with another's nodes and discriminators added: a

@@ -81,6 +81,8 @@ pub enum Available {
     LastBidForcing,
     /// The latest call other than pass was partner's bid
     PartnerBidLast,
+    /// Partner's latest bid invites
+    PartnerInvited,
     /// The latest call other than pass was the opponents'
     TheyCalledLast,
     /// A seat's calls give this status to a fact about its hand
@@ -334,6 +336,12 @@ pub const fn last_bid_forcing() -> Available {
     Available::LastBidForcing
 }
 
+/// Partner's latest bid invites
+#[must_use]
+pub const fn partner_invited() -> Available {
+    Available::PartnerInvited
+}
+
 /// The latest call other than pass was partner's bid
 #[must_use]
 pub const fn partner_bid_last() -> Available {
@@ -409,6 +417,7 @@ impl Available {
             Self::LastBidArtificial => view.last_bid_artificial(),
             Self::LastBidForcing => view.last_bid_forcing(),
             Self::PartnerBidLast => matches!(view.last_call(), Some((Who::Partner, Call::Bid(_)))),
+            Self::PartnerInvited => view.partner_invited(),
             Self::TheyCalledLast => matches!(view.last_call(), Some((Who::Lho | Who::Rho, _))),
             Self::Shows { who, fact, status } => view.status(*who, fact) == *status,
             Self::All(parts) => parts.iter().all(|part| part.holds(view)),
@@ -526,6 +535,7 @@ impl fmt::Display for Available {
             Self::LastBidArtificial => f.write_str("the latest bid was artificial"),
             Self::LastBidForcing => f.write_str("the latest bid forces"),
             Self::PartnerBidLast => f.write_str("partner bid last"),
+            Self::PartnerInvited => f.write_str("partner invited"),
             Self::TheyCalledLast => f.write_str("the opponents called last"),
             Self::Shows { who, fact, status: Status::Proven } => write!(f, "{who} showed {fact}"),
             Self::Shows { who, fact, status } => write!(f, "{who}'s {fact} is {status}"),

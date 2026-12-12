@@ -250,3 +250,23 @@ fn a_weak_notrump_is_a_parameter() {
     let standard = compile(&opening::package(&opening::Params::default()), universe).system;
     assert_eq!(standard.choose(&[], &state).unwrap().call.to_string(), "1♦");
 }
+
+/// Where strength alone decides and no bid is affordable, the pass is "too
+/// weak": not opening, not responding, not overcalling, not accepting
+#[test]
+fn too_weak_names_the_strength_passes() {
+    use bridge_bidding::blocks::passes::{CANT_COMPETE, TOO_WEAK};
+    let origin = |auction: &str| {
+        compiled()
+            .passes
+            .iter()
+            .find(|record| record.auction == calls(auction))
+            .map(|record| record.origin.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(origin(""), TOO_WEAK); // can't open
+    assert_eq!(origin("1H P"), TOO_WEAK); // can't respond
+    assert_eq!(origin("1H"), TOO_WEAK); // can't overcall
+    assert_eq!(origin("1C P 1S P 1N P 2N P"), TOO_WEAK); // can't accept the invitation
+    assert!(origin("1H 1S P 2S").starts_with(CANT_COMPETE)); // opener over their raise
+}
