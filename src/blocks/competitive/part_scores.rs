@@ -24,16 +24,27 @@ use crate::system::author::{
     Discriminator, FixedNode, GenericNode, PassKind, SUIT, SuitRole, SuitedNode, longest_then_higher,
 };
 use crate::system::available::{
-    Available, competitive, complex, contract_at_most, game_forced, has_acted, has_bid, last_bid_artificial,
-    last_bid_was, opening_level, opening_was, partner_bid_last, role, their_contract,
+    Available, competitive, complex, contract_at_most, contract_below, game_forced, has_acted, has_bid, last_bid_artificial,
+    last_bid_was, opening_level, opening_was, partner_bid_last, role, stage, their_contract,
 };
-use crate::system::part_score::competes;
+use crate::system::part_score::{competes, competes_to_game, expects_combined};
+use crate::abstractions::knowledge::{PairFact, Status};
+use crate::constraint::{Pred, all, not, partnership};
 use crate::system::view::{MULTI, Role, Who};
 use contract_bridge::auction::Call;
 use contract_bridge::Strain;
 use crate::blocks::constructive::openings::{ONE_NOTRUMP, TWO_NOTRUMP};
 use crate::blocks::constructive::major_games::MINOR_NOTRUMP_REBID;
 
+/// The node 'messy notrump: 1NT', by expectation
+pub const MESSY_ONE_NOTRUMP: &str = "messy notrump: 1NT";
+/// The node 'messy notrump: 2NT', by expectation
+pub const MESSY_TWO_NOTRUMP: &str = "messy notrump: 2NT";
+/// The combined TP expected for 1NT in the messy auction: 19-21
+pub const MESSY_ONE_NOTRUMP_POINTS: u8 = 19;
+/// The combined TP expected for 2NT in the messy auction: 22+ (25 proven is
+/// the notrump game)
+pub const MESSY_TWO_NOTRUMP_POINTS: u8 = 22;
 /// The node 'compete in our fit'
 pub const COMPETE_IN_OUR_FIT: &str = "compete in our fit";
 /// The node 'compete in our fit: jump'
@@ -219,14 +230,63 @@ pub fn competitive_game() -> SuitedNode {
         .notes(
             "Their contract at the three level or lower, and a major our side has bid: 4 of it when our trumps \
              (8+ between us, mine and what partner has shown) and the HCP we expect reach the four level, by the \
-             same table as competing in our fit. Once per side.",
+             same table as competing in our fit, and we expect 22+ TP between us. Once per side.",
         )
         .available(competing())
         .for_each_suit(SuitRole::Ours)
         .within(SuitRole::Major)
         .bid(4, SUIT)
-        .when_seen(competes)
+        .when_seen(competes_to_game)
         .discriminate_suits(longest_then_higher())
+        .contested()
+}
+
+/// Where the messy notrumps are written: partner has bid, their contract,
+/// natural, below this notrump, not in a game-forcing auction
+fn messy_notrump_available(below: &str) -> Available {
+    stage(Stage::Messy)
+        .and(has_bid(Who::Partner))
+        .and(their_contract())
+        .and(!last_bid_artificial())
+        .and(contract_below(below))
+        .and(!game_forced())
+}
+
+/// 25+ TP between us proven: the notrump game's
+fn game_proven() -> Pred {
+    partnership(PairFact::CombinedPoints(25), Status::Proven)
+}
+
+/// 1NT in the messy auction: every suit of theirs stopped, and 19-21 TP
+/// expected between us (as competing reads it)
+#[must_use]
+pub fn messy_one_notrump() -> FixedNode {
+    GenericNode::new(MESSY_ONE_NOTRUMP)
+        .stage(Stage::Messy)
+        .notes(format!(
+            "Their contract, partner has bid: 1NT with every suit of theirs stopped and {MESSY_ONE_NOTRUMP_POINTS}-{} TP expected between us.",
+            MESSY_TWO_NOTRUMP_POINTS - 1
+        ))
+        .available(messy_notrump_available("1NT"))
+        .bid(1, Strain::Notrump)
+        .when_seen(|view, _| all(vec![expects_combined(view, MESSY_ONE_NOTRUMP_POINTS, Some(MESSY_TWO_NOTRUMP_POINTS - 1)), not(game_proven())]))
+        .stops_their_suits()
+        .contested()
+}
+
+/// 2NT in the messy auction: every suit of theirs stopped, 22+ TP expected
+/// between us, and 25 not proven (that's the notrump game)
+#[must_use]
+pub fn messy_two_notrump() -> FixedNode {
+    GenericNode::new(MESSY_TWO_NOTRUMP)
+        .stage(Stage::Messy)
+        .notes(format!(
+            "Their contract, partner has bid: 2NT with every suit of theirs stopped, {MESSY_TWO_NOTRUMP_POINTS}+ TP expected between us and 25 not proven."
+        ))
+        .available(messy_notrump_available("2NT"))
+        .bid(2, Strain::Notrump)
+        .when_seen(|view, _| all(vec![expects_combined(view, MESSY_TWO_NOTRUMP_POINTS, None), not(game_proven())]))
+        .stops_their_suits()
         .contested()
 }
 
@@ -302,6 +362,8 @@ pub fn nodes() -> Vec<GenericNode> {
         (Stage::CompetitiveSupport, COMPETE_IN_OUR_FIT_JUMP_COMPETITIVE),
     ]));
     nodes.extend([
+        messy_one_notrump().into(),
+        messy_two_notrump().into(),
         dont_escape_one_notrump_rebid().into(),
         dont_escape_one_notrump().into(),
         forced_game_in_competition().into(),
@@ -311,11 +373,13 @@ pub fn nodes() -> Vec<GenericNode> {
 
 /// Nodes that come after every other bid at a position: judgement and
 /// deliberate passes
-pub const LAST: [&str; 8] = [
+pub const LAST: [&str; 10] = [
     GAME_FORCED_IN_COMPETITION_THREE_NT,
     COMPETITIVE_GAME,
     COMPETE_IN_OUR_FIT_JUMP,
     COMPETE_IN_OUR_FIT,
+    MESSY_TWO_NOTRUMP,
+    MESSY_ONE_NOTRUMP,
     MESSY_PASS,
     ONE_M_ONE_Y_ONE_NT_DON_T_ESCAPE,
     ONE_NT_DON_T_ESCAPE,
@@ -332,9 +396,11 @@ pub fn discriminators() -> Vec<Discriminator> {
             COMPETITIVE_GAME,
             COMPETE_IN_OUR_FIT_JUMP,
             COMPETE_IN_OUR_FIT,
+            MESSY_TWO_NOTRUMP,
+            MESSY_ONE_NOTRUMP,
             MESSY_PASS,
         ])
-        .named("forced to game, else compete to our limit (game first), before the messy pass"),
+        .named("forced to game, else compete to our limit (game first), else notrump, before the messy pass"),
     ]
 }
 

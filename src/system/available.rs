@@ -65,6 +65,8 @@ pub enum Available {
     Line(Line),
     /// The latest bid was the opponents': the contract is theirs
     TheirContract,
+    /// An opponent has called other than pass since our side first did
+    Interfered,
     /// The contract is our 3NT, bid as a game: natural, not artificial
     /// (a gambling 3NT, say, is artificial and doesn't count)
     OurNotrumpGame,
@@ -306,6 +308,13 @@ pub const fn their_contract() -> Available {
     Available::TheirContract
 }
 
+/// An opponent has called other than pass since our side first did (see
+/// [`AuctionView::interfered`](super::view::AuctionView::interfered))
+#[must_use]
+pub const fn interfered() -> Available {
+    Available::Interfered
+}
+
 /// The contract is ours, at game or higher
 #[must_use]
 pub const fn our_game() -> Available {
@@ -422,6 +431,7 @@ impl Available {
             Self::PartnerJustDoubled => view.partner_just_doubled(),
             Self::Line(line) => line.matches(view.from_opening()),
             Self::TheirContract => view.their_contract(),
+            Self::Interfered => view.interfered(),
             Self::OurNotrumpGame => view.our_notrump_game(),
             Self::GameForced => view.game_forced(),
             Self::AgreedMajor => view.agreed_major().is_some(),
@@ -561,6 +571,7 @@ impl fmt::Display for Available {
             Self::PartnerJustDoubled => f.write_str("partner just doubled"),
             Self::Line(line) => write!(f, "the auction is {line}"),
             Self::TheirContract => f.write_str("the contract is theirs"),
+            Self::Interfered => f.write_str("interfered"),
             Self::OurNotrumpGame => f.write_str("the contract is our 3NT game"),
             Self::GameForced => f.write_str("we're forced to game"),
             Self::SlamPossible(hcp) => write!(f, "{hcp} TP between us is possible"),

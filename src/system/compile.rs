@@ -63,8 +63,23 @@ pub struct PassRecord {
 }
 
 /// Compile an authored system
+///
+/// Each node is offered only in its stage, checked first and cheaply; a
+/// node's availability holding outside its stage isn't looked for (see
+/// [`compile_checking_stages`]).
 #[must_use]
 pub fn compile(authored: &Authored, universe: &Universe) -> Compiled {
+    compile_with(authored, universe, false)
+}
+
+/// Compile an authored system, also reporting each node whose availability
+/// (ignoring its stage) holds in another stage: for `findings` and `check`
+#[must_use]
+pub fn compile_checking_stages(authored: &Authored, universe: &Universe) -> Compiled {
+    compile_with(authored, universe, true)
+}
+
+fn compile_with(authored: &Authored, universe: &Universe, check_stages: bool) -> Compiled {
     let mut compiler = Compiler {
         authored,
         universe,
@@ -74,7 +89,7 @@ pub fn compile(authored: &Authored, universe: &Universe) -> Compiled {
         live: BTreeMap::new(),
         index: std::collections::HashMap::new(),
         key_card_lengths: std::collections::HashMap::new(),
-        stages: StageRecord::default(),
+        stages: StageRecord { check: check_stages, ..StageRecord::default() },
     };
 
     compiler.descend(&[], core::array::from_fn(|_| universe.all()), Layer::Base, false);
@@ -229,10 +244,12 @@ fn bids(
     let stage = view.stage();
     let mut available = Vec::new();
     for node in &authored.nodes {
-        if !node.holds_anywhere(&view) {
+        let in_stage = node.declared_stage() == Some(stage);
+        // The stage first, cheaply: elsewhere only when checking stages.
+        if !(in_stage || stages.check) || !node.holds_anywhere(&view) {
             continue;
         }
-        if node.declared_stage() == Some(stage) {
+        if in_stage {
             stages.seen.insert(node.name.clone());
             available.push(node);
         } else {
@@ -418,6 +435,8 @@ struct Compiler<'a> {
 /// Where each node's availability held, by stage
 #[derive(Default)]
 struct StageRecord {
+    /// Whether to look for nodes available outside their stage
+    check: bool,
     /// Nodes available here, in their own stage
     seen: BTreeSet<String>,
     /// Nodes whose availability holds outside their stage, by the stage,

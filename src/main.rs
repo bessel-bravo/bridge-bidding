@@ -12,7 +12,7 @@ use bridge_bidding::prove::goals::{GoalCheck, Verdict, check_games};
 use bridge_bidding::prove::{check_artificial, check_forcing, check_pass_or_correct, is_game, necessity};
 use bridge_bidding::system::goal::Goal;
 use bridge_bidding::system::flatten::{Branch, FlatPosition, flatten_at};
-use bridge_bidding::system::compile::{ambiguity, compile};
+use bridge_bidding::system::compile::{ambiguity, compile, compile_checking_stages};
 use bridge_bidding::system::author::Authored;
 use bridge_bidding::system::view::AuctionView;
 use bridge_bidding::system::{System, When};
@@ -147,9 +147,10 @@ struct Loaded {
 }
 
 impl Loaded {
-    fn new(authored: &Authored) -> Self {
+    fn new(authored: &Authored, check_stages: bool) -> Self {
         let universe = Universe::new();
-        let compiled = compile(authored, &universe);
+        let compiled =
+            if check_stages { compile_checking_stages(authored, &universe) } else { compile(authored, &universe) };
         let analysis = check(&compiled.system, &vocabulary::all(), &universe);
         let passes = compiled.passes.into_iter().map(|record| (record.auction.clone(), record)).collect();
         let findings = compiled.findings.into_iter().chain(analysis.findings.clone()).collect();
@@ -167,7 +168,12 @@ impl Loaded {
 
     /// The system being built
     fn mine() -> Self {
-        Self::new(&systems::by_name(system_name()).expect("the system name was checked"))
+        Self::new(&systems::by_name(system_name()).expect("the system name was checked"), false)
+    }
+
+    /// Mine, also looking for nodes available outside their stage
+    fn checking_stages() -> Self {
+        Self::new(&systems::by_name(system_name()).expect("the system name was checked"), true)
     }
 
     /// The position after these calls as an ordered list, or `None` if
@@ -210,7 +216,7 @@ fn is_later_seat(finding: &Finding) -> bool {
 }
 
 fn print_findings() -> Result<ExitCode, Box<dyn Error>> {
-    let loaded = Loaded::mine();
+    let loaded = Loaded::checking_stages();
     let first: Vec<&Finding> = loaded.findings.iter().filter(|finding| !is_later_seat(finding)).collect();
     for finding in &first {
         println!("{finding}");
@@ -304,7 +310,7 @@ fn print_passes() -> Result<ExitCode, Box<dyn Error>> {
 }
 
 fn print_check() -> Result<ExitCode, Box<dyn Error>> {
-    let loaded = Loaded::mine();
+    let loaded = Loaded::checking_stages();
     let mut passed = true;
 
     if loaded.findings.is_empty() {

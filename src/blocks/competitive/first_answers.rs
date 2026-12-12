@@ -318,34 +318,21 @@ impl Answers {
 
     /// The longest unbid suit at a jump, in a band
     ///
-    /// Opener answering the negative double shows a second suit: a minor
-    /// needs five (2026-12-12); an unbid major, which the double promised
-    /// three of, needs nothing more.
+    /// Opener answering the negative double shows a new minor with four, as
+    /// standard (back from five, 2026-12-12: five is for opener's reopening
+    /// new suit only).
     fn suit(&self, answer: &str, notes: &str, available: Available, within: SuitRole, jumps: u8, band: impl RangeBounds<u8>) -> SuitedNode {
-        let by_opener = self.by_opener;
-        // Opener's five-card minor at a jump is clubs: five diamonds would
-        // have opened 1♦ over clubs, and under a major opening the cue bid
-        // (opener's own major counts as unbid) takes every jump's strength.
-        // One suit, nothing to choose.
-        let minor_jump = by_opener && jumps > 0 && matches!(within, SuitRole::Minor);
         let node = GenericNode::new(self.name(answer))
             .stage(self.stage)
             .notes(notes)
             .available(available)
             .for_each_suit(SuitRole::Unbid)
             .within(within)
-            .within(if minor_jump { SuitRole::Except(Suit::Diamonds) } else { SuitRole::Any })
             .bid_jump(jumps, SUIT)
-            .when(move |suit| if by_opener && matches!(suit, Suit::Clubs | Suit::Diamonds) { at_least(suit, 5) } else { always() })
+            .when(|_| always())
             // The passed hand's jump never holds two equal minors: it would
             // have made a negative double.
-            .discriminate_suits(if minor_jump {
-                Vec::new()
-            } else if self.passed && jumps > 0 {
-                vec![SuitDiscriminator::longest()]
-            } else {
-                longest_then_higher()
-            })
+            .discriminate_suits(if self.passed && jumps > 0 { vec![SuitDiscriminator::longest()] } else { longest_then_higher() })
             .contested();
         match self.cost {
             Cost::Free => node.strength_priced(band, Cost::Free),
@@ -553,8 +540,9 @@ pub fn competitive_new_suit(params: &Params) -> SuitedNode {
         ))
         .available(shared())
         .for_each_suit(SuitRole::Unbid)
-        // At the five level the price (8, 3 more a level) is never met.
-        .within(SuitRole::CheapestAtMost(4))
+        // At the five level the price (8, 3 more a level) is never met, and
+        // 4♠ (over their 4♥ or 3NT) is never reached: up to 4♥.
+        .within(SuitRole::CheapestBelow(4, Suit::Spades))
         .bid_cheapest(SUIT)
         .when(|suit| at_least(suit, 5))
         .strength_priced(params.new_suit, Cost::Above(1))

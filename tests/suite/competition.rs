@@ -7,11 +7,25 @@ use bridge_bidding::blocks::competitive::part_scores::COMPETITIVE_GAME;
 #[test]
 fn compete_to_game_in_our_fit_over_their_three_level() {
     // P P 1♠ (2♥) 2♠ (3♥) ?: six spades opposite partner's 3+ (6-9) is a
-    // nine-card fit, and 13 TP opposite the 7 or so we expect is 19-21:
-    // two levels above the two-level baseline, so 4♠, by expectation.
-    assert_eq!(choose("P P 1S 2H 2S 3H", "AKJ654.32.K32.32"), "4♠");
-    let node = chosen_node("P P 1S 2H 2S 3H", "AKJ654.32.K32.32");
+    // nine-card fit. 15 TP opposite the 7 or so we expect is 22: game by
+    // expectation. With 13 (20 expected) the table reaches 4♠, but the
+    // competitive game also needs 22+ expected: 3♠.
+    assert_eq!(choose("P P 1S 2H 2S 3H", "AKJ654.32.K32.32"), "3♠");
+    assert_eq!(choose("P P 1S 2H 2S 3H", "AKJ654.A2.K32.32"), "4♠");
+    let node = chosen_node("P P 1S 2H 2S 3H", "AKJ654.A2.K32.32");
     assert!(bridge_bidding::system::origin_includes(&node, COMPETITIVE_GAME), "{node}");
+}
+
+#[test]
+fn notrump_in_the_messy_auction() {
+    // 1♦ (1♥) 1♠ (2♥) ?: 19 TP opposite partner's free 1♠ (8+) is 27+
+    // proven, and the ♥A stops theirs: 3NT.
+    assert_eq!(choose("1D 1H 1S 2H", ".AT65.A9643.AKQ2"), "3NT");
+    // Without a heart stopper, no notrump.
+    assert!(!choose("1D 1H 1S 2H", ".T65.A96432.AKQ2").contains("NT"));
+    // 1♣ (P) 1♦ (1♥) ?: 13 TP and a heart stopper expect 22+ opposite an
+    // unlimited response, game not proven: 2NT.
+    assert_eq!(choose("1C P 1D 1H", "K32.K32.Q2.AJ432"), "2NT");
 }
 
 #[test]
@@ -168,13 +182,14 @@ fn every_double_is_answered_alike() {
     assert_eq!(choose("1C 1H X P", "K32.KJ2.Q32.AJ32"), "1NT"); // 14, hearts stopped
 }
 
-/// Once they've bid, opener's second suit needs five (uncontested, four)
+/// Opener's reopening new suit needs five; answering the negative double
+/// and uncontested, four
 #[test]
 fn second_suit_in_competition_has_five() {
-    // 1♦ (1♠) X (P): five clubs bid them, four don't.
+    // 1♦ (1♠) X (P): a new minor with four, as standard.
     assert_eq!(choose("1D 1S X P", "32.K3.AQ32.KJ432"), "2♣");
-    assert_ne!(choose("1D 1S X P", "32.K32.AQ32.K432"), "2♣");
-    // 1♦ (1♠) P (P): likewise reopening.
+    assert_eq!(choose("1D 1S X P", "32.K32.AQ32.K432"), "2♣");
+    // 1♦ (1♠) P (P): reopening, five.
     assert_eq!(choose("1D 1S P P", "32.K3.AQ32.AKJ32"), "2♣");
     assert_ne!(choose("1D 1S P P", "32.K32.AQ32.AK32"), "2♣");
     // Uncontested, four clubs are enough.

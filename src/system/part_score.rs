@@ -75,6 +75,18 @@ pub fn partner_length(view: &AuctionView<'_>, suit: Suit, mine: u8) -> u8 {
     share(13, mine, partner, [lho, rho])
 }
 
+/// The hands whose total points and partner's probable (see
+/// [`partner_hcp`]) make between `low` and `high` (if any) combined TP
+#[must_use]
+pub fn expects_combined(view: &AuctionView<'_>, low: u8, high: Option<u8>) -> Pred {
+    let [partner, lho, rho] = hcp_ranges(view);
+    let reaches = |mine: u8| {
+        let combined = mine + share(40, mine, partner, [lho, rho]);
+        combined >= low && high.is_none_or(|high| combined <= high)
+    };
+    any(runs((0..=MAX_POINTS).filter(|mine| reaches(*mine))).into_iter().map(|(low, high)| points(low..=high)).collect())
+}
+
 /// The hands that would compete with this call in this suit: a proven fit
 /// (8+ trumps, mine plus what partner has shown), and the trumps and the
 /// combined total points we expect (mine plus partner's probable) reach its
@@ -83,6 +95,21 @@ pub fn partner_length(view: &AuctionView<'_>, suit: Suit, mine: u8) -> u8 {
 /// Exact over this hand's states: one HCP range per length held (8+ as 8).
 #[must_use]
 pub fn competes(view: &AuctionView<'_>, suit: Suit, call: Call) -> Pred {
+    competes_with(view, suit, call, 0)
+}
+
+/// The combined total points we must expect to compete to game by
+/// expectation
+pub const COMPETITIVE_GAME_POINTS: u8 = 22;
+
+/// As [`competes`], for a game: also 22+ combined TP expected
+#[must_use]
+pub fn competes_to_game(view: &AuctionView<'_>, suit: Suit, call: Call) -> Pred {
+    competes_with(view, suit, call, COMPETITIVE_GAME_POINTS)
+}
+
+/// As [`competes`], with at least this many combined TP expected
+fn competes_with(view: &AuctionView<'_>, suit: Suit, call: Call, minimum: u8) -> Pred {
     let Call::Bid(bid) = call else { return never() };
     let level = bid.level.get();
     let [partner, lho, rho] = hcp_ranges(view);
@@ -94,6 +121,9 @@ pub fn competes(view: &AuctionView<'_>, suit: Suit, call: Call) -> Pred {
             return false;
         }
         let combined = points + share(40, points, partner, [lho, rho]);
+        if combined < minimum {
+            return false;
+        }
         compete_level(trumps, combined).is_some_and(|most| most >= level)
     };
 

@@ -70,6 +70,8 @@ pub enum SuitRole {
     Ours,
     /// Suits whose cheapest bid is at this level or lower
     CheapestAtMost(u8),
+    /// Suits whose cheapest bid is below this level and suit
+    CheapestBelow(u8, Suit),
     /// The suit of the contract so far, if it's a suit
     Contract,
     /// The major both partners have shown 8+ cards in between them (with
@@ -114,6 +116,10 @@ impl SuitRole {
             Self::CheapestAtMost(level) => {
                 Suit::DESC.into_iter().filter(|&suit| cheapest_level(view, suit).is_some_and(|at| at <= level)).collect()
             }
+            Self::CheapestBelow(level, below) => Suit::DESC
+                .into_iter()
+                .filter(|&suit| cheapest_level(view, suit).is_some_and(|at| at < level || (at == level && suit < below)))
+                .collect(),
             Self::CheapestAt(level) => {
                 Suit::DESC.into_iter().filter(|&suit| cheapest_level(view, suit) == Some(level)).collect()
             }
@@ -611,6 +617,17 @@ impl GenericNode {
                 copy
             })
             .collect()
+    }
+
+    /// This node (one stage's copy, say) also offered after interference,
+    /// where `also` holds too, needing every suit of theirs stopped: for
+    /// notrump in competition
+    #[must_use]
+    pub fn contested_with_their_suits_stopped(mut self, also: super::available::Available) -> Self {
+        self.available = self.available.and(also);
+        self.extra.contested = true;
+        self.extra.stops_their_suits = true;
+        self
     }
 
     /// The one stage this node is written for, once declared
