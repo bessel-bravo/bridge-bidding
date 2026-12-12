@@ -24,13 +24,13 @@
 
 use crate::system::view::Stage;
 use crate::system::available::after;
-use crate::abstractions::knowledge::fit;
+use crate::abstractions::knowledge::{PairFact, Status, fit};
 use crate::abstractions::private::ShapeClass;
 use super::strength::Bands;
-use crate::abstractions::vocabulary::{at_least, exactly, shape};
-use crate::constraint::{Pred, all, always, any, not};
+use crate::abstractions::vocabulary::{at_least, exactly, shape, stopper};
+use crate::constraint::{Pred, all, any, not, partnership};
 use crate::system::author::{
-    Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
+    Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode, longest_then_higher,
 };
 use crate::system::available::Available;
 use crate::system::view::Role;
@@ -57,6 +57,10 @@ pub const TWO_ONE_FOUR_NT: &str = "2/1: 4NT";
 pub const TWO_ONE_CONFIRM_THE_FIT: &str = "2/1: confirm the fit";
 /// The node '2/1: waiting 2NT'
 pub const TWO_ONE_WAITING_TWO_NT: &str = "2/1: waiting 2NT";
+/// The node '2/1: no stopper, 3m'
+pub const TWO_ONE_NO_STOPPER: &str = "2/1: no stopper, 3m";
+/// The node '2/1: no stopper, 4m'
+pub const TWO_ONE_NO_STOPPER_FOUR_M: &str = "2/1: no stopper, 4m";
 /// The node '2/1 2NT: six cards'
 pub const TWO_ONE_TWO_NT_SIX_CARDS: &str = "2/1 2NT: six cards";
 /// The node '2/1 2NT: support'
@@ -212,16 +216,63 @@ pub fn confirm_fit() -> SuitedNode {
         .discriminate_suits(vec![SuitDiscriminator::longest()])
 }
 
+/// A major is covered for notrump (agreed 2026-12-12): a stopper in it
+/// (A, Kx, Qxx), four or more cards, or five or more between us proven.
+/// A major that isn't is suspect, unless partner has shown four (which,
+/// with a card of mine, proves five).
+fn covered(major: Suit) -> Pred {
+    any(vec![
+        stopper(major),
+        at_least(major, 4),
+        partnership(PairFact::CombinedLength(major, 5), Status::Proven),
+    ])
+}
+
+/// Both majors covered: a suspect major stopped
+fn majors_covered() -> Pred {
+    all(vec![covered(Suit::Hearts), covered(Suit::Spades)])
+}
+
 /// 2NT over opener's new suit at the 2 level: no fit yet, waiting
+///
+/// It promises the majors covered (a suspect major stopped), so that opener
+/// may bid 3NT on it: deal 69 (seed 1) reached 3NT with ♠J5 opposite ♠986.
 #[must_use]
 pub fn waiting() -> FixedNode {
     GenericNode::new(TWO_ONE_WAITING_TWO_NT)
         .stage(Stage::Continuation)
-        .notes("No major fit yet: leaves opener room to show a sixth card or support.")
+        .notes("No major fit yet, and every major covered (a stopper, four cards, or five between us): leaves opener room to show a sixth card or support.")
         .available(after(Role::Responder, &[TWO_ONE_SECOND_SUIT]))
         .bid(2, Strain::Notrump)
-        .when(always())
+        .when(majors_covered())
         .artificial()
+}
+
+/// 3 of a minor over opener's new suit: no fit yet, and a suspect major
+/// not stopped
+#[must_use]
+pub fn no_stopper() -> SuitedNode {
+    GenericNode::new(TWO_ONE_NO_STOPPER)
+        .stage(Stage::Continuation)
+        .notes("No major fit yet, and a major nobody has shown not stopped: 3 of a minor of ours, the longer.")
+        .available(after(Role::Responder, &[TWO_ONE_SECOND_SUIT]))
+        .for_each_suit(SuitRole::Ours)
+        .within(SuitRole::Minor)
+        .bid(3, SUIT)
+        .when(|_| not(majors_covered()))
+        .discriminate_suits(longest_then_higher())
+}
+
+/// 4 of partner's minor over "no stopper", without one either
+#[must_use]
+pub fn no_stopper_four_m() -> SuitedNode {
+    GenericNode::new(TWO_ONE_NO_STOPPER_FOUR_M)
+        .stage(Stage::Continuation)
+        .notes("No stopper in the suspect major either: 4 of partner's minor. With one, 3NT (the generic notrump game).")
+        .available(after(Role::Opener, &[TWO_ONE_NO_STOPPER]))
+        .for_each_suit(SuitRole::PartnerLast)
+        .bid(4, SUIT)
+        .when(|_| not(majors_covered()))
 }
 
 // Opener over the waiting 2NT
@@ -344,6 +395,8 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         notrump(&bands).into(),
         four_notrump(&bands).into(),
         waiting().into(),
+        no_stopper().into(),
+        no_stopper_four_m().into(),
         waiting_six_cards().into(),
         waiting_support().into(),
         jacoby_shortness().into(),
@@ -367,7 +420,11 @@ pub fn discriminators() -> Vec<Discriminator> {
             TWO_ONE_RAISE_A_MINOR,
         ])
         .named("2/1: a major fit, then shape, then notrump"),
-        Discriminator::prefer("2/1: confirm a fit before waiting", &[TWO_ONE_CONFIRM_THE_FIT], &[TWO_ONE_WAITING_TWO_NT]),
+        Discriminator::prefer(
+            "2/1: confirm a fit before waiting",
+            &[TWO_ONE_CONFIRM_THE_FIT],
+            &[TWO_ONE_WAITING_TWO_NT, TWO_ONE_NO_STOPPER],
+        ),
         Discriminator::in_order(&[JACOBY_SHORTNESS, JACOBY_SIX_CARDS, JACOBY_MINIMUM, JACOBY_EXTRAS])
             .named("Jacoby: shortness, then six cards, then strength"),
         Discriminator::prefer(
