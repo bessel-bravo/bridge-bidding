@@ -7,7 +7,8 @@
 //!   comes first.
 //! - Minor game: 5m with a proven fit and 28+ total points between us proven; a major
 //!   game and 3NT come first, so it's reached past 3NT (after 4m, say), and
-//!   never once we've bid 3NT.
+//!   never past our 3NT game (an artificial 3NT, such as a gambling one, can
+//!   still be left).
 //!
 //! Game values come from combined total points, read against what partner has shown
 //! (see [`Margin::game_bar`](crate::system::goal::Margin::game_bar)):
@@ -30,7 +31,7 @@
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
 use crate::constraint::{Pred, all, always, partnership};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
-use crate::system::available::{Available, competitive, agreed_major, contract_below, has_acted, our_side_bid, partner_limited, has_bid, last_bid_was, last_bid_was_any, opening_was, role};
+use crate::system::available::{Available, competitive, agreed_major, contract_below, has_acted, our_notrump_game, partner_limited, partner_natural_notrump, has_bid, last_bid_was, last_bid_was_any, opening_was, role};
 use crate::system::goal::{Goal, Margin};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
@@ -84,15 +85,13 @@ pub const MINOR_GAME_POINTS: u8 = 28;
 pub const GAMES: [&str; 7] =
     [MAJOR_GAME, NOTRUMP_GAME, MINOR_GAME, NOTRUMP_SMALL_SLAM, NOTRUMP_GRAND_SLAM, QUANTITATIVE_FOUR_NT, QUANTITATIVE_FIVE_NT];
 
-/// Combined total points for 6NT (2026-12-12: 33, with the quantitative 4NT;
-/// it was 34)
-pub const SMALL_SLAM_POINTS: u8 = 33;
+/// Combined total points for 6NT
+pub const SMALL_SLAM_POINTS: u8 = 34;
 /// Combined total points for 7NT
 pub const GRAND_SLAM_POINTS: u8 = 37;
 
-/// The notrump slams, by total points alone: 6NT at 33 proven, 7NT at 37
-/// (agreed 2026-11-13, 6NT lowered from 34 with the quantitative invitations
-/// 2026-12-12).  TODO: suited slams (tricks, key cards and controls) and
+/// The notrump slams, by total points alone: 6NT at 34 proven, 7NT at 37
+/// (agreed 2026-11-13; 6NT back at 34 2026-12-12).  TODO: suited slams (tricks, key cards and controls) and
 /// grand slams.
 const SLAMS: [(&str, u8, u8); 2] =
     [(NOTRUMP_SMALL_SLAM, 6, SMALL_SLAM_POINTS), (NOTRUMP_GRAND_SLAM, 7, GRAND_SLAM_POINTS)];
@@ -145,7 +144,7 @@ pub fn minor_game() -> SuitedNode {
     GenericNode::new(MINOR_GAME)
         .notes(format!("A proven minor fit and {MINOR_GAME_POINTS}+ TP between us proven: game in it. With fits in both, the longer, then diamonds."))
         // A fallback for when we can't get to 3NT, never a pull from it.
-        .available(our_auction().and(has_acted(Who::Me).or(competitive())).and(!our_side_bid("3NT")))
+        .available(our_auction().and(has_acted(Who::Me).or(competitive())).and(!our_notrump_game()))
         .for_each_suit(SuitRole::Minor)
         .within(SuitRole::NotOpponent)
         .bid(5, SUIT)
@@ -170,6 +169,10 @@ fn notrump_slam(name: &str, level: u8, hcp: u8) -> FixedNode {
         .when(combined(hcp))
 }
 
+/// How wide partner's shown range may be for a quantitative invitation:
+/// 15-17, 20-21, 12-14, 18-19 and 22-24
+const QUANTITATIVE_PARTNER_WIDTH: u8 = 3;
+
 /// 4NT or 5NT, quantitative: the slam's points possible between us, but not
 /// proven; with no major agreed (there 4NT asks for key cards)
 ///
@@ -177,19 +180,21 @@ fn notrump_slam(name: &str, level: u8, hcp: u8) -> FixedNode {
 /// Partner accepts with the generic slam, once the points are proven, and
 /// declines a 4NT by passing.  No shape gate: every suited slam line comes
 /// first.
-/// How wide partner's shown range may be for a quantitative invitation:
-/// 15-17, 18-19 and 12-14 alike, a little wider in total points
-const QUANTITATIVE_PARTNER_WIDTH: u8 = 4;
-
 fn quantitative(name: &str, level: u8, hcp: u8) -> FixedNode {
     let floor = if level == 5 { combined(SMALL_SLAM_POINTS) } else { always() };
     let below = if level == 5 { "5NT" } else { "4NT" };
     GenericNode::new(name)
         .notes(format!("{hcp}+ TP between us possible but not proven, no major agreed: invites {}NT.", level + 2))
-        // Only opposite a limited hand: against an unlimited one the slam's
-        // points are always possible, and the invitation would say nothing.
+        // Only directly over partner's natural notrump, limited to 3 wide
+        // (1NT, 2NT, 1m-1M-1NT, 1x-1y-2NT, 2♣-2♦-2NT; 2026-12-12): never
+        // after fourth suit forcing, over a suit rebid, or opposite an
+        // unlimited hand.
         .available(
-            our_auction().and(contract_below(below)).and(!agreed_major()).and(partner_limited(QUANTITATIVE_PARTNER_WIDTH)),
+            our_auction()
+                .and(contract_below(below))
+                .and(!agreed_major())
+                .and(partner_natural_notrump())
+                .and(partner_limited(QUANTITATIVE_PARTNER_WIDTH)),
         )
         .bid(level, Strain::Notrump)
         .when(all(vec![floor, partnership(PairFact::CombinedPoints(hcp), Status::Open)]))
