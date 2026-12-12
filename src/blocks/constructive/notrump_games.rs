@@ -438,7 +438,6 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         notrump_invite(&bands).into(),
         fourth_suit_forcing(&bands).into(),
         fourth_suit_support().into(),
-        fourth_suit_notrump(&bands).into(),
         fourth_suit_minor().into(),
         minimum_rebid_invite(&bands).into(),
         limit_stopper_invite(&bands).into(),
@@ -468,8 +467,8 @@ pub fn discriminators() -> Vec<Discriminator> {
             ONE_M_ONE_Y_ONE_NT_TWO_NT,
         ])
         .named("1m-1y-1NT invitations: the major, then the minor, then the 2NT catch-all"),
-        Discriminator::in_order(&[FSF_THREE_CARD_SUPPORT, FSF_NOTRUMP, FSF_REBID_THE_MINOR])
-            .named("FSF: support, then a stopper, then the minor"),
+        Discriminator::in_order(&[FSF_THREE_CARD_SUPPORT, FSF_REBID_THE_MINOR])
+            .named("FSF: support, then the minor"),
         Discriminator::prefer("11-12 over a minimum rebid: the fit first", &[RESPONDER_INVITES_IN_A_FIT], &[ONE_M_ONE_Y_REBID_TWO_NT]),
     ]
 }

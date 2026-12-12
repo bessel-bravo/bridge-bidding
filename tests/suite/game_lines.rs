@@ -39,7 +39,8 @@ fn after_one_notrump_responder_invites_by_shape() {
 #[test]
 fn fourth_suit_forcing_is_game_forcing() {
     assert_eq!(choose("1D P 1H P 2C P", "K32.AJ32.K2.Q432"), "2♠");
-    assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.K3.Q8432.A432"), "2NT"); // 13, semi-balanced, two hearts
+    // The second suit has five, so no 2NT: without three hearts, the minor.
+    assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.3.KQ832.AJ432"), "3♦");
 }
 
 /// The 2-over-1 rebids: a major fit, six cards, 5-5, a 5-4, then 2NT
@@ -105,4 +106,21 @@ fn notrump_slams_by_points() {
     assert_eq!(choose("1N P", "AK2.Q32.AQJ2.K32"), "6NT"); // 19 opposite 15-17: 34+
     assert_eq!(choose("1N P", "AK2.KQ2.AKJ2.K32"), "7NT"); // 23: 38+
     assert_eq!(choose("1N P", "K32.Q32.AQ32.K32"), "3NT"); // 16: no slam yet (TODO quantitative)
+}
+
+/// 5m is a fallback for when we can't reach 3NT, never a pull from it
+#[test]
+fn no_minor_game_after_our_three_notrump() {
+    // W 14 with five spades and four clubs, opposite 1♣-1♠-2NT-3♦-3NT.
+    assert_ne!(choose("1C P 1S P 2N P 3D P 3N P", "AKJ32.32.Q2.KJ32"), "5C");
+}
+
+/// Opener's second suit needs five: a 5-4 rebids the minor, a minimum
+/// 4-4-4-1 rebids 1NT, even with the singleton in partner's suit
+#[test]
+fn opener_second_suit_has_five() {
+    assert_eq!(choose("1D P 1S P", "K2.Q3.KQ832.A432"), "2♦"); // 5-4, 12-14
+    assert_eq!(choose("1D P 1S P", "A2.K3.QJ832.A432"), "2♦"); // 5-4, 15-17
+    assert_eq!(choose("1D P 1S P", "2.KJ32.AQ32.K432"), "1NT"); // 1=4=4=4, 13
+    assert_eq!(choose("1D P 1S P", "K2.3.KQ832.AJ432"), "2♣"); // 5-5
 }
