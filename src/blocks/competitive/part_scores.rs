@@ -27,7 +27,7 @@ use crate::system::available::{
     Available, competitive, complex, contract_at_most, game_forced, has_acted, has_bid, last_bid_artificial,
     last_bid_was, opening_level, opening_was, partner_bid_last, role, their_contract,
 };
-use crate::system::part_score::competes;
+use crate::system::part_score::{competes, competes_to_game};
 use crate::system::view::{MULTI, Role, Who};
 use contract_bridge::auction::Call;
 use contract_bridge::Strain;
@@ -219,13 +219,13 @@ pub fn competitive_game() -> SuitedNode {
         .notes(
             "Their contract at the three level or lower, and a major our side has bid: 4 of it when our trumps \
              (8+ between us, mine and what partner has shown) and the HCP we expect reach the four level, by the \
-             same table as competing in our fit. Once per side.",
+             same table as competing in our fit, and we expect 22+ TP between us. Once per side.",
         )
         .available(competing())
         .for_each_suit(SuitRole::Ours)
         .within(SuitRole::Major)
         .bid(4, SUIT)
-        .when_seen(competes)
+        .when_seen(competes_to_game)
         .discriminate_suits(longest_then_higher())
         .contested()
 }

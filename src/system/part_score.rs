@@ -83,6 +83,21 @@ pub fn partner_length(view: &AuctionView<'_>, suit: Suit, mine: u8) -> u8 {
 /// Exact over this hand's states: one HCP range per length held (8+ as 8).
 #[must_use]
 pub fn competes(view: &AuctionView<'_>, suit: Suit, call: Call) -> Pred {
+    competes_with(view, suit, call, 0)
+}
+
+/// The combined total points we must expect to compete to game by
+/// expectation
+pub const COMPETITIVE_GAME_POINTS: u8 = 22;
+
+/// As [`competes`], for a game: also 22+ combined TP expected
+#[must_use]
+pub fn competes_to_game(view: &AuctionView<'_>, suit: Suit, call: Call) -> Pred {
+    competes_with(view, suit, call, COMPETITIVE_GAME_POINTS)
+}
+
+/// As [`competes`], with at least this many combined TP expected
+fn competes_with(view: &AuctionView<'_>, suit: Suit, call: Call, minimum: u8) -> Pred {
     let Call::Bid(bid) = call else { return never() };
     let level = bid.level.get();
     let [partner, lho, rho] = hcp_ranges(view);
@@ -94,6 +109,9 @@ pub fn competes(view: &AuctionView<'_>, suit: Suit, call: Call) -> Pred {
             return false;
         }
         let combined = points + share(40, points, partner, [lho, rho]);
+        if combined < minimum {
+            return false;
+        }
         compete_level(trumps, combined).is_some_and(|most| most >= level)
     };
 

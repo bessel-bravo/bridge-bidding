@@ -7,10 +7,12 @@ use bridge_bidding::blocks::competitive::part_scores::COMPETITIVE_GAME;
 #[test]
 fn compete_to_game_in_our_fit_over_their_three_level() {
     // P P 1♠ (2♥) 2♠ (3♥) ?: six spades opposite partner's 3+ (6-9) is a
-    // nine-card fit, and 13 TP opposite the 7 or so we expect is 19-21:
-    // two levels above the two-level baseline, so 4♠, by expectation.
-    assert_eq!(choose("P P 1S 2H 2S 3H", "AKJ654.32.K32.32"), "4♠");
-    let node = chosen_node("P P 1S 2H 2S 3H", "AKJ654.32.K32.32");
+    // nine-card fit. 15 TP opposite the 7 or so we expect is 22: game by
+    // expectation. With 13 (20 expected) the table reaches 4♠, but the
+    // competitive game also needs 22+ expected: 3♠.
+    assert_eq!(choose("P P 1S 2H 2S 3H", "AKJ654.32.K32.32"), "3♠");
+    assert_eq!(choose("P P 1S 2H 2S 3H", "AKJ654.A2.K32.32"), "4♠");
+    let node = chosen_node("P P 1S 2H 2S 3H", "AKJ654.A2.K32.32");
     assert!(bridge_bidding::system::origin_includes(&node, COMPETITIVE_GAME), "{node}");
 }
 
