@@ -180,6 +180,11 @@ const QUANTITATIVE_PARTNER_WIDTH: u8 = 3;
 /// Partner accepts with the generic slam, once the points are proven, and
 /// declines a 4NT by passing.  No shape gate: every suited slam line comes
 /// first.
+///
+/// Only over the notrump system (1NT, 2NT) and 1m-1M-1NT (agreed
+/// 2026-12-12).  TODO: maybe extend to 1x-1y-2NT (18-21, wider than 3):
+/// 15 bids 4NT (opener passes with 18, 6NT with 19-21), 16-17 bid 6NT,
+/// 18 bids 5NT (opener 7NT with 19+), 19+ bids 7NT.
 fn quantitative(name: &str, level: u8, hcp: u8) -> FixedNode {
     let floor = if level == 5 { combined(SMALL_SLAM_POINTS) } else { always() };
     let below = if level == 5 { "5NT" } else { "4NT" };

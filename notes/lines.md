@@ -115,6 +115,10 @@ At any point in an auction, list the nodes on offer from the calls alone, withou
 ## Next
 - 3NT and 5m game nodes available in every stage. In messy positions, notrump with their suits stopped: 1NT 19-21 expected combined points (as compete in our fit); 2NT in between: 22+ expected but 25 not proven; 3NT at 25+ proven. Measure positions and test time before and after.
 - 3NT stopper rules and the suspect-major report. Test case, deal 69 (seed 1): P 1♦ P 2♣ / P 2♥ P 2NT / P 3NT with ♠J5 opposite ♠986. Responder's "2/1: waiting 2NT" is the only branch after 1♦-2♣-2♥, so it should promise a spade stopper, with 3♦/3♣ otherwise.
+- Generic continuation invitation: "invite in a fit". In the Continuation stage, a fit in partner's last suit, and game possible but not proven (my points plus partner's shown range, the same `inviting` test the cue raise uses): bid 3 of it. It replaces the per-line invitations keyed on lists of earlier nodes: `pre-empt: 3M` (1♥-2♠-3♠, jumps.rs), `opener invites in a fit` (FIT_SHOWN), `responder invites in a fit` (LIMITED), and probably the 3m/2NT tries over the pre-emptive response (to a generic new-suit or notrump invitation). Do it after the stages.
+- 2/1 rebids: opener's 2NT = 12-14 balanced, 3NT = 15-17 balanced, in major and minor 2/1s alike (today 2NT is any balanced hand). Pending your OK.
+- Quantitative bids: leave a code comment at the quantitative node. Possible extension later: 1x-1y-2NT (18-21), e.g. 15 bids 4NT (opener passes with 18), 16-17 bid 6NT, 18 bids 5NT, 19+ bids 7NT. Not now: only the notrump-system lines and 1m-1M-1NT.
+- Opener answering a negative double: a new minor goes back to 4+ (standard). The 5+ rule is for reopening only, and with partner's double this position isn't reopening.
 - If positions grow more than about 25%: memoize positions by (stage, menu, shown knowledge).
 - "List bids" view (section 6).
 - Strong hands passing with nothing written (section 5): over their jump overcall, over an overcall of our weak two (shared competitive menu with a positional discount), 2♣ after interference, the negative doubler's rebid.
