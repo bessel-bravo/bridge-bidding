@@ -619,6 +619,17 @@ impl GenericNode {
             .collect()
     }
 
+    /// This node (one stage's copy, say) also offered after interference,
+    /// where `also` holds too, needing every suit of theirs stopped: for
+    /// notrump in competition
+    #[must_use]
+    pub fn contested_with_their_suits_stopped(mut self, also: super::available::Available) -> Self {
+        self.available = self.available.and(also);
+        self.extra.contested = true;
+        self.extra.stops_their_suits = true;
+        self
+    }
+
     /// The one stage this node is written for, once declared
     #[must_use]
     pub const fn declared_stage(&self) -> Option<Stage> {

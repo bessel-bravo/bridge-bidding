@@ -32,7 +32,7 @@ use crate::system::view::Stage;
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
 use crate::constraint::{Pred, all, always, partnership};
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
-use crate::system::available::{Available, competitive, agreed_major, contract_below, has_acted, our_notrump_game, partner_limited, partner_natural_notrump, has_bid, last_bid_was, last_bid_was_any, opening_was, role};
+use crate::system::available::{Available, competitive, agreed_major, game_forced, interfered, their_contract, contract_below, has_acted, our_notrump_game, partner_limited, partner_natural_notrump, has_bid, last_bid_was, last_bid_was_any, opening_was, role};
 use crate::system::goal::{Goal, Margin};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
@@ -216,8 +216,18 @@ pub fn nodes() -> Vec<GenericNode> {
     let mut nodes: Vec<GenericNode> = vec![major_game().into(), minor_game().into(), notrump_game().into()];
     nodes.extend(SLAMS.iter().map(|(name, level, hcp)| GenericNode::from(notrump_slam(name, *level, *hcp))));
     nodes.extend(QUANTITATIVE.iter().map(|(name, level, hcp)| GenericNode::from(quantitative(name, *level, *hcp))));
-    nodes.into_iter().zip(STAGES).flat_map(|(node, stages)| node.per_stage(stages)).collect()
+    nodes
+        .into_iter()
+        .zip(STAGES)
+        .flat_map(|(node, stages)| node.per_stage(stages))
+        .map(|node| if STOPPED.contains(&node.name.as_str()) { node.contested_with_their_suits_stopped((!interfered()).or(their_contract().and(!game_forced()))) } else { node })
+        .collect()
 }
+
+/// The copies offered after interference with every suit of theirs stopped
+/// (2026-12-12): the notrump game in the messy auction, 25+ proven, over
+/// their natural contract (as before where they haven't interfered)
+const STOPPED: [&str; 1] = [NOTRUMP_GAME_MESSY];
 
 /// Each generic node's stages, in [`nodes`] order
 const STAGES: [&[(Stage, &str)]; 7] = [

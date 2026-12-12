@@ -75,6 +75,18 @@ pub fn partner_length(view: &AuctionView<'_>, suit: Suit, mine: u8) -> u8 {
     share(13, mine, partner, [lho, rho])
 }
 
+/// The hands whose total points and partner's probable (see
+/// [`partner_hcp`]) make between `low` and `high` (if any) combined TP
+#[must_use]
+pub fn expects_combined(view: &AuctionView<'_>, low: u8, high: Option<u8>) -> Pred {
+    let [partner, lho, rho] = hcp_ranges(view);
+    let reaches = |mine: u8| {
+        let combined = mine + share(40, mine, partner, [lho, rho]);
+        combined >= low && high.is_none_or(|high| combined <= high)
+    };
+    any(runs((0..=MAX_POINTS).filter(|mine| reaches(*mine))).into_iter().map(|(low, high)| points(low..=high)).collect())
+}
+
 /// The hands that would compete with this call in this suit: a proven fit
 /// (8+ trumps, mine plus what partner has shown), and the trumps and the
 /// combined total points we expect (mine plus partner's probable) reach its

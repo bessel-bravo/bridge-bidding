@@ -17,6 +17,18 @@ fn compete_to_game_in_our_fit_over_their_three_level() {
 }
 
 #[test]
+fn notrump_in_the_messy_auction() {
+    // 1♦ (1♥) 1♠ (2♥) ?: 19 TP opposite partner's free 1♠ (8+) is 27+
+    // proven, and the ♥A stops theirs: 3NT.
+    assert_eq!(choose("1D 1H 1S 2H", ".AT65.A9643.AKQ2"), "3NT");
+    // Without a heart stopper, no notrump.
+    assert!(!choose("1D 1H 1S 2H", ".T65.A96432.AKQ2").contains("NT"));
+    // 1♣ (P) 1♦ (1♥) ?: 13 TP and a heart stopper expect 22+ opposite an
+    // unlimited response, game not proven: 2NT.
+    assert_eq!(choose("1C P 1D 1H", "K32.K32.Q2.AJ432"), "2NT");
+}
+
+#[test]
 fn compete_in_our_fit_needs_a_proven_fit() {
     // 1♦ (1♥) 1♠ (2♥) ?: a spade void and 19 TP is no fit, however strong.
     assert_ne!(choose("1D 1H 1S 2H", ".AT65.A9643.AKQ2"), "2♠");
