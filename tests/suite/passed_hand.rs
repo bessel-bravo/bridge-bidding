@@ -113,6 +113,7 @@ fn failures(prefix: &str) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "slow tier: cargo test --release -- --ignored"]
 fn after_drury_every_hand_knows_what_to_do() {
     let all: Vec<String> = ["P P 1H P 2H", "P P 1H P 2C", "P P 1H P 2D", "P P 1H P 3H", "P P 1S P 2C", "P P 1S P 2D"]
         .into_iter()
@@ -131,6 +132,7 @@ fn after_drury_every_hand_knows_what_to_do() {
 }
 
 #[test]
+#[ignore = "slow tier: cargo test --release -- --ignored"]
 fn the_drury_lines_reach_game() {
     let reached =
         |auction: &str| CHECKS.iter().any(|check| check.verdict == Verdict::Reached && check.auction == calls(auction));
