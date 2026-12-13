@@ -46,18 +46,18 @@ use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
 use crate::abstractions::vocabulary::{Points, at_least, longer, points};
 use crate::constraint::{Pred, all, always, any, never, not, partnership};
 use crate::system::author::{PassKind, 
-    Bound, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitRole, SuitedNode,
+    Bound, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
     longest_then_higher,
 };
 use crate::system::available::{
     Available, balancing, bid_count, competitive, complex, contract_at_most, contract_below, has_acted, has_bid, last_bid_was,
-    last_call_was, natural_opening, opening_level, opening_was, partner_just_doubled, role,
+    last_bid_was_any, last_call_was, natural_opening, opening_level, opening_was, partner_just_doubled, role,
 };
 use crate::system::goal::Goal;
 use crate::system::view::{Role, Who};
 use contract_bridge::auction::Call;
 use contract_bridge::{Strain, Suit};
-use crate::blocks::competitive::overcalls::NOTRUMP_OVERCALL;
+use crate::blocks::competitive::overcalls::{NOTRUMP_OVERCALL, TAKEOUT_CUE_BID};
 use crate::blocks::weak_twos::openings::WEAK_FIVE_FOUR;
 
 /// The node 'competitive 1NT'
@@ -85,10 +85,34 @@ pub const COMPETITIVE_NEW_SUIT: &str = "competitive new suit";
 pub const NEGATIVE_DOUBLE: &str = "negative double";
 /// The node 'weak two: penalty double', in place of the negative double
 pub const WEAK_TWO_PENALTY_DOUBLE: &str = "weak two: penalty double";
-/// The node 'takeout cue: major game (placeholder)'
-pub const TAKEOUT_CUE_MAJOR_GAME_PLACEHOLDER: &str = "takeout cue: major game (placeholder)";
-/// The node 'takeout cue: 3NT (placeholder)'
-pub const TAKEOUT_CUE_THREE_NT_PLACEHOLDER: &str = "takeout cue: 3NT (placeholder)";
+/// The node 'negative: cue bid'
+pub const NEGATIVE_CUE_BID: &str = "negative: cue bid";
+/// The node 'reopened: cue bid'
+pub const REOPENED_CUE_BID: &str = "reopened: cue bid";
+/// The cue bids answering partner's double, game forcing
+pub const CUE_BIDS: [&str; 3] = [TAKEOUT_CUE_BID, NEGATIVE_CUE_BID, REOPENED_CUE_BID];
+/// The node 'over the cue: major', the doubler's four-card unbid major
+pub const CUE_ANSWER_MAJOR: &str = "over the cue: major";
+/// The node 'over the cue: minor', a four-card unbid minor, minimum
+pub const CUE_ANSWER_MINOR: &str = "over the cue: minor";
+/// The node 'over the cue: 2NT', stopper and minimum
+pub const CUE_ANSWER_TWO_NT: &str = "over the cue: 2NT";
+/// The node 'over the cue: 3NT', stopper and extras
+pub const CUE_ANSWER_THREE_NT: &str = "over the cue: 3NT";
+/// The node 'over the cue: cue back'
+pub const CUE_ANSWER_CUE_BACK: &str = "over the cue: cue back";
+/// The node 'cue-bidder: major game'
+pub const CUE_BIDDER_MAJOR_GAME: &str = "cue-bidder: major game";
+/// The node 'cue-bidder: pass', a minimum answer without game values
+pub const CUE_BIDDER_PASS: &str = "cue-bidder: pass";
+/// The node 'cue-bidder: 3NT over 2NT'
+pub const CUE_BIDDER_NOTRUMP_RAISE: &str = "cue-bidder: 3NT over 2NT";
+/// The node 'cue-bidder: 3NT', their suit stopped
+pub const CUE_BIDDER_NOTRUMP: &str = "cue-bidder: 3NT";
+/// The node 'cue-bidder: minor game'
+pub const CUE_BIDDER_MINOR_GAME: &str = "cue-bidder: minor game";
+/// The node 'cue-bidder: my major game', the four-card unbid major the cue promised
+pub const CUE_BIDDER_MY_MAJOR: &str = "cue-bidder: my major game";
 /// The node 'cue raise: decline'
 pub const CUE_RAISE_DECLINE: &str = "cue raise: decline";
 /// The node 'cue raise: accept'
@@ -483,9 +507,9 @@ impl Answers {
     }
 }
 
-/// The cue bids answering a double, which the placeholders answer
+/// The cue bids answering a double, which the doubler answers
 fn after_double_cue_bid() -> Available {
-    ANSWERS.iter().map(|answers| last_bid_was(Who::Partner, &answers.name("cue bid"))).reduce(Available::or).expect("kinds")
+    last_bid_was_any(Who::Partner, &CUE_BIDS)
 }
 
 // ---------------------------------------------------------------------------
@@ -683,35 +707,200 @@ pub fn weak_two_penalty_double(params: &Params) -> SuitedNode {
         .contested()
 }
 
-/// Placeholder until the cue bid's continuations are written: 4 of an unbid
-/// major with a proven fit
+// ---------------------------------------------------------------------------
+// Over the cue bid answering a double (2026-12-14), standard structure:
+// (1♥) X (P) 2♥, strong and forcing (to game).  The doubler, cheapest first:
+// a four-card unbid major (the cheaper with two); else a four-card unbid
+// minor, cheapest, with a minimum; 2NT with their suit stopped and a
+// minimum; 3NT with it stopped and extras; else their suit again (the cue
+// back: strong, or nothing else to say).  The cue-bidder then raises a
+// major to game with a fit and game values, passes a minimum answer
+// without game values, bids 3NT with their suit stopped (by me, or by
+// partner's 2NT), and otherwise plays 5 of a minor: 3NT is only reached with
+// their suit stopped by one of us.
+
+/// The doubler's extras over the cue bid: 16+ TP
+const CUE_EXTRAS: u8 = 16;
+
+fn extras() -> Pred {
+    points(CUE_EXTRAS..)
+}
+
+/// The doubler answering the cue bid: four of an unbid major, cheapest
 #[must_use]
-pub fn takeout_cue_major() -> SuitedNode {
-    GenericNode::new(TAKEOUT_CUE_MAJOR_GAME_PLACEHOLDER)
+pub fn cue_answer_major() -> SuitedNode {
+    GenericNode::new(CUE_ANSWER_MAJOR)
         .stage(Stage::Messy)
-        .notes("Placeholder: over the takeout cue bid, 4 of an unbid major with a fit.")
+        .notes("Over partner's cue bid: a four-card unbid major, cheapest (with both, the cheaper).")
         .available(after_double_cue_bid())
         .for_each_suit(SuitRole::Unbid)
         .within(SuitRole::Major)
+        .bid_cheapest(SUIT)
+        .when(|suit| at_least(suit, 4))
+        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
+        .contested()
+}
+
+/// The doubler answering the cue bid: four of an unbid minor, cheapest,
+/// with a minimum
+#[must_use]
+pub fn cue_answer_minor() -> SuitedNode {
+    GenericNode::new(CUE_ANSWER_MINOR)
+        .stage(Stage::Messy)
+        .notes(format!("Over partner's cue bid, no four-card major: a four-card unbid minor, cheapest, with a minimum (below {CUE_EXTRAS} TP)."))
+        .available(after_double_cue_bid())
+        .for_each_suit(SuitRole::Unbid)
+        .within(SuitRole::Minor)
+        .bid_cheapest(SUIT)
+        .when(|suit| all(vec![at_least(suit, 4), not(extras())]))
+        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
+        .contested()
+}
+
+/// The doubler answering the cue bid: 2NT, their suit stopped, a minimum
+#[must_use]
+pub fn cue_answer_two_notrump() -> FixedNode {
+    GenericNode::new(CUE_ANSWER_TWO_NT)
+        .stage(Stage::Messy)
+        .notes(format!("Over partner's cue bid: 2NT with their suit stopped and a minimum (below {CUE_EXTRAS} TP)."))
+        .available(after_double_cue_bid().and(contract_below("2NT")))
+        .bid(2, Strain::Notrump)
+        .when(not(extras()))
+        .stops_their_suits()
+        .contested()
+}
+
+/// The doubler answering the cue bid: 3NT, their suit stopped, extras
+#[must_use]
+pub fn cue_answer_three_notrump() -> FixedNode {
+    GenericNode::new(CUE_ANSWER_THREE_NT)
+        .stage(Stage::Messy)
+        .notes(format!("Over partner's cue bid: 3NT with their suit stopped and extras ({CUE_EXTRAS}+ TP)."))
+        .available(after_double_cue_bid())
+        .bid(3, Strain::Notrump)
+        .when(extras())
+        .stops_their_suits()
+        .to_play(Goal::NotrumpGame)
+        .contested()
+}
+
+/// The doubler answering the cue bid: their suit again, the cue back: a
+/// strong hand, or nothing else to say
+#[must_use]
+pub fn cue_answer_cue_back() -> SuitedNode {
+    GenericNode::new(CUE_ANSWER_CUE_BACK)
+        .stage(Stage::Messy)
+        .notes("Over partner's cue bid, nothing else clear (a strong hand, say): their suit again, cheapest.")
+        .available(after_double_cue_bid())
+        .for_each_suit(SuitRole::Contract)
+        .bid_cheapest(SUIT)
+        .when(|_| always())
+        .artificial()
+        .contested()
+}
+
+/// The doubler's answers to the cue bid, cheapest first
+const CUE_ANSWERS: [&str; 5] = [CUE_ANSWER_MAJOR, CUE_ANSWER_MINOR, CUE_ANSWER_TWO_NT, CUE_ANSWER_THREE_NT, CUE_ANSWER_CUE_BACK];
+
+/// The doubler's minimum answers, which the cue-bidder may pass
+const CUE_MINIMUM_ANSWERS: [&str; 3] = [CUE_ANSWER_MAJOR, CUE_ANSWER_MINOR, CUE_ANSWER_TWO_NT];
+
+/// The cue-bidder over the doubler's answer below game
+fn after_cue_answer() -> Available {
+    last_bid_was_any(Who::Partner, &[CUE_ANSWER_MAJOR, CUE_ANSWER_MINOR, CUE_ANSWER_TWO_NT, CUE_ANSWER_CUE_BACK])
+}
+
+/// The cue-bidder: game in partner's major, with a fit and game values
+#[must_use]
+pub fn cue_raise_to_game() -> SuitedNode {
+    GenericNode::new(CUE_BIDDER_MAJOR_GAME)
+        .stage(Stage::Messy)
+        .notes("Over the doubler's major: game in it, with a fit and game values.")
+        .available(last_bid_was(Who::Partner, CUE_ANSWER_MAJOR))
+        .for_each_suit(SuitRole::PartnerLast)
         .bid(4, SUIT)
-        .when(fit)
+        .when(|suit| all(vec![fit(suit), game_values()]))
         .to_play(Goal::MajorGame)
         .contested()
 }
 
-/// Placeholder until the cue bid's continuations are written: 3NT, since the
-/// cue bid forces game (a balancing double opposite a passed hand may hold
-/// only 24 between them)
+/// The cue-bidder: pass a minimum answer without game values (opposite a
+/// balancing double, say)
 #[must_use]
-pub fn takeout_cue_notrump() -> FixedNode {
-    GenericNode::new(TAKEOUT_CUE_THREE_NT_PLACEHOLDER)
+pub fn cue_bidder_pass() -> FixedNode {
+    GenericNode::new(CUE_BIDDER_PASS)
         .stage(Stage::Messy)
-        .notes("Placeholder: over the takeout cue bid, without a major fit, 3NT.")
-        .available(after_double_cue_bid())
-        .bid(3, Strain::Notrump)
-        .when(always())
+        .notes("Over the doubler's minimum answer, without game values: pass.")
+        .available(last_bid_was_any(Who::Partner, &CUE_MINIMUM_ANSWERS[..]).and(contract_below("3NT")))
+        .pass(PassKind::Authored)
+        .when(not(game_values()))
         .contested()
 }
+
+/// The cue-bidder: 3NT over partner's 2NT, which stopped their suit
+#[must_use]
+pub fn cue_bidder_raises_notrump() -> FixedNode {
+    GenericNode::new(CUE_BIDDER_NOTRUMP_RAISE)
+        .stage(Stage::Messy)
+        .notes("Over the doubler's 2NT (their suit stopped): 3NT.")
+        .available(last_bid_was(Who::Partner, CUE_ANSWER_TWO_NT))
+        .bid(3, Strain::Notrump)
+        .when(always())
+        .to_play(Goal::NotrumpGame)
+        .contested()
+}
+
+/// The cue-bidder: 3NT with their suit stopped
+#[must_use]
+pub fn cue_bidder_notrump() -> FixedNode {
+    GenericNode::new(CUE_BIDDER_NOTRUMP)
+        .stage(Stage::Messy)
+        .notes("Over the doubler's suit or cue back: 3NT with their suit stopped.")
+        .available(after_cue_answer().and(contract_below("3NT")))
+        .bid(3, Strain::Notrump)
+        .when(always())
+        .stops_their_suits()
+        .to_play(Goal::NotrumpGame)
+        .contested()
+}
+
+/// The cue-bidder, with no fit in partner's major and their suit not
+/// stopped: 5 of a minor, seven or more between us shown or four of mine
+#[must_use]
+pub fn cue_bidder_minor_game() -> SuitedNode {
+    GenericNode::new(CUE_BIDDER_MINOR_GAME)
+        .stage(Stage::Messy)
+        .notes("Over the doubler's answer, no major game and their suit not stopped: 5 of a minor: seven or more between us shown, else four of mine (the longer, then the higher).")
+        .available(after_cue_answer().and(contract_below("5C")))
+        .for_each_suit(SuitRole::NotOpponent)
+        .within(SuitRole::Minor)
+        .bid(5, SUIT)
+        // Seven or more between us shown (partner's minor), else four of mine.
+        .when(|suit| any(vec![partnership(PairFact::CombinedLength(suit, 7), Status::Proven), at_least(suit, 4)]))
+        .discriminate_suits(longest_then_higher())
+        .to_play(Goal::AnyGame)
+        .contested()
+}
+
+/// The cue-bidder, with nothing else: game in the four-card unbid major the
+/// cue bid promised (a 4-3 fit at worst), never 3NT without their suit stopped
+#[must_use]
+pub fn cue_bidder_my_major() -> SuitedNode {
+    GenericNode::new(CUE_BIDDER_MY_MAJOR)
+        .stage(Stage::Messy)
+        .notes("Over the doubler's answer, nothing else (their suit not stopped, no minor game): 4 of my four-card unbid major.")
+        .available(after_cue_answer())
+        .for_each_suit(SuitRole::Unbid)
+        .within(SuitRole::Major)
+        .bid(4, SUIT)
+        .when(|suit| at_least(suit, 4))
+        .discriminate_suits(longest_then_higher())
+        .to_play(Goal::MajorGame)
+        .contested()
+}
+
+/// The cue-bidder's continuations, in order
+const CUE_BIDDER: [&str; 6] = [CUE_BIDDER_MAJOR_GAME, CUE_BIDDER_PASS, CUE_BIDDER_NOTRUMP_RAISE, CUE_BIDDER_NOTRUMP, CUE_BIDDER_MINOR_GAME, CUE_BIDDER_MY_MAJOR];
 
 // ---------------------------------------------------------------------------
 // Over a cue raise
@@ -901,8 +1090,17 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
         cue_raise_decline().into(),
         cue_raise_accept().into(),
         cue_raise_minor_game().into(),
-        takeout_cue_major().into(),
-        takeout_cue_notrump().into(),
+        cue_answer_major().into(),
+        cue_answer_minor().into(),
+        cue_answer_two_notrump().into(),
+        cue_answer_three_notrump().into(),
+        cue_answer_cue_back().into(),
+        cue_raise_to_game().into(),
+        cue_bidder_pass().into(),
+        cue_bidder_raises_notrump().into(),
+        cue_bidder_notrump().into(),
+        cue_bidder_minor_game().into(),
+        cue_bidder_my_major().into(),
         reopening_double(params).into(),
         reopening_own_suit(params).into(),
         reopening_new_suit(params).into(),
@@ -924,7 +1122,8 @@ pub fn discriminators() -> Vec<Discriminator> {
         Discriminator::in_order(&[REOPENING_OWN_SUIT, REOPENING_NEW_SUIT, REOPENING_DOUBLE, REOPENING_NOTRUMP])
             .named("reopening: my six-card suit, a new suit, the double, notrump"),
         Discriminator::in_order(&shared).named("competition: fit, new suit, notrump, negative double"),
-        Discriminator::in_order(&[TAKEOUT_CUE_MAJOR_GAME_PLACEHOLDER, TAKEOUT_CUE_THREE_NT_PLACEHOLDER]),
+        Discriminator::in_order(&CUE_ANSWERS).named("over the cue: a major, a minimum minor, 2NT, 3NT, the cue back"),
+        Discriminator::in_order(&CUE_BIDDER).named("cue-bidder: major game, pass a minimum, 3NT stopped, a minor game"),
         Discriminator::prefer("cue-raised minor: 3NT with the stopper, else 5m", &[NOTRUMP_GAME], &[CUE_RAISE_MINOR_GAME]),
     ];
     discriminators.extend(ANSWERS.iter().flat_map(Answers::discriminators));

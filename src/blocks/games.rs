@@ -43,6 +43,7 @@ use crate::blocks::constructive::major_games::{
     REVERSE,
 };
 use crate::blocks::competitive::overcalls::STRONG_DOUBLE_NOTRUMP;
+use crate::blocks::competitive::first_answers::CUE_BIDS;
 use crate::blocks::weak_twos::responses::{FIVE_FOUR_MAXIMUM, FIVE_FOUR_MINIMUM};
 use crate::blocks::weak_twos::openings::MULTI_STRONG_REBID;
 use crate::blocks::constructive::passed_hand::DRURY_THREE_M;
@@ -115,7 +116,9 @@ fn our_auction() -> Available {
 pub fn major_game() -> SuitedNode {
     GenericNode::new(MAJOR_GAME)
         .notes("A proven major fit and game values: game in it. With fits in both, the longer, then spades.")
-        .available(our_auction().and(has_acted(Who::Me).or(competitive())))
+        // Not straight over the cue bid answering a double: the doubler
+        // shows the major first (2026-12-14).
+        .available(our_auction().and(has_acted(Who::Me).or(competitive())).and(!last_bid_was_any(Who::Partner, &CUE_BIDS)))
         .for_each_suit(SuitRole::Major)
         .within(SuitRole::NotOpponent)
         .bid(4, SUIT)

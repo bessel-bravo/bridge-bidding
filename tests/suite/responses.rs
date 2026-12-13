@@ -189,6 +189,15 @@ fn forcing_bids_without_continuations_are_caught_by_outcome() {
         "can stop in 3♥: 1♠ P 2♦ X 2♠ P 3♦ 3♥ P P X P P P",
         "can stop in 4♦: 1♠ P 2♥ X 2♠ 3NT P 4♦ P P P",
         "can stop in 4♦: 2♣ P 2♥ P 3♣ X 3♥ P 4♣ 4♦ P P X P P P",
+        // The cue bid answering a double (2026-12-14): the cue-bidder passes
+        // a minimum answer below 3NT without game values (a balancing
+        // double, say).
+        "can stop in 2NT: 1♠ P P X P 2♠ P 2NT P P P",
+        "can stop in 2NT: 1♠ X P 2♠ P 2NT P P P",
+        "can stop in 2NT: 1♣ 1♦ X P 2♦ P 2NT P P P",
+        "can stop in 2NT: 1♥ P P X P 2♥ P 2NT P P P",
+        "can stop in 2NT: 1♥ X P 2♥ P 2NT P P P",
+        "can stop in 3♦: 1♥ 1♠ X P 2♠ P 3♦ P P P",
     ]
     .map(str::to_owned)
     .into();
