@@ -316,7 +316,7 @@ pub fn waiting_support() -> SuitedNode {
 // 4. 3M: 15+ (no shortness, no sixth card): extras, as before.
 //
 // Responder then places the contract through the generic major game and the
-// key-card ask.  TODO: 4-level cue bids, in the controls layer (`Layer::Controls`).
+// key-card ask.  TODO: 4-level cue bids, in the slam layer (`Layer::Slam`).
 
 fn after_jacoby() -> Available {
     after(Role::Opener, &[JACOBY])

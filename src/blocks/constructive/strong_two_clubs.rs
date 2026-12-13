@@ -12,8 +12,8 @@
 //! | 3♣  | 5+       | positive, game forcing |
 //!
 //! Every response is artificial: none shows a suit, and shape plays no
-//! part.  The controls are read from the controls layer
-//! ([`Layer::Controls`](crate::abstractions::state::Layer::Controls)),
+//! part.  The controls are read from the slam layer
+//! ([`Layer::Slam`](crate::abstractions::state::Layer::Slam)),
 //! entered only at responder's first bid (every node here that reads it is
 //! on offer only there), so no other position pays for it.  The responses'
 //! calls keep the line in the layer, as the key-card ask's do, but only to
@@ -45,7 +45,7 @@
 //! responder confirms a major fit at the 3 level (the 2/1 node), the key-card
 //! ask follows a major agreed with 28 between us, and the generic games end
 //! every line (game values at 22, [`games::margin`](crate::blocks::games::margin)).
-//! TODO: cue bidding (no cue-bid nodes exist yet; the controls layer records
+//! TODO: cue bidding (no cue-bid nodes exist yet; the slam layer records
 //! first- and second-round control per suit for it), responder's own suit
 //! after opener's, and opener's sixth card after 3NT.
 
@@ -92,7 +92,7 @@ fn responding() -> Available {
     after(Role::Responder, &[STRONG_TWO_CLUBS])
 }
 
-/// A control response: artificial, read in the controls layer
+/// A control response: artificial, read in the slam layer
 fn control_response(name: &str, notes: &str, level: u8, strain: Strain, counts: impl IntoIterator<Item = u8>) -> FixedNode {
     GenericNode::new(name)
         .stage(Stage::Responding)

@@ -230,11 +230,10 @@ fn bids(
     }
     let view = view_of(authored, calls, universe, shown, history);
     let bar = authored.game_bar(&view);
-    // Nodes reading key cards bind only in the key-card layer, and nodes
-    // reading controls only in the controls layer.
+    // Nodes reading key cards bind only in the slam layer, and nodes
+    // reading controls only in the slam layer.
     let layer = universe.layer_of();
-    let key_cards = matches!(layer, Layer::KeyCards(_));
-    let controls = layer == Layer::Controls;
+    let slam = layer == Layer::Slam;
     // Each node's availability is read once: where it holds outside the
     // node's stage, that's recorded, to be reported.
     let stage = view.stage();
@@ -254,8 +253,7 @@ fn bids(
     }
     available
         .into_iter()
-        .filter(|node| key_cards || !node.reads_key_cards())
-        .filter(|node| controls || !node.reads_controls())
+        .filter(|node| slam || !node.reads_a_layer())
         .filter(|node| !node.is_preemptive() || authored.adjustments.preempt_allowed(&view))
         .flat_map(|node| node.bind(&view, &auction, &authored.adjustments))
         .map(|mut bound| {
@@ -417,7 +415,7 @@ struct Compiler<'a> {
     universe: &'a Universe,
     /// The hands holding at least each length in each suit, for fit effects
     lengths: Vec<(Suit, u8, StateSet)>,
-    /// `lengths` in each key-card layer, worked out when first needed
+    /// `lengths` in each slam layer, worked out when first needed
     key_card_lengths: std::sync::Mutex<std::collections::HashMap<Layer, Vec<(Suit, u8, StateSet)>>>,
 }
 
@@ -506,7 +504,7 @@ impl Compiler<'_> {
     /// silent seats always have.  `quiet` says the point before was quiet.
     ///
     /// `layer` is the universe layer `knowledge` is in.  A point where a node
-    /// reading key cards is on offer is compiled in the key-card layer.
+    /// reading key cards is on offer is compiled in the slam layer.
     ///
     /// `history` names the generic node that made each call so far, where known.
     fn descend(&self, out: &mut Fragment, calls: &[Call], history: Vec<Option<String>>, knowledge: [StateSet; 4], layer: Layer, quiet: bool) {
@@ -603,8 +601,8 @@ impl Compiler<'_> {
     }
 
     /// The knowledge and layer to compile this point in: lifted to the
-    /// key-card layer if a node reading key cards is on offer here, or to
-    /// the controls layer if one reading controls is
+    /// slam layer if a node reading key cards is on offer here, or to
+    /// the slam layer if one reading controls is
     fn enter(&self, calls: &[Call], history: &[Option<String>], knowledge: [StateSet; 4], layer: Layer) -> ([StateSet; 4], Layer) {
         if layer != Layer::Base || !self.authored.nodes.iter().any(GenericNode::reads_a_layer) {
             return (knowledge, layer);
@@ -615,15 +613,13 @@ impl Compiler<'_> {
         }
         let view = view_of(self.authored, calls, self.universe, &knowledge, history.to_vec());
         let needs = |reads: fn(&GenericNode) -> bool| self.authored.nodes.iter().any(|node| reads(node) && node.is_available(&view));
-        let to = if needs(GenericNode::reads_controls) {
-            Layer::Controls
-        } else {
-            // The layer of the major agreed: key cards are for trumps.
-            match view.agreed_major().filter(|_| needs(GenericNode::reads_key_cards)) {
-                Some(trumps) => Layer::KeyCards(trumps),
-                None => return (knowledge, layer),
-            }
-        };
+        // Key cards are for an agreed major: without one, no key-card node binds.
+        let wanted = needs(GenericNode::reads_controls)
+            || (view.agreed_major().is_some() && needs(GenericNode::reads_key_cards));
+        if !wanted {
+            return (knowledge, layer);
+        }
+        let to = Layer::Slam;
         let mut lifted = knowledge.map(|set| self.universe.convert(&set, Layer::Base, to));
         self.universe.layer(to).within_deal(&mut lifted);
         (lifted, to)
@@ -633,7 +629,7 @@ impl Compiler<'_> {
     fn lengths(&self, layer: Layer) -> Vec<(Suit, u8, StateSet)> {
         match layer {
             Layer::Base => self.lengths.clone(),
-            Layer::KeyCards(_) | Layer::Controls => {
+            Layer::Slam => {
                 let universe = self.universe;
                 let mut cache = self.key_card_lengths.lock().expect("no panic while held");
                 cache.entry(layer).or_insert_with(|| length_sets(universe.layer(layer))).clone()
@@ -801,16 +797,15 @@ impl Compiler<'_> {
         rules.push(Rule::otherwise(Call::Pass).from_generic(origin));
         sets.push(passes);
 
-        // In the key-card layer, only the calls of nodes reading key cards
+        // In the slam layer, only the calls of nodes reading key cards
         // keep the line there; the rest go back to the base, so ordinary
         // lines don't pay for the layer.  The cost: a call there proves
         // something about key cards (a 4♠ that didn't ask holds none), which
         // the base forgets, so a few lines below it no deal reaches.
-        // Likewise in the controls layer, for the nodes reading controls.
+        // Likewise in the slam layer, for the nodes reading controls.
         let reads = |node: &GenericNode| match layer {
             Layer::Base => false,
-            Layer::KeyCards(_) => node.reads_key_cards(),
-            Layer::Controls => node.reads_controls(),
+            Layer::Slam => node.reads_a_layer(),
         };
         let keeps = |rule: &Rule| {
             rule.origin.as_deref().is_some_and(|origin| {

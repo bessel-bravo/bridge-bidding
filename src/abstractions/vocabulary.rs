@@ -108,7 +108,7 @@ pub fn suit_order_abstraction(a: Suit, b: Suit) -> Arc<Abstraction> {
 }
 
 /// The abstraction of this name, from every abstraction a rule can read:
-/// the vocabulary, and the key-card and controls layers'
+/// the vocabulary, and the key-card and slam layers'
 #[must_use]
 pub fn find(name: &str) -> Option<Arc<Abstraction>> {
     static EVERY: std::sync::LazyLock<Vec<Arc<Abstraction>>> = std::sync::LazyLock::new(|| {
@@ -223,7 +223,7 @@ impl fmt::Display for Points {
 }
 
 /// Key cards for a major as trumps (the four aces and its king), in the
-/// key-card layer only: base states aren't classified
+/// slam layer only: base states aren't classified
 #[must_use]
 pub fn key_cards_abstraction(trumps: Suit) -> Arc<Abstraction> {
     let classes = (0..=5).map(|count| format!("{count} {trumps} key cards")).collect();
@@ -232,7 +232,7 @@ pub fn key_cards_abstraction(trumps: Suit) -> Arc<Abstraction> {
     }))
 }
 
-/// Holding a major's queen, in the key-card layer only
+/// Holding a major's queen, in the slam layer only
 #[must_use]
 pub fn trump_queen_abstraction(trumps: Suit) -> Arc<Abstraction> {
     let classes = vec![format!("no {trumps}Q"), format!("{trumps}Q")];
@@ -254,7 +254,7 @@ pub fn trump_queen(trumps: Suit) -> Pred {
     Pred::classes(trump_queen_abstraction(trumps), vec![1], format!("{trumps}Q"))
 }
 
-/// Controls (A=2, K=1), 0-12, in the controls layer only: base states
+/// Controls (A=2, K=1), 0-12, in the slam layer only: base states
 /// aren't classified
 #[must_use]
 pub fn controls_abstraction() -> Arc<Abstraction> {
@@ -273,7 +273,7 @@ pub fn controls(counts: impl IntoIterator<Item = u8>) -> Pred {
 }
 
 /// How well a suit is controlled (none, second round, first round), in the
-/// controls layer only
+/// slam layer only
 #[must_use]
 pub fn suit_control_abstraction(suit: Suit) -> Arc<Abstraction> {
     let classes = vec![format!("no {suit} control"), format!("{suit} second-round control"), format!("{suit} first-round control")];

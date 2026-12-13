@@ -1,4 +1,4 @@
-//! Slam: a toy key-card ask, the first block in the key-card layer (agreed
+//! Slam: a toy key-card ask, the first block in the slam layer (agreed
 //! 2026-12-08).
 //!
 //! The condition is a stand-in: 28+ TP between us proven, a major both of
@@ -22,12 +22,12 @@
 //!   deals with 28+ between us make right 89% of the time at 15 TP and
 //!   nearly always above (2026-12-08).
 //!
-//! Every node here reads the key-card layer (`key_cards()`): positions where
+//! Every node here reads the slam layer (`key_cards()`, the slam layer): positions where
 //! the ask is on offer are compiled in it, and the line stays there.
 //!
 //! TODO: asking on private information.  Where the ask is on offer is public
 //! (a game force or our game, a major both of us have shown 8+ in), to keep
-//! the key-card layer small, so some hands that know slam is there can't
+//! the slam layer small, so some hands that know slam is there can't
 //! ask.  For example, ♠AKJ ♥AK876 ♦Q8 ♣QJ7 (20) over partner's multi:
 //! 2♦ P 2NT P 3♠ (9-11, six spades) proves 29+ and a spade fit to this
 //! hand, but the auction isn't game forcing and its spades are unshown, so

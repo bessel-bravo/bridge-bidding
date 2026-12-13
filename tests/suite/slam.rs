@@ -13,7 +13,7 @@ fn with_28_proven_and_a_key_card_responder_asks() {
     assert_eq!(choose(JACOBY, "KQ32.A32.KQ2.Q32"), "4NT"); // 16 opposite 12+, two key cards
     // The ask is compiled in the key-card layer; the opening isn't.
     let layer = |auction: &str| compiled().system.positions.iter().find(|p| p.auction == calls(auction)).unwrap().layer;
-    assert_eq!(layer(JACOBY), Layer::KeyCards(contract_bridge::Suit::Spades));
+    assert_eq!(layer(JACOBY), Layer::Slam);
     assert_eq!(layer(""), Layer::Base);
 }
 
