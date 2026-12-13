@@ -91,3 +91,13 @@ fn no_cue_bid_with_a_known_hole() {
     // With the club king too, every side suit is controlled: ask.
     assert_eq!(choose("1D P 1H P 2H P 4D P", "A432.QJ32.KQ2.K2"), "4NT");
 }
+
+#[test]
+fn a_cue_bid_agrees_partners_narrow_long_suit() {
+    // Deal 37 (seed 1): 3♠ (8-11, seven spades) opposite 20.  4♥ agrees
+    // spades and shows 28+; the pre-empter sees every control and asks.
+    assert_eq!(choose("3S P", "AKJ.AK876.Q8.QJ7"), "4♥");
+    assert_eq!(choose("3S P 4H P", "9876532.43.AK6.A"), "4NT");
+    // The multi: 2♦ P 2NT P 3♠ (9-11, six spades).
+    assert_eq!(choose("2D P 2N P 3S P", "AKJ.AK876.Q8.QJ7"), "4♥");
+}

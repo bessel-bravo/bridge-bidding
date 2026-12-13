@@ -46,11 +46,11 @@
 use crate::system::view::Stage;
 use crate::abstractions::knowledge::{PairFact, Status};
 use crate::abstractions::state::SuitControl;
-use crate::abstractions::vocabulary::{key_cards, suit_control, trump_queen};
+use crate::abstractions::vocabulary::{at_least, key_cards, suit_control, trump_queen};
 use crate::constraint::{Pred, all, always, any, never, not, partnership};
 use crate::system::author::{Authored, Discriminator, Forcing, FixedNode, GenericNode, PassKind, SUIT, SuitDiscriminator, SuitRole, SuitedNode};
 use crate::system::available::{
-    Available, agreed_major, competitive, contract_below, game_forced, has_bid, last_bid_forcing, last_bid_was, last_bid_was_any, our_game, partner_bid_last, role,
+    Available, agreed_major, competitive, contract_below, game_forced, has_bid, last_bid_forcing, last_bid_was, last_bid_was_any, last_bid_artificial, our_game, partner_bid_last, partner_limited, role,
     slam_possible,
 };
 use crate::system::view::{AuctionView, Role, Who};
@@ -80,6 +80,16 @@ pub const ASK: &str = "key card ask";
 pub const CUE_BID: &str = "cue bid";
 /// The node 'cue bids: pass the sign-off'
 pub const CUE_BIDS_PASS_THE_SIGN_OFF: &str = "cue bids: pass the sign-off";
+/// The node 'cue bid agreeing partner's suit': over a narrow long-suit bid
+pub const CUE_BID_AGREEING: &str = "cue bid agreeing partner's suit";
+/// Its copy answering partner's opening (a pre-empt or weak two): the same node
+pub const CUE_BID_AGREEING_RESPONDING: &str = "cue bid agreeing partner's suit (responding)";
+
+/// Both cue bids, for what follows them
+pub const CUE_BIDS: [&str; 2] = [CUE_BID, CUE_BID_AGREEING];
+
+/// The widest range of partner's narrow bid a cue bid can agree
+const NARROW: u8 = 4;
 
 /// Combined total points to cue bid or ask with
 ///
@@ -168,7 +178,7 @@ fn cueing() -> Available {
         .and(!competitive())
         .and(has_bid(Who::Me))
         .and(has_bid(Who::Partner))
-        .and((!last_bid_forcing()).or(last_bid_was(Who::Partner, CUE_BID)))
+        .and((!last_bid_forcing()).or(last_bid_was_any(Who::Partner, &CUE_BIDS)))
         .and(contract_below("4NT"))
         .and(agreed_major())
         .and(slam_possible(SLAM_HCP))
@@ -210,6 +220,56 @@ pub fn cue_bid() -> SuitedNode<[Suit; 2]> {
         .controls()
 }
 
+/// Where a cue bid can agree partner's suit: partner's last bid is narrow
+/// (at most 4 TP wide) and natural, our uncontested auction, no major
+/// agreed yet, and 28 between us possible
+fn agreeing() -> Available {
+    partner_bid_last()
+        .and(!competitive())
+        .and(!last_bid_artificial())
+        .and(!last_bid_forcing())
+        .and(partner_limited(NARROW))
+        .and(!agreed_major())
+        .and(contract_below("4C"))
+        .and(slam_possible(SLAM_HCP))
+}
+
+/// A cue bid agreeing partner's major: partner's narrow bid showed 6+, I
+/// hold the rest of an 8-card fit, and 28+ between us from my hand and
+/// partner's minimum; the cheapest 4-level side suit I control
+#[must_use]
+pub fn cue_bid_agreeing() -> SuitedNode<[Suit; 2]> {
+    GenericNode::new(CUE_BID_AGREEING)
+        .stage(Stage::Continuation)
+        .notes(format!(
+            "Partner's narrow bid (at most {NARROW} TP wide) showed six or more of a major, which I fit (8+ between \
+             us), and {SLAM_HCP}+ TP between us is proven with partner's minimum: a cue bid agrees the major and \
+             forces game. The cheapest 4-level side suit I control, as for any cue bid. 3♠ (8-11, seven spades) \
+             opposite ♠AKJ ♥AK876 ♦Q8 ♣QJ7: 4♥."
+        ))
+        .available(agreeing())
+        .for_each_suit(SuitRole::Any)
+        .with_suit(SuitRole::PartnerLast)
+        .within(SuitRole::Major)
+        .bid(4, SUIT)
+        .when_seen(|view, [side, trumps], _| {
+            let shown = view.ranges(Who::Partner).map_or(0, |(_, lengths)| lengths[trumps as usize].0);
+            if shown < 6 || !below_game_in(view, trumps) {
+                return never();
+            }
+            all(vec![
+                combined(SLAM_HCP),
+                at_least(trumps, 8 - shown),
+                control(side),
+                no_known_hole(view, trumps),
+            ])
+        })
+        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
+        .forcing(Forcing::Game)
+        .artificial()
+        .controls()
+}
+
 /// Pass partner's sign-off over my cue bid, unless I can ask
 #[must_use]
 pub fn pass_the_sign_off() -> FixedNode {
@@ -220,9 +280,9 @@ pub fn pass_the_sign_off() -> FixedNode {
              controlled between us and I can ask.",
         )
         .available(
-            last_bid_was(Who::Me, CUE_BID)
+            last_bid_was_any(Who::Me, &CUE_BIDS)
                 .and(partner_bid_last())
-                .and(!last_bid_was(Who::Partner, CUE_BID))
+                .and(!last_bid_was_any(Who::Partner, &CUE_BIDS))
                 .and(!last_bid_was(Who::Partner, ASK)),
         )
         .pass(PassKind::ToPlay)
@@ -365,6 +425,10 @@ pub fn pass_the_answer() -> SuitedNode {
 #[must_use]
 pub fn nodes() -> Vec<GenericNode> {
     let mut nodes: Vec<GenericNode> = vec![key_card_ask().into(), cue_bid().into(), pass_the_sign_off().into()];
+    nodes.extend(GenericNode::from(cue_bid_agreeing()).per_stage(&[
+        (Stage::Continuation, CUE_BID_AGREEING),
+        (Stage::Responding, CUE_BID_AGREEING_RESPONDING),
+    ]));
     nodes.extend(answers().into_iter().map(GenericNode::from));
     nodes.extend([slam_bid().into(), sign_off().into(), pass_the_answer().into()]);
     nodes
@@ -375,7 +439,7 @@ pub fn nodes() -> Vec<GenericNode> {
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
         Discriminator::first("a key-card ask before anything else", &[ASK]),
-        Discriminator::first("a cue bid before anything but the ask", &[CUE_BID]),
+        Discriminator::first("a cue bid before anything but the ask", &[CUE_BID, CUE_BID_AGREEING]),
         Discriminator::first("passing the sign-off before anything but the ask", &[CUE_BIDS_PASS_THE_SIGN_OFF]),
     ]
 }
