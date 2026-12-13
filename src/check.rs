@@ -282,12 +282,13 @@ impl Analysis {
     /// positions take part with their key cards forgotten
     #[must_use]
     pub fn in_base(&self, universe: &Universe) -> Self {
+        use rayon::prelude::*;
         let down = |set: &StateSet, layer: Layer| universe.convert(set, layer, Layer::Base);
         Self {
             findings: self.findings.clone(),
             proofs: self
                 .proofs
-                .iter()
+                .par_iter()
                 .map(|proof| Proof {
                     hands: down(&proof.hands, proof.layer),
                     partner: down(&proof.partner, proof.layer),
@@ -297,7 +298,7 @@ impl Analysis {
                 .collect(),
             positions: self
                 .positions
-                .iter()
+                .par_iter()
                 .map(|(calls, knowledge, layer)| (calls.clone(), knowledge.clone().map(|set| down(&set, *layer)), Layer::Base))
                 .collect(),
             index: Lookup::default(),

@@ -66,15 +66,30 @@ pub fn compiled_and_checked(name: &str, authored: &Authored, universe: &Universe
     let key = key(name, authored, universe, check_stages);
     let mut hasher = DefaultHasher::new();
     hasher.write(key.as_bytes());
-    let path = directory().join(format!("{name}-{:016x}.bin", hasher.finish()));
+    let prefix = format!("{name}-{}-", if check_stages { "stages" } else { "plain" });
+    let path = directory().join(format!("{prefix}{:016x}.bin", hasher.finish()));
 
     if let Some(found) = read(&path, &key) {
         return found;
     }
     let made = fresh();
     // A cache that can't be written only costs the next run time.
-    let _ = write(&path, &key, &made);
+    if write(&path, &key, &made).is_ok() {
+        prune(&path, &prefix);
+    }
     made
+}
+
+/// Remove older entries for the same system: each is hundreds of megabytes
+fn prune(kept: &PathBuf, prefix: &str) {
+    let Ok(entries) = std::fs::read_dir(directory()) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let stale = path.file_name().is_some_and(|name| name.to_string_lossy().starts_with(prefix));
+        if stale && path != *kept {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 fn read(path: &PathBuf, key: &str) -> Option<(Compiled, Analysis)> {
