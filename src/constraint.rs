@@ -10,6 +10,82 @@ use crate::abstractions::state::{HandState, StateSet, Universe};
 use core::fmt;
 use std::sync::Arc;
 
+/// An abstraction stored by its name and classes, and found again in the
+/// vocabulary: its classifier is code, so only the vocabulary can supply it
+mod by_name {
+    use super::Abstraction;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::sync::Arc;
+
+    pub fn serialize<S: Serializer>(abstraction: &Arc<Abstraction>, serializer: S) -> Result<S::Ok, S::Error> {
+        (&abstraction.name, &abstraction.classes).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Arc<Abstraction>, D::Error> {
+        let (name, classes) = <(String, Vec<String>)>::deserialize(deserializer)?;
+        crate::abstractions::vocabulary::find(&name)
+            .filter(|found| found.classes == classes)
+            .ok_or_else(|| serde::de::Error::custom(format!("no abstraction {name} with these classes")))
+    }
+}
+
+/// One predicate on disk, its parts by their place in the pool
+/// ([`crate::cache`]): predicates repeat across rules, so each is stored once
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) enum Node {
+    Classes {
+        #[serde(with = "by_name")]
+        abstraction: Arc<Abstraction>,
+        classes: Vec<usize>,
+        label: String,
+    },
+    All(Vec<u32>),
+    Any(Vec<u32>),
+    Not(u32),
+    Named { name: String, definition: u32 },
+    Partnership { fact: PairFact, status: Status },
+}
+
+impl Node {
+    /// The node for a predicate, its parts pooled
+    pub(crate) fn of(pred: &Pred, pool: &mut impl FnMut(&Pred) -> u32) -> Self {
+        match pred {
+            Pred::Classes { abstraction, classes, label } => {
+                Self::Classes { abstraction: abstraction.clone(), classes: classes.clone(), label: label.clone() }
+            }
+            Pred::All(parts) => Self::All(parts.iter().map(&mut *pool).collect()),
+            Pred::Any(parts) => Self::Any(parts.iter().map(&mut *pool).collect()),
+            Pred::Not(part) => Self::Not(pool(part)),
+            Pred::Named { name, definition } => Self::Named { name: name.clone(), definition: pool(definition) },
+            Pred::Partnership { fact, status } => Self::Partnership { fact: *fact, status: *status },
+        }
+    }
+
+    /// The predicate again, its parts read from the pool
+    pub(crate) fn pred(self, pool: &impl Fn(u32) -> Option<Pred>) -> Option<Pred> {
+        Some(match self {
+            Self::Classes { abstraction, classes, label } => Pred::Classes { abstraction, classes, label },
+            Self::All(parts) => Pred::All(parts.into_iter().map(pool).collect::<Option<_>>()?),
+            Self::Any(parts) => Pred::Any(parts.into_iter().map(pool).collect::<Option<_>>()?),
+            Self::Not(part) => Pred::Not(Box::new(pool(part)?)),
+            Self::Named { name, definition } => Pred::Named { name, definition: Box::new(pool(definition)?) },
+            Self::Partnership { fact, status } => Pred::Partnership { fact, status },
+        })
+    }
+}
+
+impl serde::Serialize for Pred {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        crate::cache::pool::pred_index(self).map_err(serde::ser::Error::custom)?.serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Pred {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        crate::cache::pool::pred_at(u32::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
+
 /// A statement about a hand
 #[derive(Debug, Clone)]
 pub enum Pred {

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use thiserror::Error;
 
 /// A way a system or abstraction is inconsistent
-#[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[derive(Debug, Error, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Finding {
     /// Two calls take the same hands
     #[error("{node}: {first} and {second} overlap on {count} states, e.g. {example}")]
@@ -197,7 +197,7 @@ pub enum Finding {
 }
 
 /// What one call proves
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Proof {
     /// The calls before this one
     pub auction: Vec<Call>,
@@ -212,7 +212,7 @@ pub struct Proof {
 }
 
 /// The outcome of checking a system
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Analysis {
     /// Everything inconsistent; empty means proved consistent
     pub findings: Vec<Finding>,
@@ -223,6 +223,7 @@ pub struct Analysis {
     pub positions: Vec<(Vec<Call>, [StateSet; 4], Layer)>,
     /// Lookups by auction, built on first use: an analysis isn't changed
     /// once it's read
+    #[serde(skip)]
     index: Lookup,
 }
 

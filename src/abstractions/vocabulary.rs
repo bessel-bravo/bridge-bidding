@@ -107,6 +107,21 @@ pub fn suit_order_abstraction(a: Suit, b: Suit) -> Arc<Abstraction> {
     }))
 }
 
+/// The abstraction of this name, from every abstraction a rule can read:
+/// the vocabulary, and the key-card and controls layers'
+#[must_use]
+pub fn find(name: &str) -> Option<Arc<Abstraction>> {
+    static EVERY: std::sync::LazyLock<Vec<Arc<Abstraction>>> = std::sync::LazyLock::new(|| {
+        let mut every = all();
+        for suit in Suit::ASC {
+            every.extend([key_cards_abstraction(suit), trump_queen_abstraction(suit), suit_control_abstraction(suit)]);
+        }
+        every.push(controls_abstraction());
+        every
+    });
+    EVERY.iter().find(|abstraction| abstraction.name == name).cloned()
+}
+
 /// Every abstraction in the vocabulary
 #[must_use]
 pub fn all() -> Vec<Arc<Abstraction>> {

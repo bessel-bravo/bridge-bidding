@@ -119,6 +119,18 @@ impl<'a> Context<'a> {
     pub fn new(authored: &'a Authored, universe: &'a Universe) -> Self {
         let compiled = compile(authored, universe);
         let analysis = check(&compiled.system, &vocabulary::all(), universe);
+        Self::of(authored, universe, compiled, analysis)
+    }
+
+    /// Compile and check a named system (see [`crate::systems::by_name`]),
+    /// or read it from the disk cache ([`crate::cache`])
+    #[must_use]
+    pub fn cached(name: &str, authored: &'a Authored, universe: &'a Universe) -> Self {
+        let (compiled, analysis) = crate::cache::compiled_and_checked(name, authored, universe, false);
+        Self::of(authored, universe, compiled, analysis)
+    }
+
+    fn of(authored: &'a Authored, universe: &'a Universe, compiled: crate::system::compile::Compiled, analysis: Analysis) -> Self {
         let base = analysis.in_base(universe);
         let positions = compiled.system.positions.iter().enumerate().map(|(at, position)| (position.auction.clone(), at)).collect();
         Self { authored, universe, compiled, analysis, base, positions }

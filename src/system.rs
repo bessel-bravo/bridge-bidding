@@ -24,7 +24,7 @@ use contract_bridge::auction::Call;
 use core::fmt;
 
 /// Which hands make a call
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum When {
     /// Hands satisfying a predicate
     Pred(Pred),
@@ -33,7 +33,7 @@ pub enum When {
 }
 
 /// Something a call asserts, which the checker must be able to prove
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Claim {
     /// Every hand making the call satisfies this
     Own(Pred),
@@ -54,7 +54,7 @@ impl fmt::Display for Claim {
 }
 
 /// One call available at a node
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Rule {
     /// The call
     pub call: Call,
@@ -75,7 +75,7 @@ pub struct Rule {
 
 /// One generic node's case for a call: who may make it, and how it beats
 /// each other bid on offer
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Why {
     /// The node
     pub node: String,
@@ -86,7 +86,7 @@ pub struct Why {
 }
 
 /// Another bid on offer where a node's call is, and the discriminator steps between them
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Rival {
     /// Its node
     pub node: String,
@@ -139,7 +139,7 @@ impl Rule {
 }
 
 /// A point in the auction with rules for the player to act
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Position {
     /// The calls leading here
     pub auction: Vec<Call>,
@@ -182,7 +182,7 @@ pub fn origin_includes(origin: &str, node: &str) -> bool {
 }
 
 /// A bidding system as a literal tree
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct System {
     /// Every point in the auction with rules
     pub positions: Vec<Position>,

@@ -12,7 +12,7 @@ use contract_bridge::Suit;
 use core::fmt;
 
 /// What the possible hands say about a fact
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Status {
     /// Every possible hand satisfies it
     Proven,
@@ -89,7 +89,7 @@ pub fn acceptable(suit: Suit) -> Pred {
 }
 
 /// A fact about a partnership, which neither hand settles alone
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PairFact {
     /// The partnership holds at least this many total points
     CombinedPoints(u8),

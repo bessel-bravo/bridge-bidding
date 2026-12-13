@@ -3,6 +3,7 @@
 pub mod abstractions;
 pub mod blocks;
 pub mod board;
+pub mod cache;
 pub mod check;
 pub mod constraint;
 pub mod io;

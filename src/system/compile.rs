@@ -31,7 +31,7 @@ pub const UNAUTHORED_PASS: &str = "unauthored pass";
 pub const NO_PASS: &str = "no hand passes";
 
 /// The output of compiling
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Compiled {
     /// The literal tree
     pub system: System,
@@ -42,7 +42,7 @@ pub struct Compiled {
 }
 
 /// A pass at one point in the auction, and what names it
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PassRecord {
     /// The calls before the pass
     pub auction: Vec<Call>,
