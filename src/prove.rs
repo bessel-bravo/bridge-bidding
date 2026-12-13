@@ -84,7 +84,7 @@ pub fn prove(assertions: &[Assertion], analysis: &Analysis, universe: &Universe)
             };
 
             let universe = universe.layer(proof.layer);
-            let satisfying = assertion.proves.resolve(&proof.partner, universe).set(universe);
+            let satisfying = assertion.proves.resolve(&proof.partner, universe).within(universe, &proof.hands);
             let breaking = proof.hands.minus(&satisfying);
             if breaking.is_empty() {
                 Outcome::Proved
@@ -515,7 +515,7 @@ pub fn is_natural(bid: Bid, hands: &StateSet, universe: &Universe) -> bool {
         Some(suit) => vocabulary::at_least(suit, NATURAL_LENGTH),
         None => vocabulary::shape(crate::abstractions::private::ShapeClass::Balanced),
     };
-    hands.minus(&promise.set(universe)).is_empty()
+    hands.is_subset(&promise.set(universe))
 }
 
 /// One bid, at one position, natural or artificial

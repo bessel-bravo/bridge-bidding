@@ -507,7 +507,7 @@ fn rule_sets(universe: &Universe, node: &Position, reach: &StateSet) -> Vec<Stat
             .rules
             .iter()
             .map(|rule| match &rule.when {
-                When::Pred(pred) => Some(reach.and(&pred.set(universe))),
+                When::Pred(pred) => Some(pred.within(universe, reach)),
                 When::Otherwise => None,
             })
             .collect();
