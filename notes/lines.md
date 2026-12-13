@@ -121,7 +121,7 @@ At any point in an auction, list the nodes on offer from the calls alone, withou
 - **Agent:** compete in our fit (8+ fit proven, over their 3-level contract, competitive game 4M), then explicit Stages (each node in exactly one stage, migration with zero diff).
 
 ## Next
-- **Weak-two and competitive job.**
+- **Weak-two and competitive job.** Done 2026-12-13 (see Plan.md: weak twos, "Over our weak two, contested", notrump, opener reopens, over a cue raise).
   - Over our weak two, uncontested: 2M-3M is a pre-emptive raise (barrage, not invitational).
   - Over our weak two, contested: the shared competitive menu with positional pricing: +6 for the side opposite the weak two, -6 on the weak two's side (mirroring the overcaller's adjustments). Test: seed 85 deal 28 should bid 3NT.
   - Responder's competitive 2NT: 11-12 with their suit stopped, 3NT at 13+. Fix the 1-point band, and check the other levels. Test: seed 85 deal 37, 1♦ (2♣) ? with 65.KQ6.KT76.K942 bids 2NT.
