@@ -43,7 +43,7 @@ use crate::system::view::Stage;
 use core::ops::RangeBounds;
 use crate::system::adjust::{Adjustment, Cost};
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
-use crate::abstractions::vocabulary::{Points, at_least, longer};
+use crate::abstractions::vocabulary::{Points, at_least, longer, points};
 use crate::constraint::{Pred, all, always, any, never, not, partnership};
 use crate::system::author::{PassKind, 
     Bound, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitRole, SuitedNode,
@@ -184,6 +184,8 @@ pub struct Params {
     pub negative_double: Points,
     /// Opener's reopening double
     pub reopening_double: Points,
+    /// Opener's reopening double with any shape: this many TP and more
+    pub reopening_strong: u8,
     /// Opener's other reopening bids
     pub reopening_bid: Points,
     /// The advancer's notrump: 1NT from this many between us, 2NT from the second
@@ -205,6 +207,7 @@ impl Default for Params {
             new_suit: Points::from(8),
             negative_double: Points::from(8),
             reopening_double: Points::from(9),
+            reopening_strong: 18,
             reopening_bid: Points::from(12),
             advancer_notrump: (18, 23),
             responder_notrump: (20, 23),
@@ -786,19 +789,21 @@ fn reopening() -> Available {
         .and(!complex())
 }
 
-/// X: short in their suit
+/// X: short in their suit, or 18+ with any shape (2026-12-13, as the
+/// overcaller's strong double): after a suit to show, before notrump
 #[must_use]
 pub fn reopening_double(params: &Params) -> SuitedNode {
+    let strong = params.reopening_strong;
     GenericNode::new(REOPENING_DOUBLE)
         .stage(Stage::Reopening)
         .notes(format!(
-            "0-1 cards in their suit: {} HCP over 1♥ to 2♦, 3 fewer over 1♦, 3 more over 2♥ to 3♦, and so on.",
+            "0-1 cards in their suit, or {strong}+ TP with any shape: {} TP over 1♥ to 2♦, 3 fewer over 1♦, 3 more over 2♥ to 3♦, and so on.",
             params.reopening_double
         ))
         .available(reopening())
         .for_each_suit(SuitRole::Opponent)
         .double()
-        .when(|theirs| not(at_least(theirs, 2)))
+        .when(move |theirs| any(vec![not(at_least(theirs, 2)), points(strong..)]))
         .strength_priced(params.reopening_double, Cost::Rank)
         .contested()
 }
@@ -891,8 +896,8 @@ pub fn discriminators() -> Vec<Discriminator> {
     shared.push(NEGATIVE_DOUBLE);
 
     let mut discriminators = vec![
-        Discriminator::in_order(&[REOPENING_OWN_SUIT, REOPENING_NEW_SUIT, REOPENING_NOTRUMP])
-            .named("reopening: my six-card suit, a new suit, notrump"),
+        Discriminator::in_order(&[REOPENING_OWN_SUIT, REOPENING_NEW_SUIT, REOPENING_DOUBLE, REOPENING_NOTRUMP])
+            .named("reopening: my six-card suit, a new suit, the double, notrump"),
         Discriminator::in_order(&shared).named("competition: fit, new suit, notrump, negative double"),
         Discriminator::in_order(&[TAKEOUT_CUE_MAJOR_GAME_PLACEHOLDER, TAKEOUT_CUE_THREE_NT_PLACEHOLDER]),
     ];

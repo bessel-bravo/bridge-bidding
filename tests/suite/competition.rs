@@ -202,7 +202,13 @@ fn second_suit_in_competition_has_five() {
     assert_eq!(choose("1D 1S X P", "32.K3.AQ32.KJ432"), "2♣");
     assert_eq!(choose("1D 1S X P", "32.K32.AQ32.K432"), "2♣");
     // 1♦ (1♠) P (P): reopening, five.
+    assert_eq!(choose("1D 1S P P", "32.K3.AQ32.KQJ32"), "2♣");
+    // With 18+ the reopening double, whatever the shape, before notrump;
+    // a suit to show still comes first.
     assert_eq!(choose("1D 1S P P", "32.K3.AQ32.AKJ32"), "2♣");
+    assert_eq!(choose("1D 1S P P", "K2.K32.AQ32.AKJ2"), "X");
+    // Seed 85 deal 37: 18 TP, two of theirs.
+    assert_eq!(choose("P 1D 2C P P", "Q2.AT84.AQJ84.A7"), "X");
     assert_ne!(choose("1D 1S P P", "32.K32.AQ32.AK32"), "2♣");
     // Uncontested, four clubs are enough.
     assert_eq!(choose("1D P 1S P", "2.K32.AQ432.K432"), "2♣");
