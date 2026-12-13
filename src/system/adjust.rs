@@ -208,6 +208,12 @@ impl Adjustment {
 pub struct Adjustments {
     /// Situations, in order: the first that applies decides
     pub situations: Vec<Adjustment>,
+    /// Sides, in order, the first that applies deciding: what partner's
+    /// opening (or mine) is worth against the one-level opening every price
+    /// is stated over.  Unlike a situation, a side moves every strength,
+    /// answers priced only by their level included (agreed 2026-12-13: +6
+    /// opposite our weak two, -6 for the weak two's own side)
+    pub sides: Vec<Adjustment>,
     /// What each level of price costs
     pub hcp_per_level: u8,
     /// Pre-emptive bids are only made while the opponents may hold this
@@ -219,6 +225,7 @@ impl Default for Adjustments {
     fn default() -> Self {
         Self {
             situations: Vec::new(),
+            sides: Vec::new(),
             hcp_per_level: 3,
             preempt_needs: 26,
         }
@@ -242,7 +249,8 @@ impl Adjustments {
     #[must_use]
     pub fn shift(&self, view: &AuctionView<'_>, strength: &Strength, call: Call) -> i16 {
         let situation = if !strength.situational { 0 } else { self.situation(view).map_or(0, |situation| i16::from(situation.shift)) };
-        situation + i16::from(strength.cost.levels(view, call)) * i16::from(self.hcp_per_level)
+        let side = self.sides.iter().find(|side| side.available.holds(view)).map_or(0, |side| i16::from(side.shift));
+        situation + side + i16::from(strength.cost.levels(view, call)) * i16::from(self.hcp_per_level)
     }
 }
 

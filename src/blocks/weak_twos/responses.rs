@@ -38,6 +38,8 @@ pub const FIVE_FOUR_MINIMUM_THREE_M: &str = "five-four minimum: 3M";
 
 /// The node 'weak two: pre-emptive raise' (2M-3M)
 pub const WEAK_TWO_PREEMPTIVE_RAISE: &str = "weak two: pre-emptive raise";
+/// Its copy over their interference (2♥ (2♠) 3♥), in competitive support
+pub const WEAK_TWO_PREEMPTIVE_RAISE_CONTESTED: &str = "weak two: pre-emptive raise (contested)";
 
 /// The node 'five-four ask: maximum', for other blocks to follow
 pub const FIVE_FOUR_MAXIMUM: &str = "five-four ask: maximum";
@@ -75,8 +77,8 @@ pub const PREEMPTIVE_RAISE_MAX: u8 = 10;
 ///
 /// 0-10 TP with three or more of partner's major: a fit (8+ opposite the
 /// five-four's five) and nothing to look for, so take their room.  Below the
-/// 2NT ask (15+); 11-14 with a fit passes 2M.  Uncontested; over their
-/// interference the shared competitive menu answers.
+/// 2NT ask (15+); 11-14 with a fit passes 2M.  Also over their interference
+/// (a copy in competitive support), beside the shared competitive menu.
 #[must_use]
 pub fn preemptive_raise() -> SuitedNode {
     GenericNode::new(WEAK_TWO_PREEMPTIVE_RAISE)
@@ -88,6 +90,7 @@ pub fn preemptive_raise() -> SuitedNode {
         .bid(3, SUIT)
         .when(|suit| all(vec![points(..=PREEMPTIVE_RAISE_MAX), at_least(suit, 3)]))
         .preemptive()
+        .contested()
 }
 
 // ---------------------------------------------------------------------------
@@ -159,12 +162,17 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
     vec![
         multi_sign_off(MULTI_MINIMUM_THREE_HEARTS, MULTI_ASK_MINIMUM_HEARTS, Strain::Hearts).into(),
         multi_sign_off(MULTI_MINIMUM_THREE_SPADES, MULTI_ASK_MINIMUM_SPADES, Strain::Spades).into(),
-        preemptive_raise().into(),
         five_four_ask(params).into(),
         five_four_minimum(params).into(),
         five_four_maximum(params).into(),
         five_four_sign_off().into(),
     ]
+    .into_iter()
+    .chain(GenericNode::from(preemptive_raise()).per_stage(&[
+        (Stage::Responding, WEAK_TWO_PREEMPTIVE_RAISE),
+        (Stage::CompetitiveSupport, WEAK_TWO_PREEMPTIVE_RAISE_CONTESTED),
+    ]))
+    .collect()
 }
 
 /// The choices between these nodes: with 6-6 in the majors, the multi's

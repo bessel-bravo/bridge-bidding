@@ -1719,6 +1719,7 @@ impl Authored {
         self.margin.wider_for_passing.extend(other.margin.wider_for_passing);
         self.margin.wider_for_bidding.extend(other.margin.wider_for_bidding);
         self.adjustments.situations.extend(other.adjustments.situations);
+        self.adjustments.sides.extend(other.adjustments.sides);
         self
     }
 

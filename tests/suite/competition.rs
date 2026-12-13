@@ -106,8 +106,10 @@ fn in_the_soup_compete_in_a_shown_fit_or_pass() {
 #[test]
 fn a_weak_two_opener_competes_only_in_a_shown_fit() {
     // 2♥ 2♠ P P: partner has shown no hearts, so six are all we know of:
-    // nothing competes, so nothing is written there.
-    assert!(!has_rules("2H 2S P P"));
+    // nothing competes in hearts.  Short in spades, it reopens with a double
+    // (2026-12-13: the reopening menu, 6 cheaper by the weak two's side).
+    assert_eq!(choose("2H 2S P P", "32.KQJ43.K432.32"), "P");
+    assert_eq!(choose("2H 2S P P", "2.KQJ43.K432.432"), "X");
 }
 
 #[test]

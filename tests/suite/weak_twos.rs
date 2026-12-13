@@ -68,6 +68,24 @@ fn two_m_three_m_is_a_preemptive_raise() {
 }
 
 #[test]
+fn over_their_interference_the_competitive_menu_answers_at_six_more() {
+    // Seed 85 deal 28: 20 opposite 6-11 proves 26, ♠A stopped.
+    assert_eq!(choose("P 2H 2S", "AT.QJ.K872.AKQ82"), "3NT");
+    // The barrage stays on over interference.
+    assert_eq!(choose("2H 2S", "32.Q32.K5432.432"), "3♥"); // 5
+    // A new suit at the three level needs 20 (8, 6 for two levels, 6 opposite a weak two).
+    assert_eq!(choose("2H 2S", "32.2.AKQJ32.K432"), "P"); // 14
+    // X is for penalties: four of theirs, 17 over 2♠.
+    assert_eq!(choose("2H 2S", "KQ98.2.AK32.KJ32"), "X"); // 17 TP
+}
+
+#[test]
+fn the_weak_two_reopens_with_a_double_when_short_in_theirs() {
+    assert_eq!(choose("2H 2S P P", "2.KQJ43.K432.432"), "X");
+    assert_eq!(choose("2H 2S P P", "32.KQJ43.K432.32"), "P");
+}
+
+#[test]
 fn opener_passes_two_hearts_with_hearts_and_corrects_otherwise() {
     assert_eq!(choose("2D P 2H P", "32.KQJ432.K32.32"), "P");
     assert_eq!(choose("2D P 2H P", "KQJ432.32.K32.32"), "2♠");
