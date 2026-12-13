@@ -88,8 +88,9 @@ fn after_an_overcall_the_opening_side_stops() {
         let position = compiled().system.positions.iter().find(|position| position.auction == calls(auction)).unwrap();
         for rule in &position.rules {
             let origin = rule.origin.clone().unwrap_or_default();
-            let node = mine::authored().nodes.into_iter().find(|node| node.name == origin);
-            assert!(node.is_none_or(|node| node.is_contested()), "{origin} after {auction}");
+            // A stage copy answers to its menu's name: one of them contested.
+            let nodes: Vec<_> = mine::authored().nodes.into_iter().filter(|node| node.menu() == origin).collect();
+            assert!(nodes.is_empty() || nodes.iter().any(|node| node.is_contested()), "{origin} after {auction}");
         }
     }
 }

@@ -85,6 +85,14 @@ fn over_a_cue_raise_decline_at_three_accept_at_four() {
 }
 
 #[test]
+fn a_cue_raised_minor_with_game_values_and_no_stopper_bids_five() {
+    // Seed 85 deal 6: game values, no spade stopper, 28 not proven.
+    assert_eq!(choose("P P 1S 2D P 2S P", "62.T8.AQJ954.AK5"), "5♦");
+    // With the stopper, 3NT.
+    assert_eq!(choose("P P 1S 2D P 2S P", "K2.T8.AQJ954.AK5"), "3NT");
+}
+
+#[test]
 fn in_the_soup_compete_in_a_shown_fit_or_pass() {
     // Three players have acted.  Partner overcalled 1♠ and they raised:
     // with three spades our fit is shown (five and three), and the HCP we
@@ -104,10 +112,22 @@ fn in_the_soup_compete_in_a_shown_fit_or_pass() {
 }
 
 #[test]
+fn responders_free_two_notrump_is_eleven_to_twelve() {
+    // Seed 85 deal 37: 11 with clubs stopped over their two-level overcall.
+    assert_eq!(choose("P 1D 2C", "65.KQ6.KT76.K942"), "2NT");
+    // Over a one-level overcall: 1NT 8-10, 2NT 11-12, 3NT 13+.
+    assert_eq!(choose("1H 1S", "KJ2.32.QJ32.K432"), "1NT"); // 10
+    assert_eq!(choose("1H 1S", "KJ2.32.KJ32.K432"), "2NT"); // 11
+    assert_eq!(choose("1H 1S", "KJ2.32.AQ32.K432"), "3NT"); // 13
+}
+
+#[test]
 fn a_weak_two_opener_competes_only_in_a_shown_fit() {
     // 2♥ 2♠ P P: partner has shown no hearts, so six are all we know of:
-    // nothing competes, so nothing is written there.
-    assert!(!has_rules("2H 2S P P"));
+    // nothing competes in hearts.  Short in spades, it reopens with a double
+    // (2026-12-13: the reopening menu, 6 cheaper by the weak two's side).
+    assert_eq!(choose("2H 2S P P", "32.KQJ43.K432.32"), "P");
+    assert_eq!(choose("2H 2S P P", "2.KQJ43.K432.432"), "X");
 }
 
 #[test]
@@ -190,7 +210,13 @@ fn second_suit_in_competition_has_five() {
     assert_eq!(choose("1D 1S X P", "32.K3.AQ32.KJ432"), "2♣");
     assert_eq!(choose("1D 1S X P", "32.K32.AQ32.K432"), "2♣");
     // 1♦ (1♠) P (P): reopening, five.
+    assert_eq!(choose("1D 1S P P", "32.K3.AQ32.KQJ32"), "2♣");
+    // With 18+ the reopening double, whatever the shape, before notrump;
+    // a suit to show still comes first.
     assert_eq!(choose("1D 1S P P", "32.K3.AQ32.AKJ32"), "2♣");
+    assert_eq!(choose("1D 1S P P", "K2.K32.AQ32.AKJ2"), "X");
+    // Seed 85 deal 37: 18 TP, two of theirs.
+    assert_eq!(choose("P 1D 2C P P", "Q2.AT84.AQJ84.A7"), "X");
     assert_ne!(choose("1D 1S P P", "32.K32.AQ32.AK32"), "2♣");
     // Uncontested, four clubs are enough.
     assert_eq!(choose("1D P 1S P", "2.K32.AQ432.K432"), "2♣");

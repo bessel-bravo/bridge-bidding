@@ -161,3 +161,16 @@ fn over_the_fourth_suit_two_notrump_is_a_minimum() {
     assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.K3.Q8432.A432"), "2NT");
     assert_eq!(choose("1D P 1H P 2C P 2S P", "2.32.AQJ32.KJ432"), "3♦"); // a singleton: the minor
 }
+
+#[test]
+fn book_three_notrumps_are_marked() {
+    use bridge_bidding::blocks::constructive::major_games::RELAY_THREE_NT;
+    use bridge_bidding::blocks::constructive::strong_two_clubs::OPENER_OTHER;
+    use bridge_bidding::blocks::games::NOTRUMP_GAME;
+    let mut book: Vec<&str> = MINE.nodes.iter().filter(|node| node.is_book_game()).map(|node| node.name.as_str()).collect();
+    book.sort_unstable();
+    let mut expected = [RELAY_THREE_NT, OPENER_OTHER];
+    expected.sort_unstable();
+    assert_eq!(book, expected);
+    assert!(!book.contains(&NOTRUMP_GAME));
+}

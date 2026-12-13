@@ -34,29 +34,31 @@
 //!
 //! Notrump reads partner's shown minimum: 1NT needs a combined 18, 2NT 23,
 //! 3NT 25 (over a takeout double, 12+: 6-10, 11-12, 13+).  The responder's
-//! are free bids, needing 2 more for 1NT and 1 more for 2NT.
+//! are free bids: 1NT from 20, 2NT from 23 (over a 12+ opening 8-10, 11-12, 13+).
 //!
 //! Over a cue raise, partner declines at the 3 level and accepts at the 4.
 
+use crate::blocks::games::{MINOR_GAME_POINTS, NOTRUMP_GAME};
 use crate::system::view::Stage;
 use core::ops::RangeBounds;
-use crate::system::adjust::Cost;
+use crate::system::adjust::{Adjustment, Cost};
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
-use crate::abstractions::vocabulary::{Points, at_least, longer};
+use crate::abstractions::vocabulary::{Points, at_least, longer, points};
 use crate::constraint::{Pred, all, always, any, never, not, partnership};
 use crate::system::author::{PassKind, 
-    Bound, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
+    Bound, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitRole, SuitedNode,
     longest_then_higher,
 };
 use crate::system::available::{
     Available, balancing, bid_count, competitive, complex, contract_at_most, contract_below, has_acted, has_bid, last_bid_was,
-    last_call_was, natural_opening, opening_level, partner_just_doubled, role,
+    last_call_was, natural_opening, opening_level, opening_was, partner_just_doubled, role,
 };
 use crate::system::goal::Goal;
 use crate::system::view::{Role, Who};
 use contract_bridge::auction::Call;
 use contract_bridge::{Strain, Suit};
 use crate::blocks::competitive::overcalls::NOTRUMP_OVERCALL;
+use crate::blocks::weak_twos::openings::WEAK_FIVE_FOUR;
 
 /// The node 'competitive 1NT'
 pub const COMPETITIVE_ONE_NT: &str = "competitive 1NT";
@@ -66,14 +68,10 @@ pub const COMPETITIVE_TWO_NT: &str = "competitive 2NT";
 pub const FREE_ONE_NT: &str = "free 1NT";
 /// The node 'free 2NT'
 pub const FREE_TWO_NT: &str = "free 2NT";
-/// The node 'competitive 3NT'
-pub const COMPETITIVE_THREE_NT: &str = "competitive 3NT";
 /// The node 'competitive 1NT' answering a negative double: messy
 pub const NEGATIVE_ONE_NT: &str = "negative: 1NT";
 /// The node 'competitive 2NT' answering a negative double: messy
 pub const NEGATIVE_TWO_NT: &str = "negative: 2NT";
-/// The node 'competitive 3NT' answering a negative double: messy
-pub const NEGATIVE_THREE_NT: &str = "negative: 3NT";
 
 /// The node 'cue raise'
 pub const CUE_RAISE: &str = "cue raise";
@@ -85,6 +83,8 @@ pub const COMPETITIVE_RAISE: &str = "competitive raise";
 pub const COMPETITIVE_NEW_SUIT: &str = "competitive new suit";
 /// The node 'negative double'
 pub const NEGATIVE_DOUBLE: &str = "negative double";
+/// The node 'weak two: penalty double', in place of the negative double
+pub const WEAK_TWO_PENALTY_DOUBLE: &str = "weak two: penalty double";
 /// The node 'takeout cue: major game (placeholder)'
 pub const TAKEOUT_CUE_MAJOR_GAME_PLACEHOLDER: &str = "takeout cue: major game (placeholder)";
 /// The node 'takeout cue: 3NT (placeholder)'
@@ -93,8 +93,8 @@ pub const TAKEOUT_CUE_THREE_NT_PLACEHOLDER: &str = "takeout cue: 3NT (placeholde
 pub const CUE_RAISE_DECLINE: &str = "cue raise: decline";
 /// The node 'cue raise: accept'
 pub const CUE_RAISE_ACCEPT: &str = "cue raise: accept";
-/// The node 'cue raise: accept in a minor'
-pub const CUE_RAISE_ACCEPT_IN_A_MINOR: &str = "cue raise: accept in a minor";
+/// The node 'cue raise: minor game'
+pub const CUE_RAISE_MINOR_GAME: &str = "cue raise: minor game";
 /// The node 'reopening double'
 pub const REOPENING_DOUBLE: &str = "reopening double";
 /// The node 'reopening: own suit'
@@ -116,7 +116,24 @@ fn advancing() -> Available {
 
 /// The responder, once they've overcalled or doubled partner's natural one of a suit
 fn responding() -> Available {
-    role(Role::Responder).and(opening_level(1)).and(natural_opening(2)).and(competitive())
+    role(Role::Responder).and(opening_level(1).or(weak_two())).and(natural_opening(2)).and(competitive())
+}
+
+/// Our side opened a weak two in a major (Leo's five-four)
+fn weak_two() -> Available {
+    opening_was(WEAK_FIVE_FOUR)
+}
+
+/// What a weak two is worth against the one-level opening the answers are
+/// priced over (agreed 2026-12-13), mirroring the overcaller's situations:
+/// partner shows 6-11, not 12+, so the weak two's partner pays 6 more for
+/// every priced bid; the weak two's own side (opener reopening) 6 less.
+#[must_use]
+pub fn sides() -> Vec<Adjustment> {
+    vec![
+        Adjustment::new("opposite our weak two", role(Role::Responder).and(weak_two()), 6),
+        Adjustment::new("our weak two's own side", role(Role::Opener).and(weak_two()), -6),
+    ]
 }
 
 /// Partner bid a suit: the advancer after an overcall, or the responder
@@ -169,6 +186,8 @@ pub struct Params {
     pub negative_double: Points,
     /// Opener's reopening double
     pub reopening_double: Points,
+    /// Opener's reopening double with any shape: this many TP and more
+    pub reopening_strong: u8,
     /// Opener's other reopening bids
     pub reopening_bid: Points,
     /// The advancer's notrump: 1NT from this many between us, 2NT from the second
@@ -190,9 +209,10 @@ impl Default for Params {
             new_suit: Points::from(8),
             negative_double: Points::from(8),
             reopening_double: Points::from(9),
+            reopening_strong: 18,
             reopening_bid: Points::from(12),
             advancer_notrump: (18, 23),
-            responder_notrump: (20, 24),
+            responder_notrump: (20, 23),
         }
     }
 }
@@ -330,9 +350,9 @@ impl Answers {
             .within(within)
             .bid_jump(jumps, SUIT)
             .when(|_| always())
-            // The passed hand's jump never holds two equal minors: it would
-            // have made a negative double.
-            .discriminate_suits(if self.passed && jumps > 0 { vec![SuitDiscriminator::longest()] } else { longest_then_higher() })
+            // Equal minors, higher first: opposite a weak two the passed
+            // hand had no negative double (2026-12-13).
+            .discriminate_suits(longest_then_higher())
             .contested();
         match self.cost {
             Cost::Free => node.strength_priced(band, Cost::Free),
@@ -538,7 +558,10 @@ pub fn competitive_new_suit(params: &Params) -> SuitedNode {
             "{} HCP with five or more cards, at the cheapest level: 3 more for each level above one.",
             params.new_suit
         ))
-        .available(shared())
+        // Not opposite a weak two (2026-12-13): it needs 20 at the three
+        // level there, always game values, and nothing follows it, so the
+        // games answer instead.
+        .available(shared().and(!role(Role::Responder).and(weak_two())))
         .for_each_suit(SuitRole::Unbid)
         // At the five level the price (8, 3 more a level) is never met, and
         // 4♠ (over their 4♥ or 3NT) is never reached: up to 4♥.
@@ -580,7 +603,8 @@ fn responder_notrump() -> Available {
     first_answer().and(responding()).and(!partner_just_doubled())
 }
 
-/// The notrump nodes: the advancer's, the responder's free bids, and 3NT
+/// The notrump nodes: the advancer's and the responder's free bids (3NT is
+/// the generic notrump game)
 #[must_use]
 pub fn notrumps(params: &Params) -> Vec<GenericNode> {
     let (advancer_one, advancer_two) = params.advancer_notrump;
@@ -602,19 +626,16 @@ pub fn notrumps(params: &Params) -> Vec<GenericNode> {
     ));
     nodes.push(notrump(FREE_ONE_NT, 1, responder_notrump(), responder_one, Some(responder_two)).stage(Stage::CompetitiveSupport).into());
     nodes.push(notrump(FREE_TWO_NT, 2, responder_notrump(), responder_two, Some(GAME)).stage(Stage::CompetitiveSupport).into());
-    nodes.extend(both(
-        notrump(COMPETITIVE_THREE_NT, 3, advancer_notrump().or(responder_notrump()), GAME, None),
-        COMPETITIVE_THREE_NT,
-        NEGATIVE_THREE_NT,
-    ));
+    // 3NT is the generic notrump game's (games.rs): its competitive-support
+    // and messy copies need their suits stopped.
     nodes
 }
 
 /// The notrump answers to a double, as the advancer's
-const ANSWER_NOTRUMPS: [&str; 3] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, COMPETITIVE_THREE_NT];
+const ANSWER_NOTRUMPS: [&str; 3] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, NOTRUMP_GAME];
 
 /// The notrump nodes' names
-pub const NOTRUMPS: [&str; 5] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, FREE_ONE_NT, FREE_TWO_NT, COMPETITIVE_THREE_NT];
+pub const NOTRUMPS: [&str; 5] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, FREE_ONE_NT, FREE_TWO_NT, NOTRUMP_GAME];
 
 /// X: responder, 5+ (no maximum) with three or more in both unbid suits
 #[must_use]
@@ -625,7 +646,8 @@ pub fn negative_double(params: &Params) -> SuitedNode<[Suit; 2]> {
             "{} HCP with three or more in both unbid suits, no maximum, over 1♥ to 2♦: 3 fewer over 1♦, 3 more over 2♥ to 3♦, and so on.",
             params.negative_double
         ))
-        .available(first_answer().and(responding()))
+        // Not opposite a weak two: the penalty double below.
+        .available(first_answer().and(responding()).and(!weak_two()))
         .for_each_suit(SuitRole::Opponent)
         .with_suit(SuitRole::PartnerLast)
         .double()
@@ -633,6 +655,30 @@ pub fn negative_double(params: &Params) -> SuitedNode<[Suit; 2]> {
             let unbid = Suit::ASC.into_iter().filter(|suit| *suit != theirs && *suit != ours);
             all(unbid.map(|suit| at_least(suit, 3)).collect())
         })
+        .strength_priced(params.negative_double, Cost::Rank)
+        .contested()
+}
+
+/// X opposite our weak two: penalties (agreed 2026-12-13)
+///
+/// A negative double asks partner to pick an unbid suit, but the weak two
+/// has shown its suit and its strength, and a 5-4 weak two has little to
+/// add.  So the double is penalty-ish: four or more of their suit, priced as
+/// the negative double (17+ over 2♠, with the side's 6).  Opener passes
+/// it: nothing is written after it.
+#[must_use]
+pub fn weak_two_penalty_double(params: &Params) -> SuitedNode {
+    GenericNode::new(WEAK_TWO_PENALTY_DOUBLE)
+        .stage(Stage::CompetitiveSupport)
+        .notes(format!(
+            "Opposite our weak two: four or more of their suit, for penalties; {} TP priced as the negative double, 6 more opposite a weak two.",
+            params.negative_double
+        ))
+        .available(first_answer().and(responding()).and(weak_two()))
+        .for_each_suit(SuitRole::Opponent)
+        .within(SuitRole::Contract)
+        .double()
+        .when(|theirs| at_least(theirs, 4))
         .strength_priced(params.negative_double, Cost::Rank)
         .contested()
 }
@@ -721,20 +767,29 @@ pub fn cue_raise_accept() -> SuitedNode {
         .contested()
 }
 
-/// 3NT: game values, in a minor partner raised
+// Game values in a minor partner cue-raised: the generic notrump game (their
+// suits stopped) or the minor game (28 proven); short of 28 and without a
+// stopper, 5 of the minor below.  Later, control or cue bids may explore
+// here (see the cue-bid work in notes/lines.md).
+
+/// 5 of our minor: game values but no stopper for 3NT and 28 not proven
+/// (2026-12-13)
 ///
-/// TODO: minor games (5m), with the work on them.
+/// Deleting the cue-raise 3NT left a hole: P P 1♠ (2♦) P (2♠) P ? with
+/// 62.T8.AQJ954.AK5 has game values (so no decline) but neither the minor
+/// game's 28 nor a spade stopper, and passed the cue bid.  5m rather than
+/// 4m: nothing is written over 4m, so partner would pass it short of game.
 #[must_use]
-pub fn cue_raise_accept_minor() -> SuitedNode {
-    GenericNode::new(CUE_RAISE_ACCEPT_IN_A_MINOR)
+pub fn cue_raise_minor_game() -> SuitedNode {
+    GenericNode::new(CUE_RAISE_MINOR_GAME)
         .stage(Stage::Messy)
-        .notes("Game values, in a minor partner raised: 3NT. TODO: 5 of the minor.")
+        .notes("Game values, no stopper for 3NT: 5 of the minor partner raised.")
         .available(after_cue_raise())
         .for_each_suit(SuitRole::OwnLast)
         .within(SuitRole::Minor)
-        .bid(3, Strain::Notrump)
-        .when(|_| game_values())
-        .accepts(Goal::NotrumpGame)
+        .bid(5, SUIT)
+        .when(|_| all(vec![game_values(), not(combined(MINOR_GAME_POINTS))]))
+        .accepts(Goal::AnyGame)
         .contested()
 }
 
@@ -752,24 +807,27 @@ fn reopening() -> Available {
         .and(balancing())
         .and(bid_count(2))
         .and(!has_acted(Who::Partner))
-        .and(opening_level(1))
+        // Our weak two too (2♥ (2♠) P (P) ?), 6 cheaper by its side.
+        .and(opening_level(1).or(weak_two()))
         .and(contract_at_most(2))
         .and(!complex())
 }
 
-/// X: short in their suit
+/// X: short in their suit, or 18+ with any shape (2026-12-13, as the
+/// overcaller's strong double): after a suit to show, before notrump
 #[must_use]
 pub fn reopening_double(params: &Params) -> SuitedNode {
+    let strong = params.reopening_strong;
     GenericNode::new(REOPENING_DOUBLE)
         .stage(Stage::Reopening)
         .notes(format!(
-            "0-1 cards in their suit: {} HCP over 1♥ to 2♦, 3 fewer over 1♦, 3 more over 2♥ to 3♦, and so on.",
+            "0-1 cards in their suit, or {strong}+ TP with any shape: {} TP over 1♥ to 2♦, 3 fewer over 1♦, 3 more over 2♥ to 3♦, and so on.",
             params.reopening_double
         ))
         .available(reopening())
         .for_each_suit(SuitRole::Opponent)
         .double()
-        .when(|theirs| not(at_least(theirs, 2)))
+        .when(move |theirs| any(vec![not(at_least(theirs, 2)), points(strong..)]))
         .strength_priced(params.reopening_double, Cost::Rank)
         .contested()
 }
@@ -820,7 +878,7 @@ pub fn reopening_notrump(params: &Params) -> SuitedNode {
     GenericNode::new(REOPENING_NOTRUMP)
         .stage(Stage::Reopening)
         .notes(format!("Their suit stopped, cheapest: {} HCP at one level, 3 more a level.", params.reopening_bid))
-        .available(reopening())
+        .available(reopening().and(!weak_two()))
         .for_each_suit(SuitRole::Opponent)
         .bid_cheapest(Strain::Notrump)
         .when(|theirs| at_least(theirs, 2))
@@ -839,9 +897,10 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
         competitive_raise(params).into(),
         competitive_new_suit(params).into(),
         negative_double(params).into(),
+        weak_two_penalty_double(params).into(),
         cue_raise_decline().into(),
         cue_raise_accept().into(),
-        cue_raise_accept_minor().into(),
+        cue_raise_minor_game().into(),
         takeout_cue_major().into(),
         takeout_cue_notrump().into(),
         reopening_double(params).into(),
@@ -857,15 +916,16 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
 /// The choices between these nodes
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
-    let mut shared = vec![CUE_RAISE, COMPETITIVE_JUMP_RAISE, COMPETITIVE_RAISE, COMPETITIVE_NEW_SUIT];
+    let mut shared = vec![CUE_RAISE, COMPETITIVE_JUMP_RAISE, COMPETITIVE_RAISE, COMPETITIVE_NEW_SUIT, WEAK_TWO_PENALTY_DOUBLE];
     shared.extend(NOTRUMPS);
     shared.push(NEGATIVE_DOUBLE);
 
     let mut discriminators = vec![
-        Discriminator::in_order(&[REOPENING_OWN_SUIT, REOPENING_NEW_SUIT, REOPENING_NOTRUMP])
-            .named("reopening: my six-card suit, a new suit, notrump"),
+        Discriminator::in_order(&[REOPENING_OWN_SUIT, REOPENING_NEW_SUIT, REOPENING_DOUBLE, REOPENING_NOTRUMP])
+            .named("reopening: my six-card suit, a new suit, the double, notrump"),
         Discriminator::in_order(&shared).named("competition: fit, new suit, notrump, negative double"),
         Discriminator::in_order(&[TAKEOUT_CUE_MAJOR_GAME_PLACEHOLDER, TAKEOUT_CUE_THREE_NT_PLACEHOLDER]),
+        Discriminator::prefer("cue-raised minor: 3NT with the stopper, else 5m", &[NOTRUMP_GAME], &[CUE_RAISE_MINOR_GAME]),
     ];
     discriminators.extend(ANSWERS.iter().flat_map(Answers::discriminators));
     discriminators
@@ -874,5 +934,7 @@ pub fn discriminators() -> Vec<Discriminator> {
 /// This block's nodes and discriminators, as a package
 #[must_use]
 pub fn package(params: &Params) -> crate::system::author::Authored {
-    crate::system::author::Authored::new(nodes(params), discriminators())
+    let mut package = crate::system::author::Authored::new(nodes(params), discriminators());
+    package.adjustments.sides = sides();
+    package
 }

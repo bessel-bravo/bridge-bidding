@@ -130,7 +130,9 @@ pub fn major_game() -> SuitedNode {
 pub fn notrump_game() -> FixedNode {
     GenericNode::new(NOTRUMP_GAME)
         .notes("Game values, once nothing else explores and there's no major game to bid: 3NT.")
-        .available(our_auction())
+        // Partner's double counts: 3NT answers a takeout or negative double
+        // (their suits stopped), as the competitive 3NT did.
+        .available(has_acted(Who::Partner))
         .bid(3, Strain::Notrump)
         .when(game_values())
         .to_play(Goal::NotrumpGame)
@@ -220,14 +222,33 @@ pub fn nodes() -> Vec<GenericNode> {
         .into_iter()
         .zip(STAGES)
         .flat_map(|(node, stages)| node.per_stage(stages))
-        .map(|node| if STOPPED.contains(&node.name.as_str()) { node.contested_with_their_suits_stopped((!interfered()).or(their_contract().and(!game_forced()))) } else { node })
+        .flat_map(|node| match node.name.as_str() {
+            NOTRUMP_GAME_COMPETITIVE => {
+                // As partner's bid left it, where they haven't interfered
+                // (over our 1NT overcall, say).
+                let plain = node.clone().and_available(has_bid(Who::Partner));
+                // Their suits stopped, after interference or answering
+                // partner's double; not over a bare takeout double (1♦ X ?),
+                // where the competitive 3NT was never written.
+                let theirs = has_bid(Who::Lho).or(has_bid(Who::Rho));
+                let mut stopped = node
+                    .contested_with_their_suits_stopped(theirs.and(interfered().or(!has_bid(Who::Partner))));
+                NOTRUMP_GAME_COMPETITIVE_STOPPED.clone_into(&mut stopped.name);
+                vec![plain, stopped]
+            }
+            NOTRUMP_GAME_MESSY => vec![node.contested_with_their_suits_stopped((!interfered()).or(their_contract().and(!game_forced())))],
+            _ => vec![node],
+        })
         .collect()
 }
 
-/// The copies offered after interference with every suit of theirs stopped
-/// (2026-12-12): the notrump game in the messy auction, 25+ proven, over
-/// their natural contract (as before where they haven't interfered)
-const STOPPED: [&str; 1] = [NOTRUMP_GAME_MESSY];
+// The copies offered after interference need every suit of theirs stopped
+// (2026-12-12): the notrump game in competitive support, a second copy
+// after interference (every natural 3NT there, 2026-12-13: it replaced the
+// first answers' competitive 3NT; where they haven't interfered, as over
+// our 1NT overcall, the plain copy needs no stopper), and in
+// the messy auction over their natural contract (as before where they
+// haven't interfered).
 
 /// Each generic node's stages, in [`nodes`] order
 const STAGES: [&[(Stage, &str)]; 7] = [
@@ -254,6 +275,9 @@ pub const MINOR_GAME_MESSY: &str = "minor game (messy)";
 pub const NOTRUMP_GAME_RESPONDING: &str = "notrump game (responding)";
 /// The node 'notrump game' when competitive support
 pub const NOTRUMP_GAME_COMPETITIVE: &str = "notrump game (competitive support)";
+/// The node 'notrump game' when competitive support, after interference:
+/// their suits stopped
+pub const NOTRUMP_GAME_COMPETITIVE_STOPPED: &str = "notrump game (competitive support, their suits stopped)";
 /// The node 'notrump game' when messy
 pub const NOTRUMP_GAME_MESSY: &str = "notrump game (messy)";
 /// The node 'notrump small slam' when responding

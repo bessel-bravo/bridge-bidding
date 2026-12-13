@@ -455,6 +455,8 @@ struct Extra {
     nothing_else: bool,
     /// The one stage the node is written for
     stage: Option<Stage>,
+    /// A book 3NT: a known exception to the 3NT rules (see [`FixedNode::book_game`])
+    book_game: bool,
 }
 
 /// What a pass means (agreed 2026-12-08).  Every pass is one of these: a
@@ -630,10 +632,23 @@ impl GenericNode {
         self
     }
 
+    /// This node (one stage's copy, say) only where `also` holds too
+    #[must_use]
+    pub fn and_available(mut self, also: super::available::Available) -> Self {
+        self.available = self.available.and(also);
+        self
+    }
+
     /// The one stage this node is written for, once declared
     #[must_use]
     pub const fn declared_stage(&self) -> Option<Stage> {
         self.extra.stage
+    }
+
+    /// Whether this node is a book 3NT (see [`FixedNode::book_game`])
+    #[must_use]
+    pub const fn is_book_game(&self) -> bool {
+        self.extra.book_game
     }
 
     /// Whether this node is still available once the opponents bid over us
@@ -783,9 +798,17 @@ impl GenericNode {
             Bids::Fixed { level, target, when } => target
                 .call(*level, None, auction)
                 .filter(|call| priced(*call))
-                .map(|call| bound(Vec::new(), call, when.clone()))
-                .into_iter()
-                .collect(),
+                .map_or_else(Vec::new, |call| {
+                    // Notrump with their suits stopped is bound to each suit
+                    // of theirs, as a suited node over them would be, so
+                    // discriminators can read the suit (a four-card major
+                    // they haven't bid, say).
+                    if self.extra.stops_their_suits && !view.opponent_suits.is_empty() {
+                        view.opponent_suits.iter().map(|suit| bound(vec![*suit], call, when.clone())).collect()
+                    } else {
+                        vec![bound(Vec::new(), call, when.clone())]
+                    }
+                }),
         }
     }
 }
@@ -1239,6 +1262,16 @@ impl FixedNode {
         self
     }
 
+    /// A book 3NT: a 3NT the system accepts as a known exception to the
+    /// 3NT rules (the 2♣ opener's 5-4 minors, say).  It is still our 3NT
+    /// game ([`our_notrump_game`](super::available::our_notrump_game)), but
+    /// the stopper rule and the suspect-major report are to skip it.
+    #[must_use]
+    pub const fn book_game(mut self) -> Self {
+        self.extra.book_game = true;
+        self
+    }
+
     /// The one stage this node is written for: it's available nowhere else
     #[must_use]
     pub const fn stage(mut self, stage: Stage) -> Self {
@@ -1686,6 +1719,7 @@ impl Authored {
         self.margin.wider_for_passing.extend(other.margin.wider_for_passing);
         self.margin.wider_for_bidding.extend(other.margin.wider_for_bidding);
         self.adjustments.situations.extend(other.adjustments.situations);
+        self.adjustments.sides.extend(other.adjustments.sides);
         self
     }
 
