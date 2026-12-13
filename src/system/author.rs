@@ -455,6 +455,8 @@ struct Extra {
     nothing_else: bool,
     /// The one stage the node is written for
     stage: Option<Stage>,
+    /// A book 3NT: a known exception to the 3NT rules (see [`FixedNode::book_game`])
+    book_game: bool,
 }
 
 /// What a pass means (agreed 2026-12-08).  Every pass is one of these: a
@@ -641,6 +643,12 @@ impl GenericNode {
     #[must_use]
     pub const fn declared_stage(&self) -> Option<Stage> {
         self.extra.stage
+    }
+
+    /// Whether this node is a book 3NT (see [`FixedNode::book_game`])
+    #[must_use]
+    pub const fn is_book_game(&self) -> bool {
+        self.extra.book_game
     }
 
     /// Whether this node is still available once the opponents bid over us
@@ -1251,6 +1259,16 @@ impl FixedNode {
     #[must_use]
     pub const fn escapes(mut self, goal: Goal) -> Self {
         self.toward = Some((Toward::Escapes, goal));
+        self
+    }
+
+    /// A book 3NT: a 3NT the system accepts as a known exception to the
+    /// 3NT rules (the 2♣ opener's 5-4 minors, say).  It is still our 3NT
+    /// game ([`our_notrump_game`](super::available::our_notrump_game)), but
+    /// the stopper rule and the suspect-major report are to skip it.
+    #[must_use]
+    pub const fn book_game(mut self) -> Self {
+        self.extra.book_game = true;
         self
     }
 
