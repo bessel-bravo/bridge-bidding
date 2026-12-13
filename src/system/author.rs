@@ -630,6 +630,13 @@ impl GenericNode {
         self
     }
 
+    /// This node (one stage's copy, say) only where `also` holds too
+    #[must_use]
+    pub fn and_available(mut self, also: super::available::Available) -> Self {
+        self.available = self.available.and(also);
+        self
+    }
+
     /// The one stage this node is written for, once declared
     #[must_use]
     pub const fn declared_stage(&self) -> Option<Stage> {
@@ -783,9 +790,17 @@ impl GenericNode {
             Bids::Fixed { level, target, when } => target
                 .call(*level, None, auction)
                 .filter(|call| priced(*call))
-                .map(|call| bound(Vec::new(), call, when.clone()))
-                .into_iter()
-                .collect(),
+                .map_or_else(Vec::new, |call| {
+                    // Notrump with their suits stopped is bound to each suit
+                    // of theirs, as a suited node over them would be, so
+                    // discriminators can read the suit (a four-card major
+                    // they haven't bid, say).
+                    if self.extra.stops_their_suits && !view.opponent_suits.is_empty() {
+                        view.opponent_suits.iter().map(|suit| bound(vec![*suit], call, when.clone())).collect()
+                    } else {
+                        vec![bound(Vec::new(), call, when.clone())]
+                    }
+                }),
         }
     }
 }

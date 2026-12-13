@@ -38,6 +38,7 @@
 //!
 //! Over a cue raise, partner declines at the 3 level and accepts at the 4.
 
+use crate::blocks::games::NOTRUMP_GAME;
 use crate::system::view::Stage;
 use core::ops::RangeBounds;
 use crate::system::adjust::Cost;
@@ -66,14 +67,10 @@ pub const COMPETITIVE_TWO_NT: &str = "competitive 2NT";
 pub const FREE_ONE_NT: &str = "free 1NT";
 /// The node 'free 2NT'
 pub const FREE_TWO_NT: &str = "free 2NT";
-/// The node 'competitive 3NT'
-pub const COMPETITIVE_THREE_NT: &str = "competitive 3NT";
 /// The node 'competitive 1NT' answering a negative double: messy
 pub const NEGATIVE_ONE_NT: &str = "negative: 1NT";
 /// The node 'competitive 2NT' answering a negative double: messy
 pub const NEGATIVE_TWO_NT: &str = "negative: 2NT";
-/// The node 'competitive 3NT' answering a negative double: messy
-pub const NEGATIVE_THREE_NT: &str = "negative: 3NT";
 
 /// The node 'cue raise'
 pub const CUE_RAISE: &str = "cue raise";
@@ -578,7 +575,8 @@ fn responder_notrump() -> Available {
     first_answer().and(responding()).and(!partner_just_doubled())
 }
 
-/// The notrump nodes: the advancer's, the responder's free bids, and 3NT
+/// The notrump nodes: the advancer's and the responder's free bids (3NT is
+/// the generic notrump game)
 #[must_use]
 pub fn notrumps(params: &Params) -> Vec<GenericNode> {
     let (advancer_one, advancer_two) = params.advancer_notrump;
@@ -600,19 +598,16 @@ pub fn notrumps(params: &Params) -> Vec<GenericNode> {
     ));
     nodes.push(notrump(FREE_ONE_NT, 1, responder_notrump(), responder_one, Some(responder_two)).stage(Stage::CompetitiveSupport).into());
     nodes.push(notrump(FREE_TWO_NT, 2, responder_notrump(), responder_two, Some(GAME)).stage(Stage::CompetitiveSupport).into());
-    nodes.extend(both(
-        notrump(COMPETITIVE_THREE_NT, 3, advancer_notrump().or(responder_notrump()), GAME, None),
-        COMPETITIVE_THREE_NT,
-        NEGATIVE_THREE_NT,
-    ));
+    // 3NT is the generic notrump game's (games.rs): its competitive-support
+    // and messy copies need their suits stopped.
     nodes
 }
 
 /// The notrump answers to a double, as the advancer's
-const ANSWER_NOTRUMPS: [&str; 3] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, COMPETITIVE_THREE_NT];
+const ANSWER_NOTRUMPS: [&str; 3] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, NOTRUMP_GAME];
 
 /// The notrump nodes' names
-pub const NOTRUMPS: [&str; 5] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, FREE_ONE_NT, FREE_TWO_NT, COMPETITIVE_THREE_NT];
+pub const NOTRUMPS: [&str; 5] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, FREE_ONE_NT, FREE_TWO_NT, NOTRUMP_GAME];
 
 /// X: responder, 5+ (no maximum) with three or more in both unbid suits
 #[must_use]
