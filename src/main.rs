@@ -86,6 +86,7 @@ fn main() -> ExitCode {
         ["tree", ref calls @ ..] => print_tree(calls),
         ["ambiguity"] => print_ambiguity(),
         ["games"] => print_games(),
+        ["suspect"] => print_suspect(),
         ["unacceptable"] => print_unacceptable(),
         ["findings"] => print_findings(),
         ["passes"] => print_passes(),
@@ -430,6 +431,20 @@ fn print_games() -> Result<ExitCode, Box<dyn Error>> {
         }
     }
     // Indicative only: a report on the goal, not a proof the system must pass.
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Uncontested lines reaching a non-book 3NT with a suspect major
+/// unstopped by both hands, and the hands not both balanced (a report)
+fn print_suspect() -> Result<ExitCode, Box<dyn Error>> {
+    let loaded = Loaded::mine();
+    let context = bridge_bidding::prove::Context::cached(system_name(), &loaded.authored, &loaded.universe);
+    let lines = bridge_bidding::prove::suspect::suspect_notrump(&context);
+    let unsafe_pairs: u64 = lines.iter().map(|line| line.unsafe_pairs).sum();
+    println!("3NT with a suspect major unstopped: {} lines, {unsafe_pairs} pairs", lines.len());
+    for line in &lines {
+        println!("  {line}");
+    }
     Ok(ExitCode::SUCCESS)
 }
 

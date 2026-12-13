@@ -24,6 +24,7 @@ use std::collections::HashSet;
 
 pub mod fits;
 pub mod goals;
+pub mod suspect;
 
 /// A statement that a call, at a point in the auction, proves something
 #[derive(Debug, Clone)]
