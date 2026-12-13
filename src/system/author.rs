@@ -443,10 +443,10 @@ struct Extra {
     /// Only names the pass where other bids are on offer: never makes a
     /// position on its own
     label: bool,
-    /// Reads the key-card layer: compiled there, and its calls keep the
+    /// Reads the slam layer: compiled there, and its calls keep the
     /// line there
     key_cards: bool,
-    /// Reads the controls layer: compiled there, and its calls keep the
+    /// Reads the slam layer: compiled there, and its calls keep the
     /// line there
     controls: bool,
     /// What a pass node's pass means
@@ -669,13 +669,13 @@ impl GenericNode {
         self.extra.preemptive
     }
 
-    /// Whether this node reads the key-card layer
+    /// Whether this node reads the slam layer
     #[must_use]
     pub const fn reads_key_cards(&self) -> bool {
         self.extra.key_cards
     }
 
-    /// Whether this node reads the controls layer
+    /// Whether this node reads the slam layer
     #[must_use]
     pub const fn reads_controls(&self) -> bool {
         self.extra.controls
@@ -1155,7 +1155,7 @@ impl<B: Binding> SuitedNode<B> {
         self
     }
 
-    /// Reads key cards (the key-card layer): positions where it's on offer
+    /// Reads key cards (the slam layer): positions where it's on offer
     /// are compiled in that layer, and its calls keep the line there
     #[must_use]
     pub const fn key_cards(mut self) -> Self {
@@ -1163,7 +1163,7 @@ impl<B: Binding> SuitedNode<B> {
         self
     }
 
-    /// Reads controls (the controls layer): positions where it's on offer
+    /// Reads controls (the slam layer): positions where it's on offer
     /// are compiled in that layer, and its calls keep the line there
     #[must_use]
     pub const fn controls(mut self) -> Self {
@@ -1327,7 +1327,7 @@ impl FixedNode {
         self
     }
 
-    /// Reads key cards (the key-card layer): positions where it's on offer
+    /// Reads key cards (the slam layer): positions where it's on offer
     /// are compiled in that layer, and its calls keep the line there
     #[must_use]
     pub const fn key_cards(mut self) -> Self {
@@ -1335,7 +1335,7 @@ impl FixedNode {
         self
     }
 
-    /// Reads controls (the controls layer): positions where it's on offer
+    /// Reads controls (the slam layer): positions where it's on offer
     /// are compiled in that layer, and its calls keep the line there
     #[must_use]
     pub const fn controls(mut self) -> Self {

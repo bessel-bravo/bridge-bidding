@@ -4,7 +4,6 @@
 use crate::common::*;
 use bridge_bidding::abstractions::state::Layer;
 use bridge_bidding::system::calls;
-use contract_bridge::auction::Call;
 
 #[test]
 fn responder_shows_controls() {
@@ -23,23 +22,16 @@ fn responder_shows_controls() {
 #[test]
 fn only_responders_first_bid_is_in_the_controls_layer() {
     let layer = |auction: &str| compiled().system.positions.iter().find(|p| p.auction == calls(auction)).unwrap().layer;
-    assert_eq!(layer("2C P"), Layer::Controls);
+    assert_eq!(layer("2C P"), Layer::Slam);
     // The responses keep the line there for the opponents' call only:
     // theirs read no controls, so opener rebids in the base.
     assert_eq!(layer("2C P 2H P"), Layer::Base);
     assert_eq!(layer(""), Layer::Base);
     assert_eq!(layer("1C P"), Layer::Base);
     assert_eq!(layer("2C P 2D P 2H P"), Layer::Base);
-    // Every position in the layer is responder's first bid or the
-    // opponents' call after it, in any seat.
-    let long: Vec<String> = compiled()
-        .system
-        .positions
-        .iter()
-        .filter(|p| p.layer == Layer::Controls && p.auction.iter().skip_while(|c| **c == Call::Pass).count() > 3)
-        .map(|p| format!("{:?}", p.auction))
-        .collect();
-    assert!(long.is_empty(), "{long:?}");
+    // The slam layer also holds the key-card lines once a major is agreed
+    // (2♣ P 2♦ P 2♥ P 3♥ P): opener's rebid after a waiting 2♦ isn't there.
+    assert_eq!(layer("2C P 2D P 2S P"), Layer::Base);
 }
 
 #[test]

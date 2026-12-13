@@ -15,7 +15,7 @@ fn a_hand_counts_its_controls() {
     assert_eq!(state("AKQ2.AK3.AQ2.KJ2").control_count(), Some(9));
     // Forgotten in the base and in the key-card layers.
     assert_eq!(state("AK32.K432.Q432.2").base().control_count(), None);
-    assert_eq!(state("AK32.K432.Q432.2").in_layer(Layer::KeyCards(Suit::Spades)).control_count(), None);
+    assert_eq!(state("AK32.K432.Q432.2").in_layer(Layer::Base).control_count(), None);
 }
 
 #[test]
@@ -32,8 +32,8 @@ fn first_and_second_round_control() {
 #[test]
 fn the_layer_refines_the_base_exactly() {
     let base = Universe::new();
-    let controls = base.layer(Layer::Controls);
-    assert_eq!(controls.layer_of(), Layer::Controls);
+    let controls = base.layer(Layer::Slam);
+    assert_eq!(controls.layer_of(), Layer::Slam);
     assert!(controls.len() > base.len());
     for hand in ["AK32.K432.Q432.2", "QJ765.QJ2.QJ2.Q2", "AKQ2.AK3.AQ2.KJ2", "AK3.K5432.Q5432."] {
         let state = state(hand);
@@ -41,13 +41,13 @@ fn the_layer_refines_the_base_exactly() {
         assert_eq!(controls.state(index).control_count(), state.control_count());
     }
     // Lifting everything and projecting it back gives everything.
-    assert_eq!(base.project(&base.lift(&base.all(), Layer::Controls), Layer::Controls), base.all());
+    assert_eq!(base.project(&base.lift(&base.all(), Layer::Slam), Layer::Slam), base.all());
 }
 
 #[test]
 fn the_deal_holds_each_ace_and_king_once() {
     let base = Universe::new();
-    let layer = base.layer(Layer::Controls);
+    let layer = base.layer(Layer::Slam);
     // One seat holds the spade ace: no other does.
     let spade_ace = layer.set_where(|state| state.controls().is_some_and(|c| c.ace(Suit::Spades)));
     let mut knowledge = [spade_ace.clone(), layer.all(), layer.all(), layer.all()];
