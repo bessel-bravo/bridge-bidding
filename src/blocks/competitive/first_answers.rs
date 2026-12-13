@@ -38,7 +38,7 @@
 //!
 //! Over a cue raise, partner declines at the 3 level and accepts at the 4.
 
-use crate::blocks::games::NOTRUMP_GAME;
+use crate::blocks::games::{MINOR_GAME_POINTS, NOTRUMP_GAME};
 use crate::system::view::Stage;
 use core::ops::RangeBounds;
 use crate::system::adjust::{Adjustment, Cost};
@@ -93,6 +93,8 @@ pub const TAKEOUT_CUE_THREE_NT_PLACEHOLDER: &str = "takeout cue: 3NT (placeholde
 pub const CUE_RAISE_DECLINE: &str = "cue raise: decline";
 /// The node 'cue raise: accept'
 pub const CUE_RAISE_ACCEPT: &str = "cue raise: accept";
+/// The node 'cue raise: minor game'
+pub const CUE_RAISE_MINOR_GAME: &str = "cue raise: minor game";
 /// The node 'reopening double'
 pub const REOPENING_DOUBLE: &str = "reopening double";
 /// The node 'reopening: own suit'
@@ -766,8 +768,30 @@ pub fn cue_raise_accept() -> SuitedNode {
 }
 
 // Game values in a minor partner cue-raised: the generic notrump game (their
-// suits stopped) or the minor game.  Later, control or cue bids may explore
+// suits stopped) or the minor game (28 proven); short of 28 and without a
+// stopper, 5 of the minor below.  Later, control or cue bids may explore
 // here (see the cue-bid work in notes/lines.md).
+
+/// 5 of our minor: game values but no stopper for 3NT and 28 not proven
+/// (2026-12-13)
+///
+/// Deleting the cue-raise 3NT left a hole: P P 1♠ (2♦) P (2♠) P ? with
+/// 62.T8.AQJ954.AK5 has game values (so no decline) but neither the minor
+/// game's 28 nor a spade stopper, and passed the cue bid.  5m rather than
+/// 4m: nothing is written over 4m, so partner would pass it short of game.
+#[must_use]
+pub fn cue_raise_minor_game() -> SuitedNode {
+    GenericNode::new(CUE_RAISE_MINOR_GAME)
+        .stage(Stage::Messy)
+        .notes("Game values, no stopper for 3NT: 5 of the minor partner raised.")
+        .available(after_cue_raise())
+        .for_each_suit(SuitRole::OwnLast)
+        .within(SuitRole::Minor)
+        .bid(5, SUIT)
+        .when(|_| all(vec![game_values(), not(combined(MINOR_GAME_POINTS))]))
+        .accepts(Goal::AnyGame)
+        .contested()
+}
 
 // ---------------------------------------------------------------------------
 // Opener reopens: 1x-(1y or 2y)-P-P-?
@@ -876,6 +900,7 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
         weak_two_penalty_double(params).into(),
         cue_raise_decline().into(),
         cue_raise_accept().into(),
+        cue_raise_minor_game().into(),
         takeout_cue_major().into(),
         takeout_cue_notrump().into(),
         reopening_double(params).into(),
@@ -900,6 +925,7 @@ pub fn discriminators() -> Vec<Discriminator> {
             .named("reopening: my six-card suit, a new suit, the double, notrump"),
         Discriminator::in_order(&shared).named("competition: fit, new suit, notrump, negative double"),
         Discriminator::in_order(&[TAKEOUT_CUE_MAJOR_GAME_PLACEHOLDER, TAKEOUT_CUE_THREE_NT_PLACEHOLDER]),
+        Discriminator::prefer("cue-raised minor: 3NT with the stopper, else 5m", &[NOTRUMP_GAME], &[CUE_RAISE_MINOR_GAME]),
     ];
     discriminators.extend(ANSWERS.iter().flat_map(Answers::discriminators));
     discriminators

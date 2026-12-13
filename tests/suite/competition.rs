@@ -85,6 +85,14 @@ fn over_a_cue_raise_decline_at_three_accept_at_four() {
 }
 
 #[test]
+fn a_cue_raised_minor_with_game_values_and_no_stopper_bids_five() {
+    // Seed 85 deal 6: game values, no spade stopper, 28 not proven.
+    assert_eq!(choose("P P 1S 2D P 2S P", "62.T8.AQJ954.AK5"), "5♦");
+    // With the stopper, 3NT.
+    assert_eq!(choose("P P 1S 2D P 2S P", "K2.T8.AQJ954.AK5"), "3NT");
+}
+
+#[test]
 fn in_the_soup_compete_in_a_shown_fit_or_pass() {
     // Three players have acted.  Partner overcalled 1♠ and they raised:
     // with three spades our fit is shown (five and three), and the HCP we
