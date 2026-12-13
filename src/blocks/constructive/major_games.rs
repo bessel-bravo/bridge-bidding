@@ -16,6 +16,7 @@
 //! force.  Lines that don't yet are left for it to find.
 
 use crate::system::view::Stage;
+use crate::blocks::games::MAJOR_GAME;
 use super::strength::Bands;
 use crate::abstractions::knowledge::{fit, game_values};
 use crate::abstractions::private::ShapeClass;
@@ -393,6 +394,9 @@ pub fn relay_notrump() -> FixedNode {
         .available(after_relay())
         .bid(3, Strain::Notrump)
         .when(always())
+        // Balanced, or 5-5 with clubs: accepted as it is; a proven major
+        // fit bids the major game first.
+        .book_game()
 }
 
 // ---------------------------------------------------------------------------
@@ -736,6 +740,7 @@ pub fn discriminators() -> Vec<Discriminator> {
         Discriminator::prefer("support before the relay", &[TWO_NT_THREE_CARD_SUPPORT], &[TWO_NT_RELAY]),
         Discriminator::in_order(&[RELAY_SIX_CARD_MAJOR, RELAY_SECOND_SUIT, RELAY_THREE_NT])
             .named("relay: six cards, then a second suit, then 3NT"),
+        Discriminator::prefer("a proven major game before the relay's book 3NT", &[MAJOR_GAME], &[RELAY_THREE_NT]),
         Discriminator::in_order(&[
             OPENER_SPLINTER,
             RAISE_TO_TWO_IN_A_FIT,

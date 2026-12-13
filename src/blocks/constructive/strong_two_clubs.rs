@@ -209,6 +209,8 @@ pub fn opener_other() -> FixedNode {
         .available(over_waiting())
         .bid(3, Strain::Notrump)
         .when(always())
+        // Basically 5-4 in the minors: accepted as it is.
+        .book_game()
 }
 
 /// Notrump at the cheapest level over a positive: no suit to show

@@ -38,6 +38,7 @@
 //!
 //! Over a cue raise, partner declines at the 3 level and accepts at the 4.
 
+use crate::blocks::games::NOTRUMP_GAME;
 use crate::system::view::Stage;
 use core::ops::RangeBounds;
 use crate::system::adjust::Cost;
@@ -66,14 +67,10 @@ pub const COMPETITIVE_TWO_NT: &str = "competitive 2NT";
 pub const FREE_ONE_NT: &str = "free 1NT";
 /// The node 'free 2NT'
 pub const FREE_TWO_NT: &str = "free 2NT";
-/// The node 'competitive 3NT'
-pub const COMPETITIVE_THREE_NT: &str = "competitive 3NT";
 /// The node 'competitive 1NT' answering a negative double: messy
 pub const NEGATIVE_ONE_NT: &str = "negative: 1NT";
 /// The node 'competitive 2NT' answering a negative double: messy
 pub const NEGATIVE_TWO_NT: &str = "negative: 2NT";
-/// The node 'competitive 3NT' answering a negative double: messy
-pub const NEGATIVE_THREE_NT: &str = "negative: 3NT";
 
 /// The node 'cue raise'
 pub const CUE_RAISE: &str = "cue raise";
@@ -93,8 +90,6 @@ pub const TAKEOUT_CUE_THREE_NT_PLACEHOLDER: &str = "takeout cue: 3NT (placeholde
 pub const CUE_RAISE_DECLINE: &str = "cue raise: decline";
 /// The node 'cue raise: accept'
 pub const CUE_RAISE_ACCEPT: &str = "cue raise: accept";
-/// The node 'cue raise: accept in a minor'
-pub const CUE_RAISE_ACCEPT_IN_A_MINOR: &str = "cue raise: accept in a minor";
 /// The node 'reopening double'
 pub const REOPENING_DOUBLE: &str = "reopening double";
 /// The node 'reopening: own suit'
@@ -580,7 +575,8 @@ fn responder_notrump() -> Available {
     first_answer().and(responding()).and(!partner_just_doubled())
 }
 
-/// The notrump nodes: the advancer's, the responder's free bids, and 3NT
+/// The notrump nodes: the advancer's and the responder's free bids (3NT is
+/// the generic notrump game)
 #[must_use]
 pub fn notrumps(params: &Params) -> Vec<GenericNode> {
     let (advancer_one, advancer_two) = params.advancer_notrump;
@@ -602,19 +598,16 @@ pub fn notrumps(params: &Params) -> Vec<GenericNode> {
     ));
     nodes.push(notrump(FREE_ONE_NT, 1, responder_notrump(), responder_one, Some(responder_two)).stage(Stage::CompetitiveSupport).into());
     nodes.push(notrump(FREE_TWO_NT, 2, responder_notrump(), responder_two, Some(GAME)).stage(Stage::CompetitiveSupport).into());
-    nodes.extend(both(
-        notrump(COMPETITIVE_THREE_NT, 3, advancer_notrump().or(responder_notrump()), GAME, None),
-        COMPETITIVE_THREE_NT,
-        NEGATIVE_THREE_NT,
-    ));
+    // 3NT is the generic notrump game's (games.rs): its competitive-support
+    // and messy copies need their suits stopped.
     nodes
 }
 
 /// The notrump answers to a double, as the advancer's
-const ANSWER_NOTRUMPS: [&str; 3] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, COMPETITIVE_THREE_NT];
+const ANSWER_NOTRUMPS: [&str; 3] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, NOTRUMP_GAME];
 
 /// The notrump nodes' names
-pub const NOTRUMPS: [&str; 5] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, FREE_ONE_NT, FREE_TWO_NT, COMPETITIVE_THREE_NT];
+pub const NOTRUMPS: [&str; 5] = [COMPETITIVE_ONE_NT, COMPETITIVE_TWO_NT, FREE_ONE_NT, FREE_TWO_NT, NOTRUMP_GAME];
 
 /// X: responder, 5+ (no maximum) with three or more in both unbid suits
 #[must_use]
@@ -721,22 +714,9 @@ pub fn cue_raise_accept() -> SuitedNode {
         .contested()
 }
 
-/// 3NT: game values, in a minor partner raised
-///
-/// TODO: minor games (5m), with the work on them.
-#[must_use]
-pub fn cue_raise_accept_minor() -> SuitedNode {
-    GenericNode::new(CUE_RAISE_ACCEPT_IN_A_MINOR)
-        .stage(Stage::Messy)
-        .notes("Game values, in a minor partner raised: 3NT. TODO: 5 of the minor.")
-        .available(after_cue_raise())
-        .for_each_suit(SuitRole::OwnLast)
-        .within(SuitRole::Minor)
-        .bid(3, Strain::Notrump)
-        .when(|_| game_values())
-        .accepts(Goal::NotrumpGame)
-        .contested()
-}
+// Game values in a minor partner cue-raised: the generic notrump game (their
+// suits stopped) or the minor game.  Later, control or cue bids may explore
+// here (see the cue-bid work in notes/lines.md).
 
 // ---------------------------------------------------------------------------
 // Opener reopens: 1x-(1y or 2y)-P-P-?
@@ -841,7 +821,6 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
         negative_double(params).into(),
         cue_raise_decline().into(),
         cue_raise_accept().into(),
-        cue_raise_accept_minor().into(),
         takeout_cue_major().into(),
         takeout_cue_notrump().into(),
         reopening_double(params).into(),
