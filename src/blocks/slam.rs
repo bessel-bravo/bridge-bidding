@@ -37,13 +37,14 @@
 use crate::system::view::Stage;
 use crate::abstractions::knowledge::{PairFact, Status};
 use crate::abstractions::vocabulary::{key_cards, trump_queen};
-use crate::constraint::{Pred, all, any, not, partnership};
-use crate::system::author::{Authored, Discriminator, Forcing, GenericNode, SUIT, SuitRole, SuitedNode};
+use crate::constraint::{Pred, all, always, any, never, not, partnership};
+use crate::system::author::{Authored, Discriminator, Forcing, GenericNode, PassKind, SUIT, SuitRole, SuitedNode};
 use crate::system::available::{
     Available, agreed_major, competitive, contract_below, game_forced, has_bid, last_bid_was, last_bid_was_any, our_game, role,
     slam_possible,
 };
 use crate::system::view::{AuctionView, Role, Who};
+use contract_bridge::auction::Call;
 use contract_bridge::{Strain, Suit};
 
 /// The node 'key cards: 1 or 4'
@@ -59,6 +60,8 @@ pub const KEY_CARDS_TWO_WITH_THE_QUEEN: &str = "key cards: 2 with the queen";
 pub const KEY_CARDS_SLAM: &str = "key cards: slam";
 /// The node 'key cards: sign off'
 pub const KEY_CARDS_SIGN_OFF: &str = "key cards: sign off";
+/// The node 'key cards: pass the answer in 5 of the major'
+pub const KEY_CARDS_PASS: &str = "key cards: pass 5 of the major";
 
 /// The ask's node name, for other blocks to follow
 pub const ASK: &str = "key card ask";
@@ -109,7 +112,7 @@ pub fn key_card_ask() -> SuitedNode {
 
 /// One answer: this strain, these key-card counts, and the queen if it says
 fn answer(name: &'static str, strain: Strain, counts: &'static [u8], queen: Option<bool>) -> SuitedNode {
-    GenericNode::new(name)
+    let node = GenericNode::new(name)
         .stage(Stage::Continuation)
         .notes(format!("Answering the key-card ask: {}.", name.trim_start_matches("key cards: ")))
         .available(last_bid_was(Who::Partner, ASK))
@@ -122,11 +125,11 @@ fn answer(name: &'static str, strain: Strain, counts: &'static [u8], queen: Opti
                 Some(false) => all(vec![count, not(trump_queen(trumps))]),
                 None => count,
             }
-        })
-        // The asker places the contract: never passed.
-        .forcing(Forcing::OneRound)
-        .artificial()
-        .key_cards()
+        });
+    // The asker places the contract: 5♣ and 5♦ are never passed.  5♥ and 5♠
+    // are passed when they're our major and the key cards are missing.
+    let node = if matches!(strain, Strain::Clubs | Strain::Diamonds) { node.forcing(Forcing::OneRound) } else { node };
+    node.artificial().key_cards()
 }
 
 /// The 1430 answers.  Five key cards join 5♣: the asker holds one, so five
@@ -186,12 +189,23 @@ fn deciding() -> Available {
 pub fn slam_bid() -> SuitedNode {
     GenericNode::new(KEY_CARDS_SLAM)
         .stage(Stage::Continuation)
-        .notes("Four or more key cards between us, reading partner's answer: 6 of the major.")
+        .notes("Four or more key cards between us, reading partner's answer: 6 of the major.  Over 5♠ with hearts, 6♥ whatever the count: the cheapest way back.")
         .available(deciding())
         .for_each_suit(SuitRole::AgreedMajor)
         .bid(6, SUIT)
-        .when_seen(|view, trumps, _| slam(view, trumps))
+        .when_seen(|view, trumps, _| {
+            if answer_against_trumps(view, trumps).is_gt() { always() } else { slam(view, trumps) }
+        })
         .key_cards()
+}
+
+/// Where partner's answer stands against 5 of the major: below it (sign
+/// off there), at it (pass), or above it (5♠ with hearts: 6♥ is forced)
+fn answer_against_trumps(view: &AuctionView<'_>, trumps: Suit) -> core::cmp::Ordering {
+    match view.last_call() {
+        Some((Who::Partner, Call::Bid(bid))) => bid.strain.cmp(&Strain::from(trumps)),
+        _ => core::cmp::Ordering::Less,
+    }
 }
 
 /// Back to the major, cheapest: fewer than 4 key cards between us
@@ -199,11 +213,31 @@ pub fn slam_bid() -> SuitedNode {
 pub fn sign_off() -> SuitedNode {
     GenericNode::new(KEY_CARDS_SIGN_OFF)
         .stage(Stage::Continuation)
-        .notes("Fewer than four key cards between us: the major, cheapest (over 5♠ with hearts, 6♥ anyway).")
+        .notes(
+            "Fewer than four key cards between us: back to 5 of the major (after 5♦ with spades, 5♠; over 5♠ with \
+             hearts, 6♥ is forced). Over an answer in 5 of the major itself, pass instead.",
+        )
         .available(deciding())
         .for_each_suit(SuitRole::AgreedMajor)
-        .bid_cheapest(SUIT)
-        .when_seen(|view, trumps, _| not(slam(view, trumps)))
+        .bid(5, SUIT)
+        .when_seen(|view, trumps, _| {
+            if answer_against_trumps(view, trumps).is_lt() { not(slam(view, trumps)) } else { never() }
+        })
+        .key_cards()
+}
+
+/// Pass: the answer is 5 of the major, and fewer than 4 key cards between us
+#[must_use]
+pub fn pass_the_answer() -> SuitedNode {
+    GenericNode::new(KEY_CARDS_PASS)
+        .stage(Stage::Continuation)
+        .notes("Fewer than four key cards between us, and partner's answer is 5 of the major: pass it.")
+        .available(deciding())
+        .for_each_suit(SuitRole::AgreedMajor)
+        .pass(PassKind::ToPlay)
+        .when_seen(|view, trumps, _| {
+            if answer_against_trumps(view, trumps).is_eq() { not(slam(view, trumps)) } else { never() }
+        })
         .key_cards()
 }
 
@@ -212,7 +246,7 @@ pub fn sign_off() -> SuitedNode {
 pub fn nodes() -> Vec<GenericNode> {
     let mut nodes: Vec<GenericNode> = vec![key_card_ask().into()];
     nodes.extend(answers().into_iter().map(GenericNode::from));
-    nodes.extend([slam_bid().into(), sign_off().into()]);
+    nodes.extend([slam_bid().into(), sign_off().into(), pass_the_answer().into()]);
     nodes
 }
 

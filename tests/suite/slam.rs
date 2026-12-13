@@ -43,3 +43,14 @@ fn no_ask_outside_a_game_forcing_auction_or_game() {
     };
     assert!(!has_ask("1D P 1H P 2H P"));
 }
+
+#[test]
+fn the_sign_off_passes_an_answer_in_5_of_the_major() {
+    // Hearts agreed: 1♥ P 2NT (Jacoby, game forcing) P 3♥ P.
+    const HEARTS: &str = "1H P 2N P 3H P";
+    let asker = "K32.KQ32.KQ2.Q32"; // one key card, the ♥K
+    // 5♥: two without the queen.  Three between us: pass, not 6♥.
+    assert_eq!(choose(&format!("{HEARTS} 4N P 5H P"), asker), "P");
+    // 5♠ with hearts: two and the queen, three between us: 6♥ is forced.
+    assert_eq!(choose(&format!("{HEARTS} 4N P 5S P"), asker), "6♥");
+}
