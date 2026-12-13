@@ -177,21 +177,18 @@ fn forcing_bids_without_continuations_are_caught_by_outcome() {
         .filter(|check| check.auction.first() != Some(&Call::Pass) && check.outcome.is_err())
         .map(|check| check.outcome.unwrap_err())
         .collect();
-    // TODO: with total points the deal (40 HCP) leaves the doubler of a
-    // 2-over-1 room for a strong 18+ rebid over our 3NT, and nothing of ours
-    // answers it yet (a penalty double, or bidding on).  Agreed 2026-12-11:
-    // left for now; their bid is likely a sacrifice, so the answer belongs
-    // with sacrificial play (when to double them, when to bid on).
+    // The messy game-forced menu (2026-12-14): partner's forcing pass, then
+    // a penalty double of their part score ends the game force; or they bid
+    // 3NT themselves (game, so no longer forced) and then 4♦.
     let known: BTreeSet<String> = [
-        "can stop in 4♦: 1♥ P 2♣ X 3NT P P 4♦ P P P",
-        "can stop in 4♦: 1♠ P 2♣ X 3NT P P 4♦ P P P",
-        "can stop in 4♦: 1♠ P 2♥ X 3NT P P 4♦ P P P",
-        "can stop in 4♣: 1♥ P 2♦ X 3NT P P 4♣ P P P",
-        "can stop in 4♣: 1♠ P 2♦ X 3NT P P 4♣ P P P",
-        // The 2/1 stopper bids (2026-12-12): without the suspect major stopped
-        // either way the game force ends in 4m, accepted at 25-26.
-        "can stop in 4♦: 1♣ P 2♦ P 2♠ P 3♦ P 4♦ P P P",
-        "can stop in 4♦: 1♦ P 2♣ P 2♠ P 3♦ P 4♦ P P P",
+        "can stop in 3♠: 1♣ P 2♦ X 3♣ P 3♦ 3♠ P P X P P P",
+        "can stop in 3♠: 1♥ P 2♣ X 2♥ P 3♣ 3♠ P P X P P P",
+        "can stop in 3♠: 1♥ P 2♦ X 2♥ P 3♦ 3♠ P P X P P P",
+        "can stop in 3♠: 1♦ P 2♣ X 2♦ P 3♣ 3♠ P P X P P P",
+        "can stop in 3♥: 1♠ P 2♣ X 2♠ P 3♣ 3♥ P P X P P P",
+        "can stop in 3♥: 1♠ P 2♦ X 2♠ P 3♦ 3♥ P P X P P P",
+        "can stop in 4♦: 1♠ P 2♥ X 2♠ 3NT P 4♦ P P P",
+        "can stop in 4♦: 2♣ P 2♥ P 3♣ X 3♥ P 4♣ 4♦ P P X P P P",
     ]
     .map(str::to_owned)
     .into();

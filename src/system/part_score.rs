@@ -95,7 +95,15 @@ pub fn expects_combined(view: &AuctionView<'_>, low: u8, high: Option<u8>) -> Pr
 /// Exact over this hand's states: one HCP range per length held (8+ as 8).
 #[must_use]
 pub fn competes(view: &AuctionView<'_>, suit: Suit, call: Call) -> Pred {
-    competes_with(view, suit, call, 0)
+    competes_with(view, suit, call, 0, false)
+}
+
+/// As [`competes`], for rebidding my own six-card or longer suit: my six
+/// count as a fit (6-0 is acceptable), and the trumps are mine plus what
+/// partner has shown
+#[must_use]
+pub fn rebids_own_suit(view: &AuctionView<'_>, suit: Suit, call: Call) -> Pred {
+    competes_with(view, suit, call, 0, true)
 }
 
 /// The combined total points we must expect to compete to game by
@@ -105,11 +113,12 @@ pub const COMPETITIVE_GAME_POINTS: u8 = 22;
 /// As [`competes`], for a game: also 22+ combined TP expected
 #[must_use]
 pub fn competes_to_game(view: &AuctionView<'_>, suit: Suit, call: Call) -> Pred {
-    competes_with(view, suit, call, COMPETITIVE_GAME_POINTS)
+    competes_with(view, suit, call, COMPETITIVE_GAME_POINTS, false)
 }
 
-/// As [`competes`], with at least this many combined TP expected
-fn competes_with(view: &AuctionView<'_>, suit: Suit, call: Call, minimum: u8) -> Pred {
+/// As [`competes`], with at least this many combined TP expected; `alone`:
+/// six of my own are a fit
+fn competes_with(view: &AuctionView<'_>, suit: Suit, call: Call, minimum: u8, alone: bool) -> Pred {
     let Call::Bid(bid) = call else { return never() };
     let level = bid.level.get();
     let [partner, lho, rho] = hcp_ranges(view);
@@ -117,7 +126,7 @@ fn competes_with(view: &AuctionView<'_>, suit: Suit, call: Call, minimum: u8) ->
     let reaches = |length: u8, points: u8| {
         let trumps = length + lengths[0].0;
         // A proven fit first: points never stand in for trumps.
-        if trumps < 8 {
+        if trumps < 8 && !(alone && length >= 6) {
             return false;
         }
         let combined = points + share(40, points, partner, [lho, rho]);
@@ -129,7 +138,7 @@ fn competes_with(view: &AuctionView<'_>, suit: Suit, call: Call, minimum: u8) ->
 
     // Lengths are known in bands up to 8+, which counts as eight.
     let mut ways = Vec::new();
-    for length in 0..=8 {
+    for length in if alone { 6..=8 } else { 0..=8 } {
         let exactly = match length {
             0 => not(at_least(suit, 1)),
             8 => at_least(suit, 8),

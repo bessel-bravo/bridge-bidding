@@ -21,13 +21,18 @@ use crate::system::view::Stage;
 use super::overcalls;
 use crate::constraint::{always, never};
 use crate::system::author::{
-    Discriminator, FixedNode, GenericNode, PassKind, SUIT, SuitRole, SuitedNode, longest_then_higher,
+    Discriminator, FixedNode, GenericNode, SuitDiscriminator, PassKind, SUIT, SuitRole, SuitedNode, longest_then_higher,
 };
 use crate::system::available::{
-    Available, competitive, complex, contract_at_most, contract_below, game_forced, has_acted, has_bid, last_bid_artificial,
+    Available, balancing, competitive, complex, contract_at_most, contract_below, game_forced, has_acted, has_bid, last_bid_artificial,
     last_bid_was, opening_level, opening_was, partner_bid_last, role, stage, their_contract,
 };
-use crate::system::part_score::{competes, competes_to_game, expects_combined};
+use crate::system::part_score::{competes, competes_to_game, expects_combined, rebids_own_suit};
+use crate::abstractions::knowledge::fit;
+use crate::abstractions::vocabulary::at_least;
+use crate::system::author::Forcing;
+use crate::system::goal::Goal;
+use contract_bridge::Suit;
 use crate::abstractions::knowledge::{PairFact, Status};
 use crate::constraint::{Pred, all, not, partnership};
 use crate::system::view::{MULTI, Role, Who};
@@ -76,8 +81,24 @@ pub const NO_DEFENCE_TO_NOTRUMP_YET: &str = "no defence to notrump yet";
 pub const NO_DEFENCE_YET: &str = "no defence yet";
 /// The node 'messy: pass'
 pub const MESSY_PASS: &str = "messy: pass";
-/// The node 'game forced in competition: 3NT'
+/// The node 'game forced in competition: 3NT', their suits stopped
 pub const GAME_FORCED_IN_COMPETITION_THREE_NT: &str = "game forced in competition: 3NT";
+/// The node 'game forced in competition: major game'
+pub const GAME_FORCED_MAJOR_GAME: &str = "game forced in competition: major game";
+/// The node 'game forced in competition: own suit'
+pub const GAME_FORCED_OWN_SUIT: &str = "game forced in competition: own suit";
+/// The node 'game forced in competition: minor fit'
+pub const GAME_FORCED_MINOR_FIT: &str = "game forced in competition: minor fit";
+/// The node 'game forced in competition: forcing pass'
+pub const GAME_FORCED_PASS: &str = "game forced in competition: forcing pass";
+/// The node 'game forced in competition: double'
+pub const GAME_FORCED_DOUBLE: &str = "game forced in competition: double";
+/// The node 'game forced in competition: 3NT anyway'
+pub const GAME_FORCED_NOTRUMP_ANYWAY: &str = "game forced in competition: 3NT anyway";
+/// The node 'game forced in competition: cheapest game'
+pub const GAME_FORCED_CHEAPEST_GAME: &str = "game forced in competition: cheapest game";
+/// The node 'messy: own suit'
+pub const MESSY_OWN_SUIT: &str = "messy: own suit";
 /// The node '1m-1y-1NT: don't escape'
 pub const ONE_M_ONE_Y_ONE_NT_DON_T_ESCAPE: &str = "1m-1y-1NT: don't escape";
 /// The node '1NT: don't escape'
@@ -161,7 +182,7 @@ pub fn messy_pass() -> FixedNode {
 }
 
 /// The competing nodes: each bids straight to our level, once per side
-const COMPETE: [&str; 3] = [COMPETE_IN_OUR_FIT, COMPETE_IN_OUR_FIT_JUMP, COMPETITIVE_GAME];
+const COMPETE: [&str; 4] = [COMPETE_IN_OUR_FIT, COMPETE_IN_OUR_FIT_JUMP, COMPETITIVE_GAME, MESSY_OWN_SUIT];
 
 /// Where competing in our fit is written: the messy auction, and the weak
 /// two opener after interference (2♥-2♠-P-P), with their contract at the
@@ -290,19 +311,173 @@ pub fn messy_two_notrump() -> FixedNode {
         .contested()
 }
 
-/// In a game-forcing auction they've bid into: 3NT, unless something else
-/// applies (a proven major game first)
-///
-/// TODO: the opening side's continuations after interference in a
-/// game-forcing auction (penalty doubles, cue bids, our suits).
+// ---------------------------------------------------------------------------
+// The messy game-forced menu (2026-12-14), replacing the 3NT placeholder:
+// 1♠ P 2♣ (2♥) ?.  In order: a major game in a proven fit; my own 6+ suit
+// again (forcing a round, below game); our minor fit (forcing below game);
+// 3NT with their suits stopped; a forcing pass (over their bid), or, where
+// a pass would leave us short of game, a double (theirs) or the cheapest
+// game (ours).
+
+/// Where the game-forced menu is written: a game-forcing auction both sides
+/// are in, with a contract below game
+fn forced_menu() -> Available {
+    stage(Stage::Messy).and(game_forced()).and(competitive())
+}
+
+/// Whether a bid in this suit is below game (4 of a major, 5 of a minor)
+fn below_game(suit: Suit, call: Call) -> bool {
+    let game = if matches!(suit, Suit::Hearts | Suit::Spades) { 4 } else { 5 };
+    matches!(call, Call::Bid(bid) if bid.level.get() < game)
+}
+
+/// Game forced: 4 of a major with a proven fit
 #[must_use]
-pub fn forced_game_in_competition() -> FixedNode {
+pub fn forced_major_game() -> SuitedNode {
+    GenericNode::new(GAME_FORCED_MAJOR_GAME)
+        .stage(Stage::Messy)
+        .notes("A game-forcing auction they've bid into: 4 of a major with a proven fit (8+ between us).")
+        .available(forced_menu())
+        .for_each_suit(SuitRole::Ours)
+        .within(SuitRole::Major)
+        .bid(4, SUIT)
+        .when(fit)
+        .discriminate_suits(longest_then_higher())
+        .to_play(Goal::MajorGame)
+        .contested()
+}
+
+/// Game forced: my own six-card or longer suit again, cheapest and below
+/// game, natural and forcing a round
+#[must_use]
+pub fn forced_own_suit() -> SuitedNode {
+    GenericNode::new(GAME_FORCED_OWN_SUIT)
+        .stage(Stage::Messy)
+        .notes("A game-forcing auction they've bid into: my own six-card suit again, cheapest, below game; forcing a round.")
+        .available(forced_menu().and(!last_bid_was(Who::Me, GAME_FORCED_OWN_SUIT)))
+        .for_each_suit(SuitRole::Own)
+        .within(SuitRole::NotOpponent)
+        .within(SuitRole::CheapestBelow(4, Suit::Hearts))
+        .bid_cheapest(SUIT)
+        .when_seen(|_, suit, call| if below_game(suit, call) { at_least(suit, 6) } else { never() })
+        .discriminate_suits(longest_then_higher())
+        .forcing(Forcing::OneRound)
+        .contested()
+}
+
+/// Game forced: our minor fit, cheapest, below game (the game force makes it forcing)
+#[must_use]
+pub fn forced_minor_fit() -> SuitedNode {
+    GenericNode::new(GAME_FORCED_MINOR_FIT)
+        .stage(Stage::Messy)
+        .notes("A game-forcing auction they've bid into: our proven minor fit (8+ between us), cheapest; forcing below game.")
+        .available(forced_menu().and(!last_bid_was(Who::Partner, GAME_FORCED_MINOR_FIT)))
+        .for_each_suit(SuitRole::Ours)
+        .within(SuitRole::Minor)
+        .within(SuitRole::CheapestBelow(5, Suit::Clubs))
+        .bid_cheapest(SUIT)
+        .when_seen(|_, suit, call| if below_game(suit, call) { fit(suit) } else { never() })
+        .discriminate_suits(longest_then_higher())
+        // Forcing by the game force itself.
+        .contested()
+}
+
+/// Game forced: 3NT with every suit of theirs stopped
+#[must_use]
+pub fn forced_notrump() -> FixedNode {
     GenericNode::new(GAME_FORCED_IN_COMPETITION_THREE_NT)
         .stage(Stage::Messy)
-        .notes("A game-forcing auction they've bid into, with nothing else written: 3NT. TODO: continuations.")
-        .available(game_forced().and(competitive()))
+        .notes("A game-forcing auction they've bid into: 3NT with every suit of theirs stopped.")
+        .available(forced_menu().and(contract_below("3NT")))
         .bid(3, Strain::Notrump)
         .when(always())
+        .stops_their_suits()
+        .to_play(Goal::NotrumpGame)
+        .contested()
+}
+
+/// Game forced, over their bid with nothing else to say: pass, forcing
+/// partner to act
+#[must_use]
+pub fn forced_pass() -> FixedNode {
+    GenericNode::new(GAME_FORCED_PASS)
+        .stage(Stage::Messy)
+        .notes("A game-forcing auction, their bid, nothing else to say: pass, forcing (partner bids or doubles).")
+        .available(forced_menu().and(their_contract()).and(!balancing()))
+        .pass(PassKind::Authored)
+        .when(always())
+        .contested()
+}
+
+/// Game forced, their bid passed round to me: double, for penalties
+#[must_use]
+pub fn forced_double() -> FixedNode {
+    GenericNode::new(GAME_FORCED_DOUBLE)
+        .stage(Stage::Messy)
+        .notes("A game-forcing auction, partner's forcing pass, nothing else to say: double their contract, for penalties.")
+        .available(forced_menu().and(their_contract()).and(balancing()))
+        .double()
+        .when(always())
+        .contested()
+}
+
+/// Game forced, our contract at 3NT's level or above, below game, nothing
+/// else to say: game in partner's last suit
+#[must_use]
+pub fn forced_cheapest_game() -> SuitedNode {
+    GenericNode::new(GAME_FORCED_CHEAPEST_GAME)
+        .stage(Stage::Messy)
+        .notes("A game-forcing auction, our contract below game and past 3NT, nothing else to say: game in partner's last suit.")
+        .available(forced_menu().and(!their_contract()).and(!contract_below("3NT")))
+        .for_each_suit(SuitRole::PartnerLast)
+        .bid_cheapest(SUIT)
+        .when_seen(|_, suit, call| if below_game(suit, call) { never() } else { always() })
+        .contested()
+}
+
+/// Game forced, our contract below 3NT and nothing else to say: 3NT
+#[must_use]
+pub fn forced_cheapest_notrump() -> FixedNode {
+    GenericNode::new(GAME_FORCED_NOTRUMP_ANYWAY)
+        .stage(Stage::Messy)
+        .notes("A game-forcing auction, our contract below 3NT, nothing else to say: 3NT, the cheapest game.")
+        .available(forced_menu().and(!their_contract()).and(contract_below("3NT")))
+        .bid(3, Strain::Notrump)
+        .when(always())
+        .to_play(Goal::NotrumpGame)
+        .contested()
+}
+
+/// The game-forced menu, in order
+pub const GAME_FORCED_MENU: [&str; 8] = [
+    GAME_FORCED_MAJOR_GAME,
+    GAME_FORCED_OWN_SUIT,
+    GAME_FORCED_MINOR_FIT,
+    GAME_FORCED_IN_COMPETITION_THREE_NT,
+    GAME_FORCED_PASS,
+    GAME_FORCED_DOUBLE,
+    GAME_FORCED_NOTRUMP_ANYWAY,
+    GAME_FORCED_CHEAPEST_GAME,
+];
+
+/// Messy: my own six-card or longer suit again, priced as competing in our
+/// fit with my length as the trumps (six of mine is a fit)
+#[must_use]
+pub fn rebid_own_suit() -> SuitedNode {
+    GenericNode::new(MESSY_OWN_SUIT)
+        .stage(Stage::Messy)
+        .notes(
+            "Their contract at the three level or lower: my own six-card suit again, cheapest, when my trumps (and what partner \
+             has shown) and the HCP we expect reach its level, as competing in our fit. Once per side. Never 3NT or higher.",
+        )
+        .available(competing().and(stage(Stage::Messy)))
+        .for_each_suit(SuitRole::Own)
+        .within(SuitRole::NotOpponent)
+        .within(SuitRole::CheapestAtMost(PART_SCORE_LEVEL))
+        .bid_cheapest(SUIT)
+        .when_seen(|view, suit, call| if part_score(call) { rebids_own_suit(view, suit, call) } else { never() })
+        // Six-six: the higher (one six-card suit can never be longer than another).
+        .discriminate_suits(vec![SuitDiscriminator::higher_ranking()])
         .contested()
 }
 
@@ -366,18 +541,34 @@ pub fn nodes() -> Vec<GenericNode> {
         messy_two_notrump().into(),
         dont_escape_one_notrump_rebid().into(),
         dont_escape_one_notrump().into(),
-        forced_game_in_competition().into(),
+        forced_major_game().into(),
+        forced_own_suit().into(),
+        forced_minor_fit().into(),
+        forced_notrump().into(),
+        forced_pass().into(),
+        forced_double().into(),
+        forced_cheapest_notrump().into(),
+        forced_cheapest_game().into(),
+        rebid_own_suit().into(),
     ]);
     nodes
 }
 
 /// Nodes that come after every other bid at a position: judgement and
 /// deliberate passes
-pub const LAST: [&str; 10] = [
+pub const LAST: [&str; 18] = [
+    GAME_FORCED_MAJOR_GAME,
+    GAME_FORCED_OWN_SUIT,
+    GAME_FORCED_MINOR_FIT,
     GAME_FORCED_IN_COMPETITION_THREE_NT,
+    GAME_FORCED_PASS,
+    GAME_FORCED_DOUBLE,
+    GAME_FORCED_NOTRUMP_ANYWAY,
+    GAME_FORCED_CHEAPEST_GAME,
     COMPETITIVE_GAME,
     COMPETE_IN_OUR_FIT_JUMP,
     COMPETE_IN_OUR_FIT,
+    MESSY_OWN_SUIT,
     MESSY_TWO_NOTRUMP,
     MESSY_ONE_NOTRUMP,
     MESSY_PASS,
@@ -392,15 +583,23 @@ pub fn discriminators() -> Vec<Discriminator> {
     vec![
         Discriminator::last("any other bid before part-score judgement", &LAST),
         Discriminator::in_order(&[
+            GAME_FORCED_MAJOR_GAME,
+            GAME_FORCED_OWN_SUIT,
+            GAME_FORCED_MINOR_FIT,
             GAME_FORCED_IN_COMPETITION_THREE_NT,
+            GAME_FORCED_PASS,
+            GAME_FORCED_DOUBLE,
+            GAME_FORCED_NOTRUMP_ANYWAY,
+            GAME_FORCED_CHEAPEST_GAME,
             COMPETITIVE_GAME,
             COMPETE_IN_OUR_FIT_JUMP,
             COMPETE_IN_OUR_FIT,
+            MESSY_OWN_SUIT,
             MESSY_TWO_NOTRUMP,
             MESSY_ONE_NOTRUMP,
             MESSY_PASS,
         ])
-        .named("forced to game, else compete to our limit (game first), else notrump, before the messy pass"),
+        .named("game forced: major game, my six-card suit, our minor fit, 3NT stopped, forcing pass; else compete to our limit (game first), else notrump, before the messy pass"),
     ]
 }
 
