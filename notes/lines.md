@@ -66,6 +66,8 @@ These come from `passes`, in the section "Strong hands (20+ TP) passing below ga
   - **Negative double:** probably not needed opposite a weak two; penalty-ish instead.
   - **3NT / 4M:** game values proven.
 
+Test case (seed 85, deal 28): P 2♥ (2♠) P (P) P, with South holding AT.QJ.K872.AKQ82 (20) opposite 6-11, which proves 26+ with ♠A stopped. It should bid 3NT; today it passes as "can't compete".
+
 ### 5c. Strong 2♣ after interference
 
 - **Interference over 2♣ itself:** not written.
@@ -119,6 +121,14 @@ At any point in an auction, list the nodes on offer from the calls alone, withou
 - **Agent:** compete in our fit (8+ fit proven, over their 3-level contract, competitive game 4M), then explicit Stages (each node in exactly one stage, migration with zero diff).
 
 ## Next
+- **Weak-two and competitive job.**
+  - Over our weak two, uncontested: 2M-3M is a pre-emptive raise (barrage, not invitational).
+  - Over our weak two, contested: the shared competitive menu with positional pricing: +6 for the side opposite the weak two, -6 on the weak two's side (mirroring the overcaller's adjustments). Test: seed 85 deal 28 should bid 3NT.
+  - Responder's competitive 2NT: 11-12 with their suit stopped, 3NT at 13+. Fix the 1-point band, and check the other levels. Test: seed 85 deal 37, 1♦ (2♣) ? with 65.KQ6.KT76.K942 bids 2NT.
+  - Reopening double: 18+ needs no particular shape. Test: seed 85 deal 37, E with Q2.AT84.AQJ84.A7 after 1♦ (2♣) P (P).
+  - Not doing: reopening notrump on 5-4-2-2; raising 1♦ with four.
+- **Messy game-forced menu (4b).** In game-forced messy positions, in this order: major game; rebid my own 6+ suit (new node, also in messy positions generally, priced like compete in our fit with my length as trumps); compete in our fit (to game when forced); messy 3NT with their suits stopped; a forcing pass last. This replaces the "game forced in competition: 3NT" placeholder.
+- **Takeout cue bid (4a), standard structure.** After (1♥) X (P) 2♥ (cue): the doubler bids a 4-card spade suit at 2♠; else 3m with a minimum; 2NT with a heart stopper and a minimum, 3NT with a stopper and extras; 3♥ cue back with a strong hand. It forces until a suit is agreed. This replaces the 3NT placeholder.
 - 3NT and 5m game nodes available in every stage. In messy positions, notrump with their suits stopped: 1NT 19-21 expected combined points (as compete in our fit); 2NT in between: 22+ expected but 25 not proven; 3NT at 25+ proven. Measure positions and test time before and after.
 - 3NT stopper rules and the suspect-major report. Test case, deal 69 (seed 1): P 1♦ P 2♣ / P 2♥ P 2NT / P 3NT with ♠J5 opposite ♠986. Responder's "2/1: waiting 2NT" is the only branch after 1♦-2♣-2♥, so it should promise a spade stopper, with 3♦/3♣ otherwise.
 - Generic continuation invitation: "invite in a fit". In the Continuation stage, a fit in partner's last suit, and game possible but not proven (my points plus partner's shown range, the same `inviting` test the cue raise uses): bid 3 of it. It replaces the per-line invitations keyed on lists of earlier nodes: `pre-empt: 3M` (1♥-2♠-3♠, jumps.rs), `opener invites in a fit` (FIT_SHOWN), `responder invites in a fit` (LIMITED), and probably the 3m/2NT tries over the pre-emptive response (to a generic new-suit or notrump invitation). Do it after the stages.
