@@ -11,7 +11,7 @@
 
 use crate::system::view::Stage;
 use crate::system::available::after;
-use crate::abstractions::vocabulary::at_least;
+use crate::abstractions::vocabulary::{at_least, points};
 use crate::abstractions::knowledge::game_values;
 use crate::constraint::{all, not};
 use crate::system::author::{
@@ -36,6 +36,9 @@ pub const FIVE_FOUR_ASK: &str = "five-four ask";
 /// The node 'five-four minimum: 3M'
 pub const FIVE_FOUR_MINIMUM_THREE_M: &str = "five-four minimum: 3M";
 
+/// The node 'weak two: pre-emptive raise' (2M-3M)
+pub const WEAK_TWO_PREEMPTIVE_RAISE: &str = "weak two: pre-emptive raise";
+
 /// The node 'five-four ask: maximum', for other blocks to follow
 pub const FIVE_FOUR_MAXIMUM: &str = "five-four ask: maximum";
 /// The node 'five-four ask: minimum', for other blocks to follow
@@ -52,6 +55,39 @@ fn multi_sign_off(name: &str, answer: &str, strain: Strain) -> FixedNode {
         .available(after(Role::Responder, &[answer]))
         .bid(3, strain)
         .when(not(game_values()))
+}
+
+// ---------------------------------------------------------------------------
+// The pre-emptive raise
+
+/// Partner's weak two in a major (Leo's five-four), my first bid
+///
+/// TODO: the natural weak twos too, once a system plays them (naming a node
+/// no system has is a finding).
+pub(crate) fn over_weak_two() -> Available {
+    role(Role::Responder).and(opening_was(WEAK_FIVE_FOUR)).and(!has_bid(Who::Me))
+}
+
+/// The pre-emptive raise's top: 0-10 TP
+pub const PREEMPTIVE_RAISE_MAX: u8 = 10;
+
+/// 2M-3M: a barrage, not an invitation (agreed 2026-12-13)
+///
+/// 0-10 TP with three or more of partner's major: a fit (8+ opposite the
+/// five-four's five) and nothing to look for, so take their room.  Below the
+/// 2NT ask (15+); 11-14 with a fit passes 2M.  Uncontested; over their
+/// interference the shared competitive menu answers.
+#[must_use]
+pub fn preemptive_raise() -> SuitedNode {
+    GenericNode::new(WEAK_TWO_PREEMPTIVE_RAISE)
+        .stage(Stage::Responding)
+        .notes(format!("0-{PREEMPTIVE_RAISE_MAX} TP with 3+ of partner's major: 3 of it, pre-emptive (a barrage, not an invitation)."))
+        .available(over_weak_two())
+        .for_each_suit(SuitRole::PartnerLast)
+        .within(SuitRole::Major)
+        .bid(3, SUIT)
+        .when(|suit| all(vec![points(..=PREEMPTIVE_RAISE_MAX), at_least(suit, 3)]))
+        .preemptive()
 }
 
 // ---------------------------------------------------------------------------
@@ -123,6 +159,7 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
     vec![
         multi_sign_off(MULTI_MINIMUM_THREE_HEARTS, MULTI_ASK_MINIMUM_HEARTS, Strain::Hearts).into(),
         multi_sign_off(MULTI_MINIMUM_THREE_SPADES, MULTI_ASK_MINIMUM_SPADES, Strain::Spades).into(),
+        preemptive_raise().into(),
         five_four_ask(params).into(),
         five_four_minimum(params).into(),
         five_four_maximum(params).into(),

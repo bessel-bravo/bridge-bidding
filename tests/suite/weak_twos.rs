@@ -60,6 +60,14 @@ fn two_hearts_is_forced_and_two_notrump_asks_with_fifteen() {
 }
 
 #[test]
+fn two_m_three_m_is_a_preemptive_raise() {
+    assert_eq!(choose("2H P", "K32.Q32.5432.432"), "3♥"); // 5, three hearts
+    assert_eq!(choose("2S P", "Q32.432.KJ32.Q32"), "3♠"); // 8, three spades
+    assert_eq!(choose("2H P", "K32.Q32.AJ32.Q32"), "P"); // 12: not a barrage, below the ask
+    assert_eq!(choose("2H P", "K32.32.5432.5432"), "P"); // two hearts
+}
+
+#[test]
 fn opener_passes_two_hearts_with_hearts_and_corrects_otherwise() {
     assert_eq!(choose("2D P 2H P", "32.KQJ432.K32.32"), "P");
     assert_eq!(choose("2D P 2H P", "KQJ432.32.K32.32"), "2♠");

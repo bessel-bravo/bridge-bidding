@@ -219,6 +219,7 @@ The framework lives in `src/system/`; generic nodes live in blocks (`src/blocks/
 | Opener | 2♥ / 2♠ | 6-11, exactly 5 in the major, 4+ in another suit; 5-5 majors: 2♥ (perhaps upgrade later) |
 | Responder | 2♥ | Pass or correct, and forced: any hand without a better response |
 | Responder | 2NT | 15+, asks; forcing one round |
+| Responder, over 2♥ / 2♠ | 3♥ / 3♠ | 0-10 TP, 3+ support: a pre-emptive raise (barrage, not invitational; agreed 2026-12-13, `weak two: pre-emptive raise`). 11-14 with a fit passes; the ask and the generic games are unchanged |
 | Opener, over 2♥ | P / 2♠ / 2NT | Hearts / spades / 22-23 balanced |
 | Opener, over 2NT | 3♣ / 3♦ / 3♥ / 3♠ | ♥ 6-8 / ♠ 6-8 / ♥ 9-11 / ♠ 9-11 (6-6 majors: open) |
 
