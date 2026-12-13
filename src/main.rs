@@ -458,13 +458,14 @@ fn print_proofs(calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
 }
 
 fn print_proof(loaded: &Loaded, proof: &Proof, branch: Option<&Branch>) {
-    let universe = &loaded.universe;
+    // The proof's sets are in its layer: the slam layer's are bigger.
+    let universe = loaded.universe.layer(proof.layer);
     let when = branch
         .and_then(|branch| branch.condition.as_ref())
         .map_or_else(|| "otherwise".to_owned(), ToString::to_string);
     println!("  {:<4} when {when}", proof.call.to_string());
 
-    if let Some(summary) = loaded.universe.summary(&proof.hands) {
+    if let Some(summary) = universe.summary(&proof.hands) {
         println!("       proves {summary}");
     }
 
