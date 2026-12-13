@@ -34,7 +34,7 @@
 //!
 //! Notrump reads partner's shown minimum: 1NT needs a combined 18, 2NT 23,
 //! 3NT 25 (over a takeout double, 12+: 6-10, 11-12, 13+).  The responder's
-//! are free bids, needing 2 more for 1NT and 1 more for 2NT.
+//! are free bids: 1NT from 20, 2NT from 23 (over a 12+ opening 8-10, 11-12, 13+).
 //!
 //! Over a cue raise, partner declines at the 3 level and accepts at the 4.
 
@@ -207,7 +207,7 @@ impl Default for Params {
             reopening_double: Points::from(9),
             reopening_bid: Points::from(12),
             advancer_notrump: (18, 23),
-            responder_notrump: (20, 24),
+            responder_notrump: (20, 23),
         }
     }
 }
@@ -886,9 +886,9 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
 /// The choices between these nodes
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
-    let mut shared = vec![CUE_RAISE, COMPETITIVE_JUMP_RAISE, COMPETITIVE_RAISE, COMPETITIVE_NEW_SUIT];
+    let mut shared = vec![CUE_RAISE, COMPETITIVE_JUMP_RAISE, COMPETITIVE_RAISE, COMPETITIVE_NEW_SUIT, WEAK_TWO_PENALTY_DOUBLE];
     shared.extend(NOTRUMPS);
-    shared.extend([NEGATIVE_DOUBLE, WEAK_TWO_PENALTY_DOUBLE]);
+    shared.push(NEGATIVE_DOUBLE);
 
     let mut discriminators = vec![
         Discriminator::in_order(&[REOPENING_OWN_SUIT, REOPENING_NEW_SUIT, REOPENING_NOTRUMP])

@@ -104,6 +104,16 @@ fn in_the_soup_compete_in_a_shown_fit_or_pass() {
 }
 
 #[test]
+fn responders_free_two_notrump_is_eleven_to_twelve() {
+    // Seed 85 deal 37: 11 with clubs stopped over their two-level overcall.
+    assert_eq!(choose("P 1D 2C", "65.KQ6.KT76.K942"), "2NT");
+    // Over a one-level overcall: 1NT 8-10, 2NT 11-12, 3NT 13+.
+    assert_eq!(choose("1H 1S", "KJ2.32.QJ32.K432"), "1NT"); // 10
+    assert_eq!(choose("1H 1S", "KJ2.32.KJ32.K432"), "2NT"); // 11
+    assert_eq!(choose("1H 1S", "KJ2.32.AQ32.K432"), "3NT"); // 13
+}
+
+#[test]
 fn a_weak_two_opener_competes_only_in_a_shown_fit() {
     // 2♥ 2♠ P P: partner has shown no hearts, so six are all we know of:
     // nothing competes in hearts.  Short in spades, it reopens with a double
