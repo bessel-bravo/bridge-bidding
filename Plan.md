@@ -631,7 +631,9 @@ To play and can't compete decline something, so they only name a pass beside bid
 
 **Tests** (2026-12-11). Every integration test is a module of one binary, `tests/suite/` (`main.rs` lists them), so Leo's system compiles and checks once for all of them: `tests/suite/common.rs` holds it (`CONTEXT`, a `prove::Context`) and the shared helpers (`choose`, `has_rules`). A helper never compiles; a test that changes the system builds its own. The `prove` checks each have an `_in` form taking a `Context`. Two tiers:
 - **Fast** (`cargo test --release`, about a minute): everything else. While adding a line: the build, its module (`cargo test --release responses::`), and `cargo run --release -- findings`.
-- **Slow** (`cargo test --release -- --ignored`, at the end): the CLI tests (each starts the binary, which recompiles), the goal sweeps over the whole system (`major_games`, `game_lines`), and discriminator necessity (one compile per discriminator; the cheap version is `findings`' "never decides anything").
+- **Slow** (`cargo test --release -- --ignored`, at the end): the CLI tests (each starts the binary), the goal sweeps over the whole system (`major_games`, `game_lines`, the Drury sweeps in `passed_hand`), and discriminator necessity (one compile per discriminator; the cheap version is `findings`' "never decides anything").
+
+**Speed** (2026-12-13). Compiling and checking run in parallel over subtrees (rayon), joined in tree order, so output is unchanged; the goal judge runs in parallel per decision. The compiled and checked system is cached on disk (`src/cache.rs`, `target/bidding-cache/`), keyed by the system's name and a fingerprint of the library source (`build.rs`: a system is mostly closures, so its data alone can't key it; `main.rs`, `practice.rs` and the tests are left out). The test fixture and every CLI command read it; `BRIDGE_NO_CACHE=1` turns it off; a corrupt or stale entry recompiles.
 
 `cargo run -- deals 10 [SEED]` bids random deals with North dealing, and prints the seed so a run can be replayed.
 

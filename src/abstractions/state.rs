@@ -100,7 +100,7 @@ const fn upgrade_of(halves: u8) -> u8 {
 /// positions where slam bidding reads them: positions are compiled and
 /// checked in the layer they need, and sets move between layers exactly
 /// ([`Universe::convert`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Layer {
     /// HCP, lengths and short-major stoppers
     #[default]
@@ -114,7 +114,7 @@ pub enum Layer {
 
 /// Each suit's ace and king, a bit per suit in [`Suit::ASC`] order, or
 /// unknown outside the controls layer
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Controls {
     aces: u8,
     kings: u8,
@@ -173,7 +173,7 @@ pub enum SuitControl {
 ///
 /// A key-card layer records one major's king and queen (`tracked`); a real
 /// hand records both majors'.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Keys {
     aces: u8,
     honours: u8,
@@ -236,7 +236,7 @@ impl Keys {
 
 /// A hand reduced to its HCP, its upgrade to total points, exact suit
 /// lengths, and short-suit stoppers, and in the key-card layer its key cards
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct HandState {
     /// High card points: shown, but bids read [`points`](Self::points)
     pub hcp: u8,
@@ -919,9 +919,12 @@ impl Universe {
     /// tighten another, so this repeats until nothing changes.  So after 1NT
     /// (15-17), every other seat has at most 25 HCP.
     pub fn within_deal(&self, knowledge: &mut [StateSet; 4]) {
+        // Each seat's bounds, worked out again only once its hands change
+        let mut bounds: [Option<Bounds>; 4] = core::array::from_fn(|seat| self.bounds(&knowledge[seat]));
         loop {
-            let bounds: Vec<Option<Bounds>> = knowledge.iter().map(|hands| self.bounds(hands)).collect();
-            let mut changed = false;
+            // Which seats changed this round: bounds are read as they were
+            // when the round began
+            let mut dirty = [false; 4];
             for seat in 0..4 {
                 let others: Vec<&Bounds> =
                     (0..4).filter(|other| *other != seat).filter_map(|other| bounds[other].as_ref()).collect();
@@ -948,17 +951,20 @@ impl Universe {
                 }
                 if kept != knowledge[seat] {
                     knowledge[seat] = kept;
-                    changed = true;
+                    dirty[seat] = true;
                 }
             }
             if let Layer::KeyCards(trumps) = self.layer {
-                changed |= self.within_key_cards(knowledge, Keys::tracked_for(trumps));
+                self.within_key_cards(knowledge, Keys::tracked_for(trumps), &mut dirty);
             }
             if let Some(cards) = self.control_sets.as_ref() {
-                changed |= within_cards(knowledge, cards);
+                within_cards(knowledge, cards, &mut dirty);
             }
-            if !changed {
+            if !dirty.contains(&true) {
                 return;
+            }
+            for seat in (0..4).filter(|seat| dirty[*seat]) {
+                bounds[seat] = self.bounds(&knowledge[seat]);
             }
         }
     }
@@ -967,8 +973,8 @@ impl Universe {
     /// aces between the hands, and each king and queen in exactly one
     ///
     /// Only the honours the layer tracks: the others are in no state.
-    fn within_key_cards(&self, knowledge: &mut [StateSet; 4], tracked: u8) -> bool {
-        let Some((aces, honours)) = self.key_sets.as_ref() else { return false };
+    fn within_key_cards(&self, knowledge: &mut [StateSet; 4], tracked: u8, dirty: &mut [bool; 4]) {
+        let Some((aces, honours)) = self.key_sets.as_ref() else { return };
         // Per seat: fewest and most aces, honour bits every hand holds, bits some hand holds
         #[allow(clippy::cast_possible_truncation, reason = "at most four aces, four honour bits")]
         let summary: Vec<Option<(u8, u8, u8, u8)>> = knowledge
@@ -981,7 +987,6 @@ impl Universe {
                 Some((low, high, all, any))
             })
             .collect();
-        let mut changed = false;
         for (seat, hands) in knowledge.iter_mut().enumerate() {
             let others: Vec<(u8, u8, u8, u8)> = (0..4).filter(|other| *other != seat).filter_map(|other| summary[other]).collect();
             if others.len() < 3 {
@@ -1005,10 +1010,9 @@ impl Universe {
             }
             if kept != *hands {
                 *hands = kept;
-                changed = true;
+                dirty[seat] = true;
             }
         }
-        changed
     }
 
     /// The HCP and length ranges of a set, in one pass
@@ -1030,6 +1034,17 @@ impl Universe {
         self.bounds(hands).map(|bounds| (span(hands, &self.points_at_most), bounds.lengths))
     }
 
+    /// The fewest cards in a suit among a set's states, or `None` if it's
+    /// empty: the low end of [`ranges`](Self::ranges), alone
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, reason = "at most 13")]
+    pub fn shortest(&self, hands: &StateSet, suit: Suit) -> Option<u8> {
+        if hands.is_empty() {
+            return None;
+        }
+        Some(self.length_at_most[suit as usize].partition_point(|below| !hands.intersects(below)) as u8)
+    }
+
     /// Everything a set of states pins down, or `None` if it's empty
     #[must_use]
     pub fn summary(&self, set: &StateSet) -> Option<Summary> {
@@ -1047,7 +1062,7 @@ impl Universe {
 
 /// The controls layer's part of [`Universe::within_deal`]: each ace and
 /// king in exactly one hand
-fn within_cards(knowledge: &mut [StateSet; 4], cards: &[StateSet]) -> bool {
+fn within_cards(knowledge: &mut [StateSet; 4], cards: &[StateSet], dirty: &mut [bool; 4]) {
     // Per seat: the cards every hand holds, and the cards some hand holds
     let summary: Vec<Option<(u32, u32)>> = knowledge
         .iter()
@@ -1060,7 +1075,6 @@ fn within_cards(knowledge: &mut [StateSet; 4], cards: &[StateSet]) -> bool {
             Some((all, any))
         })
         .collect();
-    let mut changed = false;
     for (seat, hands) in knowledge.iter_mut().enumerate() {
         let others: Vec<(u32, u32)> = (0..4).filter(|other| *other != seat).filter_map(|other| summary[other]).collect();
         if others.len() < 3 {
@@ -1078,10 +1092,9 @@ fn within_cards(knowledge: &mut [StateSet; 4], cards: &[StateSet]) -> bool {
         }
         if kept != *hands {
             *hands = kept;
-            changed = true;
+            dirty[seat] = true;
         }
     }
-    changed
 }
 
 fn bounds(values: impl Iterator<Item = u8>) -> Option<(u8, u8)> {
@@ -1116,8 +1129,94 @@ struct Bounds {
 }
 
 /// A set of states of one [`Universe`]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StateSet(Vec<u64>);
+
+/// How a set is stored on disk, pooled by [`crate::cache`]: each set once,
+/// whichever way is smallest
+pub(crate) mod pool {
+    use super::StateSet;
+
+    /// One pooled set, whichever way is smaller
+    #[derive(serde::Serialize, serde::Deserialize)]
+    pub(crate) enum Stored {
+        /// Runs of equal words: (how many, the word)
+        Runs(Vec<(u32, u64)>),
+        /// Few states: the words' count, then the gap before each state
+        Sparse(u32, Vec<u32>),
+        /// Few states missing: the same, for the states not in the set
+        Dense(u32, Vec<u32>),
+    }
+
+    impl Stored {
+        pub(crate) fn of(set: &StateSet) -> Self {
+            let mut runs: Vec<(u32, u64)> = Vec::new();
+            for &word in &set.0 {
+                match runs.last_mut() {
+                    Some((count, last)) if *last == word => *count += 1,
+                    _ => runs.push((1, word)),
+                }
+            }
+            let words = u32::try_from(set.0.len()).expect("fewer than 2^32 words");
+            let ones: usize = set.0.iter().map(|word| word.count_ones() as usize).sum();
+            let bits = set.0.len() * 64;
+            // Roughly: a run costs about ten bytes, a gap one or two.
+            if runs.len() * 10 <= ones.min(bits - ones) * 2 {
+                return Self::Runs(runs);
+            }
+            let gaps = |invert: bool| {
+                let mut gaps = Vec::new();
+                let mut last = 0;
+                for (at, &word) in set.0.iter().enumerate() {
+                    let mut rest = if invert { !word } else { word };
+                    while rest != 0 {
+                        let index = u32::try_from(at * 64).expect("fewer than 2^32 states") + rest.trailing_zeros();
+                        gaps.push(index - last);
+                        last = index;
+                        rest &= rest - 1;
+                    }
+                }
+                gaps
+            };
+            if ones * 2 <= bits { Self::Sparse(words, gaps(false)) } else { Self::Dense(words, gaps(true)) }
+        }
+
+        pub(crate) fn set(self) -> StateSet {
+            let from_gaps = |words: u32, gaps: Vec<u32>, invert: bool| {
+                let mut set = vec![if invert { u64::MAX } else { 0 }; words as usize];
+                let mut index = 0;
+                for gap in gaps {
+                    index += gap as usize;
+                    set[index / 64] ^= 1 << (index % 64);
+                }
+                StateSet(set)
+            };
+            match self {
+                Self::Runs(runs) => {
+                    let mut words = Vec::with_capacity(runs.iter().map(|(count, _)| *count as usize).sum());
+                    for (count, word) in runs {
+                        words.extend(core::iter::repeat_n(word, count as usize));
+                    }
+                    StateSet(words)
+                }
+                Self::Sparse(words, gaps) => from_gaps(words, gaps, false),
+                Self::Dense(words, gaps) => from_gaps(words, gaps, true),
+            }
+        }
+    }
+
+    impl serde::Serialize for StateSet {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            crate::cache::pool::set_index(self).map_err(serde::ser::Error::custom)?.serialize(serializer)
+        }
+    }
+
+    impl<'de> serde::Deserialize<'de> for StateSet {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            crate::cache::pool::set_at(u32::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+        }
+    }
+}
 
 impl StateSet {
     /// The states in both sets

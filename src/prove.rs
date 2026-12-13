@@ -119,6 +119,18 @@ impl<'a> Context<'a> {
     pub fn new(authored: &'a Authored, universe: &'a Universe) -> Self {
         let compiled = compile(authored, universe);
         let analysis = check(&compiled.system, &vocabulary::all(), universe);
+        Self::of(authored, universe, compiled, analysis)
+    }
+
+    /// Compile and check a named system (see [`crate::systems::by_name`]),
+    /// or read it from the disk cache ([`crate::cache`])
+    #[must_use]
+    pub fn cached(name: &str, authored: &'a Authored, universe: &'a Universe) -> Self {
+        let (compiled, analysis) = crate::cache::compiled_and_checked(name, authored, universe, false);
+        Self::of(authored, universe, compiled, analysis)
+    }
+
+    fn of(authored: &'a Authored, universe: &'a Universe, compiled: crate::system::compile::Compiled, analysis: Analysis) -> Self {
         let base = analysis.in_base(universe);
         let positions = compiled.system.positions.iter().enumerate().map(|(at, position)| (position.auction.clone(), at)).collect();
         Self { authored, universe, compiled, analysis, base, positions }
@@ -128,6 +140,19 @@ impl<'a> Context<'a> {
     #[must_use]
     pub fn position(&self, auction: &[Call]) -> Option<&crate::system::Position> {
         self.positions.get(auction).map(|&at| &self.compiled.system.positions[at])
+    }
+
+    /// The generic node that made each call of an auction, where known:
+    /// [`System::history`], by the index
+    #[must_use]
+    pub fn history(&self, auction: &[Call]) -> Vec<Option<String>> {
+        (0..auction.len())
+            .map(|index| {
+                let position = self.position(&auction[..index])?;
+                let rule = position.rules.iter().find(|rule| rule.call == auction[index])?;
+                rule.origin.clone()
+            })
+            .collect()
     }
 
     /// The generic node that made this call here, if any

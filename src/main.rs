@@ -4,15 +4,15 @@ use bridge_bidding::abstractions::fit::{SIDED_FITS, sided_status};
 use bridge_bidding::abstractions::knowledge::Status;
 use bridge_bidding::abstractions::private::HandFacts;
 use bridge_bidding::abstractions::state::{HandState, StateSet, Universe};
-use bridge_bidding::abstractions::vocabulary;
 use bridge_bidding::board::Board;
-use bridge_bidding::check::{Analysis, Finding, Proof, check, node_name};
+use bridge_bidding::cache;
+use bridge_bidding::check::{Analysis, Finding, Proof, node_name};
 use bridge_bidding::io::pbn::{self, PbnBoard};
 use bridge_bidding::prove::goals::{GoalCheck, Verdict, check_games};
 use bridge_bidding::prove::{check_artificial, check_forcing, check_pass_or_correct, is_game, necessity};
 use bridge_bidding::system::goal::Goal;
 use bridge_bidding::system::flatten::{Branch, FlatPosition, flatten_at};
-use bridge_bidding::system::compile::{ambiguity, compile, compile_checking_stages};
+use bridge_bidding::system::compile::ambiguity;
 use bridge_bidding::system::author::Authored;
 use bridge_bidding::system::view::AuctionView;
 use bridge_bidding::system::{System, When};
@@ -149,9 +149,7 @@ struct Loaded {
 impl Loaded {
     fn new(authored: &Authored, check_stages: bool) -> Self {
         let universe = Universe::new();
-        let compiled =
-            if check_stages { compile_checking_stages(authored, &universe) } else { compile(authored, &universe) };
-        let analysis = check(&compiled.system, &vocabulary::all(), &universe);
+        let (compiled, analysis) = cache::compiled_and_checked(system_name(), authored, &universe, check_stages);
         let passes = compiled.passes.into_iter().map(|record| (record.auction.clone(), record)).collect();
         let findings = compiled.findings.into_iter().chain(analysis.findings.clone()).collect();
 

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use thiserror::Error;
 
 /// A way a system or abstraction is inconsistent
-#[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[derive(Debug, Error, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Finding {
     /// Two calls take the same hands
     #[error("{node}: {first} and {second} overlap on {count} states, e.g. {example}")]
@@ -197,7 +197,7 @@ pub enum Finding {
 }
 
 /// What one call proves
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Proof {
     /// The calls before this one
     pub auction: Vec<Call>,
@@ -212,7 +212,7 @@ pub struct Proof {
 }
 
 /// The outcome of checking a system
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Analysis {
     /// Everything inconsistent; empty means proved consistent
     pub findings: Vec<Finding>,
@@ -223,6 +223,7 @@ pub struct Analysis {
     pub positions: Vec<(Vec<Call>, [StateSet; 4], Layer)>,
     /// Lookups by auction, built on first use: an analysis isn't changed
     /// once it's read
+    #[serde(skip)]
     index: Lookup,
 }
 
@@ -281,12 +282,13 @@ impl Analysis {
     /// positions take part with their key cards forgotten
     #[must_use]
     pub fn in_base(&self, universe: &Universe) -> Self {
+        use rayon::prelude::*;
         let down = |set: &StateSet, layer: Layer| universe.convert(set, layer, Layer::Base);
         Self {
             findings: self.findings.clone(),
             proofs: self
                 .proofs
-                .iter()
+                .par_iter()
                 .map(|proof| Proof {
                     hands: down(&proof.hands, proof.layer),
                     partner: down(&proof.partner, proof.layer),
@@ -296,7 +298,7 @@ impl Analysis {
                 .collect(),
             positions: self
                 .positions
-                .iter()
+                .par_iter()
                 .map(|(calls, knowledge, layer)| (calls.clone(), knowledge.clone().map(|set| down(&set, *layer)), Layer::Base))
                 .collect(),
             index: Lookup::default(),
@@ -346,45 +348,61 @@ pub fn check_definable(
 /// Check a system and the abstractions it stands on
 #[must_use]
 pub fn check(system: &System, abstractions: &[Arc<Abstraction>], universe: &Universe) -> Analysis {
-    let mut walker = Walker {
+    let walker = Walker {
         system,
         universe,
-        layer: Layer::Base,
-        visited: vec![false; system.positions.len()],
-        analysis: Analysis::default(),
+        index: system.positions.iter().enumerate().rev().map(|(at, node)| (node.auction.as_slice(), at)).collect(),
     };
+    let mut out = Walked::default();
 
     for abstraction in abstractions {
-        walker.analysis.findings.extend(abstraction.check(universe));
+        out.analysis.findings.extend(abstraction.check(universe));
     }
 
-    walker.walk(&[], core::array::from_fn(|_| universe.all()), Layer::Base);
+    walker.walk(&mut out, &[], core::array::from_fn(|_| universe.all()), Layer::Base);
 
-    for (node, _) in system.positions.iter().zip(&walker.visited).filter(|(_, seen)| !**seen) {
-        walker.analysis.findings.push(Finding::UnreachableNode {
+    let mut visited = vec![false; system.positions.len()];
+    for at in out.visited {
+        visited[at] = true;
+    }
+    for (node, _) in system.positions.iter().zip(&visited).filter(|(_, seen)| !**seen) {
+        out.analysis.findings.push(Finding::UnreachableNode {
             node: node_name(&node.auction),
         });
     }
-    walker.analysis
+    out.analysis
 }
 
 struct Walker<'a> {
     system: &'a System,
     universe: &'a Universe,
-    /// The layer of the position being checked
-    layer: Layer,
-    visited: Vec<bool>,
+    /// Each position by its auction: the first, where two share one
+    index: HashMap<&'a [Call], usize>,
+}
+
+/// What walking one subtree finds, in tree order: subtrees walked apart
+/// are joined in order, so the result is the same as one walk
+#[derive(Default)]
+struct Walked {
+    visited: Vec<usize>,
     analysis: Analysis,
 }
 
-impl<'a> Walker<'a> {
-    /// The universe of the position being checked
-    fn universe(&self) -> &'a Universe {
-        self.universe.layer(self.layer)
+impl Walked {
+    fn join(&mut self, later: Self) {
+        self.visited.extend(later.visited);
+        self.analysis.findings.extend(later.analysis.findings);
+        self.analysis.proofs.extend(later.analysis.proofs);
+        self.analysis.positions.extend(later.analysis.positions);
     }
+}
 
+/// Subtrees this shallow are walked in parallel; deeper ones in one walk
+const PARALLEL_DEPTH: usize = 16;
+
+impl<'a> Walker<'a> {
     fn node_at(&self, auction: &[Call]) -> Option<usize> {
-        self.system.positions.iter().position(|node| node.auction == auction)
+        self.index.get(auction).copied()
     }
 
     /// Check the node at this auction, if any, then the nodes below it
@@ -393,16 +411,15 @@ impl<'a> Walker<'a> {
     /// Opponents are assumed silent: their passes prove nothing.
     ///
     /// `from` is the layer `knowledge` is in: it moves to the position's own.
-    fn walk(&mut self, auction: &[Call], knowledge: [StateSet; 4], from: Layer) {
+    ///
+    /// Every auction is reached by one path, so each position is walked once.
+    fn walk(&self, out: &mut Walked, auction: &[Call], knowledge: [StateSet; 4], from: Layer) {
         let Some(index) = self.node_at(auction) else {
             return;
         };
         let system = self.system;
         let node = &system.positions[index];
-
-        if core::mem::replace(&mut self.visited[index], true) {
-            return;
-        }
+        out.visited.push(index);
 
         let layer = node.layer;
         let knowledge = if from == layer {
@@ -412,22 +429,22 @@ impl<'a> Walker<'a> {
             self.universe.layer(layer).within_deal(&mut moved);
             moved
         };
-        self.layer = layer;
-        self.analysis.positions.push((auction.to_vec(), knowledge.clone(), layer));
+        let universe = self.universe.layer(layer);
+        out.analysis.positions.push((auction.to_vec(), knowledge.clone(), layer));
 
         let position = auction.len() % 4;
         let reach = &knowledge[position];
         let partner = knowledge[(position + 2) % 4].clone();
-        let sets = self.rule_sets(node, reach);
+        let sets = rule_sets(universe, node, reach);
 
-        self.check_coverage(node, reach, &sets);
+        check_coverage(out, universe, node, reach, &sets);
 
         let mut live = Vec::new();
 
         for (rule_index, (rule, hands)) in node.rules.iter().zip(sets).enumerate() {
             if hands.is_empty() {
                 if rule.origin.is_none() {
-                    self.analysis.findings.push(Finding::DeadRule {
+                    out.analysis.findings.push(Finding::DeadRule {
                         node: node_name(auction),
                         call: rule.call,
                     });
@@ -435,10 +452,10 @@ impl<'a> Walker<'a> {
                 continue;
             }
 
-            self.check_legal(auction, rule);
-            self.check_claims(auction, rule, &hands, &partner);
+            check_legal(out, auction, rule);
+            check_claims(out, universe, auction, rule, &hands, &partner);
 
-            self.analysis.proofs.push(Proof {
+            out.analysis.proofs.push(Proof {
                 auction: auction.to_vec(),
                 call: rule.call,
                 hands: hands.clone(),
@@ -448,26 +465,44 @@ impl<'a> Walker<'a> {
             live.push((rule.call, hands, node.layer_after(rule_index)));
         }
 
-        for (call, hands, next_layer) in live {
+        let child = |out: &mut Walked, (call, hands, next_layer): (Call, StateSet, Layer)| {
             let mut after = knowledge.clone();
             after[position] = hands;
-            self.universe.layer(layer).within_deal(&mut after);
+            universe.within_deal(&mut after);
             // The call leads into the layer the compiler gave it.
             let after = if next_layer == layer { after } else { after.map(|set| self.universe.convert(&set, layer, next_layer)) };
 
             let mut next = auction.to_vec();
             next.push(call);
-            self.analysis.positions.push((next.clone(), after.clone(), next_layer));
+            out.analysis.positions.push((next.clone(), after.clone(), next_layer));
             if self.node_at(&next).is_none() {
                 next.push(Call::Pass);
             }
-            self.walk(&next, after, next_layer);
+            self.walk(out, &next, after, next_layer);
+        };
+        if auction.len() < PARALLEL_DEPTH && live.len() > 1 {
+            use rayon::prelude::*;
+            let parts: Vec<Walked> = live
+                .into_par_iter()
+                .map(|each| {
+                    let mut part = Walked::default();
+                    child(&mut part, each);
+                    part
+                })
+                .collect();
+            for part in parts {
+                out.join(part);
+            }
+        } else {
+            for each in live {
+                child(out, each);
+            }
         }
     }
+}
 
-    /// The hands making each rule's call, before overlaps are resolved
-    fn rule_sets(&self, node: &Position, reach: &StateSet) -> Vec<StateSet> {
-        let universe = self.universe();
+/// The hands making each rule's call, before overlaps are resolved
+fn rule_sets(universe: &Universe, node: &Position, reach: &StateSet) -> Vec<StateSet> {
         let explicit: Vec<Option<StateSet>> = node
             .rules
             .iter()
@@ -488,21 +523,21 @@ impl<'a> Walker<'a> {
             .collect()
     }
 
-    fn check_coverage(&mut self, node: &Position, reach: &StateSet, sets: &[StateSet]) {
+fn check_coverage(out: &mut Walked, universe: &Universe, node: &Position, reach: &StateSet, sets: &[StateSet]) {
         let name = node_name(&node.auction);
 
         for (index, (first, first_set)) in node.rules.iter().zip(sets).enumerate() {
             for (second, second_set) in node.rules.iter().zip(sets).skip(index + 1) {
                 if first.call == second.call {
-                    self.analysis.findings.push(Finding::DuplicateCall {
+                    out.analysis.findings.push(Finding::DuplicateCall {
                         node: name.clone(),
                         call: first.call,
                     });
                 }
 
                 let shared = first_set.and(second_set);
-                if let Some(example) = self.universe().example(&shared) {
-                    self.analysis.findings.push(Finding::Overlap {
+                if let Some(example) = universe.example(&shared) {
+                    out.analysis.findings.push(Finding::Overlap {
                         node: name.clone(),
                         first: first.call,
                         second: second.call,
@@ -514,8 +549,8 @@ impl<'a> Walker<'a> {
         }
 
         let uncovered = sets.iter().fold(reach.clone(), |rest, set| rest.minus(set));
-        if let Some(example) = self.universe().example(&uncovered) {
-            self.analysis.findings.push(Finding::Hole {
+        if let Some(example) = universe.example(&uncovered) {
+            out.analysis.findings.push(Finding::Hole {
                 node: name,
                 count: uncovered.count(),
                 example,
@@ -523,7 +558,7 @@ impl<'a> Walker<'a> {
         }
     }
 
-    fn check_legal(&mut self, auction: &[Call], rule: &Rule) {
+fn check_legal(out: &mut Walked, auction: &[Call], rule: &Rule) {
         let mut replay = Auction::new();
 
         // Earlier calls were checked when their own rules were visited.
@@ -531,7 +566,7 @@ impl<'a> Walker<'a> {
             return;
         }
         if let Err(source) = replay.can_push(rule.call) {
-            self.analysis.findings.push(Finding::IllegalCall {
+            out.analysis.findings.push(Finding::IllegalCall {
                 node: node_name(auction),
                 call: rule.call,
                 source,
@@ -539,15 +574,14 @@ impl<'a> Walker<'a> {
         }
     }
 
-    fn check_claims(&mut self, auction: &[Call], rule: &Rule, hands: &StateSet, partner: &StateSet) {
-        let universe = self.universe();
+fn check_claims(out: &mut Walked, universe: &Universe, auction: &[Call], rule: &Rule, hands: &StateSet, partner: &StateSet) {
 
         for claim in &rule.claims {
             let test = claim_test(claim, partner, universe);
             let broken = universe.set_where(|state| !test(state)).and(hands);
 
             if let Some(example) = universe.example(&broken) {
-                self.analysis.findings.push(Finding::UnsoundClaim {
+                out.analysis.findings.push(Finding::UnsoundClaim {
                     node: node_name(auction),
                     call: rule.call,
                     claim: claim.to_string(),
@@ -557,7 +591,6 @@ impl<'a> Walker<'a> {
             }
         }
     }
-}
 
 /// A test of whether a claim is true for a hand against every hand partner holds
 ///

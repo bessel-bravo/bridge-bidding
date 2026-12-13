@@ -21,7 +21,7 @@ pub static UNIVERSE: LazyLock<Universe> = LazyLock::new(Universe::new);
 pub static MINE: LazyLock<Authored> = LazyLock::new(mine::authored);
 
 /// Leo's system compiled and checked
-pub static CONTEXT: LazyLock<Context<'static>> = LazyLock::new(|| Context::new(&MINE, &UNIVERSE));
+pub static CONTEXT: LazyLock<Context<'static>> = LazyLock::new(|| Context::cached("leo_standard", &MINE, &UNIVERSE));
 
 /// Leo's system compiled
 pub fn compiled() -> &'static Compiled {

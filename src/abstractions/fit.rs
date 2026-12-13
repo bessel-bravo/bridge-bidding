@@ -9,7 +9,7 @@ use contract_bridge::Suit;
 use core::fmt;
 
 /// A fit seen from one side: lengths needed here and opposite
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct SidedFit {
     /// Length needed in this hand
     pub me: u8,
