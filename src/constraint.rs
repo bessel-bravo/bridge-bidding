@@ -222,24 +222,58 @@ impl Pred {
     /// Worked out as set operations over each abstraction's cached classes,
     /// which agrees with [`Pred::holds`] state by state.
     pub fn set(&self, universe: &Universe) -> StateSet {
+        Arc::unwrap_or_clone(self.shared_set(universe))
+    }
+
+    /// [`set`](Self::set), shared with the universe's cache where it's one
+    fn shared_set(&self, universe: &Universe) -> Arc<StateSet> {
         match self {
-            Self::Classes { abstraction, classes, .. } => {
-                let sets = universe.class_sets(abstraction);
-                classes.iter().fold(universe.none(), |hands, &class| hands.or(&sets[class]))
-            }
+            Self::Classes { abstraction, classes, .. } => universe.class_union(abstraction, classes),
             Self::All(parts) => {
-                let mut hands = universe.all();
-                for part in parts {
+                let Some((first, rest)) = parts.split_first() else { return Arc::new(universe.all()) };
+                let mut hands = first.shared_set(universe);
+                for part in rest {
                     if hands.is_empty() {
                         break;
                     }
-                    hands = hands.and(&part.set(universe));
+                    hands = Arc::new(hands.and(&part.shared_set(universe)));
                 }
                 hands
             }
-            Self::Any(parts) => parts.iter().fold(universe.none(), |hands, part| hands.or(&part.set(universe))),
-            Self::Not(part) => universe.all().minus(&part.set(universe)),
-            Self::Named { definition, .. } => definition.set(universe),
+            Self::Any(parts) => Arc::new(parts.iter().fold(universe.none(), |hands, part| hands.or(&part.shared_set(universe)))),
+            Self::Not(part) => Arc::new(universe.all().minus(&part.shared_set(universe))),
+            Self::Named { definition, .. } => definition.shared_set(universe),
+            Self::Partnership { .. } => {
+                panic!("resolve facts about partner before evaluating: {self}")
+            }
+        }
+    }
+
+    /// The states of a set satisfying this: `hands.and(&self.set(universe))`,
+    /// worked out from the set's own states when it has few
+    #[must_use]
+    pub fn within(&self, universe: &Universe, hands: &StateSet) -> StateSet {
+        if !hands.is_sparse() {
+            return hands.and(&self.shared_set(universe));
+        }
+        match self {
+            Self::Classes { abstraction, classes, .. } => {
+                let sets = universe.class_sets(abstraction);
+                hands.filtered(|index| classes.iter().any(|&class| sets[class].contains(index)))
+            }
+            Self::All(parts) => {
+                let mut kept = hands.clone();
+                for part in parts {
+                    if kept.is_empty() {
+                        break;
+                    }
+                    kept = part.within(universe, &kept);
+                }
+                kept
+            }
+            Self::Any(parts) => parts.iter().fold(universe.none(), |kept, part| kept.or(&part.within(universe, hands))),
+            Self::Not(part) => hands.minus(&part.within(universe, hands)),
+            Self::Named { definition, .. } => definition.within(universe, hands),
             Self::Partnership { .. } => {
                 panic!("resolve facts about partner before evaluating: {self}")
             }

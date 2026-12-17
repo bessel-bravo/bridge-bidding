@@ -487,7 +487,7 @@ impl Compiler<'_> {
         let mut live = Vec::new();
         for mut bid in bids(self.authored, calls, universe, knowledge, history.to_vec(), &mut out.stages) {
             bid.eligible = bid.eligible.resolve(partner, universe);
-            if bid.eligible.set(universe).and(reach).is_empty() {
+            if bid.eligible.within(universe, reach).is_empty() {
                 out.live.entry((bid.node.clone(), bid.call.to_string())).or_insert((bid.call, false));
             } else {
                 live.push(bid);
@@ -552,7 +552,7 @@ impl Compiler<'_> {
         let mut names: Vec<&str> = Vec::new();
         for bid in naming.into_iter().filter(|bid| !(others && bid.nothing_else)) {
             out.live.entry((bid.node.clone(), bid.call.to_string())).or_insert((bid.call, false)).1 = true;
-            covered = covered.or(&bid.eligible.set(universe).and(reach));
+            covered = covered.or(&bid.eligible.within(universe, reach));
             if !names.contains(&bid.node.as_str()) {
                 names.push(&bid.node);
             }
@@ -698,13 +698,13 @@ impl Compiler<'_> {
 
         let lengths = self.lengths(layer);
         for bid in &mut bids {
-            let hands = bid.eligible.set(universe).and(&reach);
+            let hands = bid.eligible.within(universe, &reach);
             bid.fits = fit_actions(&hands, partner, &lengths);
         }
 
         let eligible: Vec<StateSet> = bids
             .iter()
-            .map(|bid| bid.eligible.set(universe).and(&reach))
+            .map(|bid| bid.eligible.within(universe, &reach))
             .collect();
 
         // Bids of the same call (a strong and a takeout double, say) never
@@ -747,7 +747,7 @@ impl Compiler<'_> {
             let why = super::Why { node: x.node.clone(), eligible: x.eligible.resolve(partner, universe), rivals };
 
             let pred = all(parts).resolve(partner, universe);
-            let hands = pred.set(universe).and(&reach);
+            let hands = pred.within(universe, &reach);
 
             let key = (x.node.clone(), x.call.to_string());
             out.live.entry(key).or_insert((x.call, false)).1 |= !hands.is_empty();
@@ -873,7 +873,7 @@ impl Compiler<'_> {
 
         for step in steps {
             let opinion = any(vec![step.x_wins.clone(), step.y_wins.clone()]);
-            let decided = remaining.and(&opinion.set(universe));
+            let decided = opinion.within(universe, &remaining);
 
             if !decided.is_empty() {
                 out.used.insert(step.name.clone());

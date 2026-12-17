@@ -407,6 +407,9 @@ pub struct Universe {
     layer: Layer,
     /// For the slam layer: each state's base state, by index
     base_of: std::sync::Arc<Vec<u32>>,
+    /// For the slam layer: where each base state's refinements begin, by
+    /// base index, then the layer's length
+    base_start: std::sync::Arc<Vec<u32>>,
     /// For the base: its slam layer, built the first time it's needed
     slam: SlamLayer,
     class_sets: ClassSets,
@@ -421,12 +424,48 @@ pub struct Universe {
     honour_sets: std::sync::Arc<Option<Vec<StateSet>>>,
     /// In the slam layer: the states with exactly n aces
     ace_counts: std::sync::Arc<Option<[StateSet; 5]>>,
+    /// Each state's values, for reading a set's ranges off its states
+    values: std::sync::Arc<Vec<Values>>,
+}
+
+/// The ranges of a set of states' values, and the honours (in the order of
+/// [`Universe::honour_sets`]) every state holds and some state holds
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Values {
+    hcp: (u8, u8),
+    points: (u8, u8),
+    lengths: [(u8, u8); 4],
+    aces: (u8, u8),
+    every: u16,
+    some: u16,
+}
+
+impl Values {
+
+    fn merge(&mut self, other: &Self) {
+        let widen = |a: &mut (u8, u8), b: (u8, u8)| *a = (a.0.min(b.0), a.1.max(b.1));
+        widen(&mut self.hcp, other.hcp);
+        widen(&mut self.points, other.points);
+        for (a, b) in self.lengths.iter_mut().zip(other.lengths) {
+            widen(a, b);
+        }
+        widen(&mut self.aces, other.aces);
+        self.every &= other.every;
+        self.some |= other.some;
+    }
 }
 
 /// The states in each class of each abstraction, worked out once per
 /// abstraction name and shared by clones of the universe
 #[derive(Default, Clone)]
-struct ClassSets(std::sync::Arc<std::sync::RwLock<std::collections::HashMap<String, std::sync::Arc<Vec<StateSet>>>>>);
+struct ClassSets(
+    std::sync::Arc<std::sync::RwLock<std::collections::HashMap<String, std::sync::Arc<Vec<StateSet>>>>>,
+    /// The union of some classes, by the abstraction's key and the classes
+    std::sync::Arc<std::sync::RwLock<ClassUnions>>,
+);
+
+/// Unions of classes, by the abstraction's key and the classes
+type ClassUnions = std::collections::HashMap<(String, Vec<usize>), std::sync::Arc<StateSet>>;
 
 impl core::fmt::Debug for ClassSets {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -521,6 +560,7 @@ impl Universe {
         let mut universe = Self {
             states,
             layer,
+            base_start: std::sync::Arc::default(),
             base_of: std::sync::Arc::new(base_of),
             slam: SlamLayer::default(),
             class_sets: ClassSets::default(),
@@ -529,6 +569,7 @@ impl Universe {
             length_at_most: std::sync::Arc::default(),
             honour_sets: std::sync::Arc::new(None),
             ace_counts: std::sync::Arc::new(None),
+            values: std::sync::Arc::default(),
         };
         universe.hcp_at_most = std::sync::Arc::new((0..=40).map(|hcp| universe.set_where(|state| state.hcp <= hcp)).collect());
         universe.points_at_most =
@@ -553,7 +594,55 @@ impl Universe {
             let counts = core::array::from_fn(|n| universe.set_where(|state| state.aces() == Some(n as u8)));
             universe.ace_counts = std::sync::Arc::new(Some(counts));
         }
+        let honours: Vec<usize> =
+            (0..12).filter(|bit| bit / 4 < 2 || Controls::QUEEN_SUITS >> (bit % 4) & 1 == 1).collect();
+        let values: Vec<Values> = universe
+            .states
+            .iter()
+            .map(|state| {
+                let mask = honours.iter().enumerate().fold(0u16, |mask, (at, &bit)| {
+                    let suit = Suit::ASC[bit % 4];
+                    let held = state.controls().is_some_and(|c| match bit / 4 {
+                        0 => c.ace(suit),
+                        1 => c.king(suit),
+                        _ => c.queen(suit),
+                    });
+                    mask | u16::from(held) << at
+                });
+                let aces = state.aces().unwrap_or(0);
+                Values {
+                    hcp: (state.hcp, state.hcp),
+                    points: (state.points(), state.points()),
+                    lengths: state.lengths.map(|length| (length, length)),
+                    aces: (aces, aces),
+                    every: mask,
+                    some: mask,
+                }
+            })
+            .collect();
+        universe.values = std::sync::Arc::new(values);
         universe
+    }
+
+    /// The values of a few states together, or `None` if there are none
+    fn values_of(&self, few: &[u32]) -> Option<Values> {
+        let (first, rest) = few.split_first()?;
+        let mut found = self.values[*first as usize];
+        for &index in rest {
+            found.merge(&self.values[index as usize]);
+        }
+        Some(found)
+    }
+
+    /// The fewest and most HCP in a non-empty set: the first and last
+    /// states', as states sort by HCP first
+    fn hcp_span(&self, hands: &StateSet) -> (u8, u8) {
+        let Repr::Dense(dense) = &hands.repr else { unreachable!("dense") };
+        let first = dense.iter().position(|&word| word != 0).expect("not empty");
+        let last = dense.iter().rposition(|&word| word != 0).expect("not empty");
+        let low = first * 64 + dense[first].trailing_zeros() as usize;
+        let high = last * 64 + 63 - dense[last].leading_zeros() as usize;
+        (self.states[low].hcp, self.states[high].hcp)
     }
 
     /// Which layer this universe's states are
@@ -624,32 +713,54 @@ impl Universe {
         #[allow(clippy::cast_possible_truncation, reason = "the base has fewer than 2^32 states")]
         let base_of =
             states.iter().map(|state| self.index(&state.base()).expect("every slam state refines a base one") as u32).collect();
-        Self::of_states(states, Layer::Slam, base_of)
+        let mut layer = Self::of_states(states, Layer::Slam, base_of);
+        let mut base_start = vec![0u32; self.len() + 1];
+        for &base in layer.base_of.iter() {
+            base_start[base as usize + 1] += 1;
+        }
+        for base in 0..self.len() {
+            base_start[base + 1] += base_start[base];
+        }
+        layer.base_start = std::sync::Arc::new(base_start);
+        layer
     }
 
     /// A base set in a slam layer: every state of its hands there
     #[must_use]
     pub fn lift(&self, set: &StateSet, to: Layer) -> StateSet {
         let layer = self.layer(to);
-        let mut lifted = layer.none();
-        for (index, base) in layer.base_of.iter().enumerate() {
-            if set.contains(*base as usize) {
-                lifted.0[index / 64] |= 1 << (index % 64);
-            }
+        // A base state's refinements are contiguous: the layer sorts by the base first.
+        let refined = |base: usize| layer.base_start[base]..layer.base_start[base + 1];
+        if set.is_sparse() {
+            let few = set.indices().flat_map(refined).collect();
+            return StateSet::from_sorted(layer.words(), few).expanded();
         }
-        lifted
+        let mut words = vec![0u64; layer.len().div_ceil(64)];
+        for index in set.indices().flat_map(refined) {
+            words[index as usize / 64] |= 1 << (index % 64);
+        }
+        StateSet::from_words(words)
     }
 
     /// A slam layer's set in the base: the base states of its hands
     #[must_use]
     pub fn project(&self, set: &StateSet, from: Layer) -> StateSet {
         let layer = self.layer(from);
-        let mut projected = self.none();
-        for index in set.indices() {
-            let base = layer.base_of[index] as usize;
-            projected.0[base / 64] |= 1 << (base % 64);
+        if set.is_sparse() {
+            let mut few: Vec<u32> = set.indices().map(|index| layer.base_of[index]).collect();
+            few.dedup();
+            return StateSet::from_sorted(self.words(), few).expanded();
         }
-        projected
+        let Repr::Dense(dense) = &set.repr else { unreachable!("not sparse") };
+        let mut words = vec![0u64; self.len().div_ceil(64)];
+        // A base state is in once any of its refinements is: skip the rest.
+        let mut from = 0;
+        while let Some(index) = next_member(dense, from) {
+            let base = layer.base_of[index] as usize;
+            words[base / 64] |= 1 << (base % 64);
+            from = layer.base_start[base + 1] as usize;
+        }
+        StateSet::from_words(words)
     }
 
     /// A set moved from one layer to another, both reached from this base
@@ -670,19 +781,46 @@ impl Universe {
     /// always means the same partition
     #[must_use]
     pub fn class_sets(&self, abstraction: &crate::abstractions::abstraction::Abstraction) -> std::sync::Arc<Vec<StateSet>> {
-        let key = format!("{}\0{}", abstraction.name, abstraction.classes.join("\0"));
+        let key = class_key(abstraction);
         if let Some(sets) = self.class_sets.0.read().expect("the cache lock is never poisoned").get(&key) {
             return sets.clone();
         }
-        let mut sets = vec![self.none(); abstraction.classes.len()];
+        let mut words = vec![vec![0u64; self.len().div_ceil(64)]; abstraction.classes.len()];
         for (index, state) in self.states.iter().enumerate() {
             if let Some(class) = abstraction.classify(state) {
-                sets[class].0[index / 64] |= 1 << (index % 64);
+                words[class][index / 64] |= 1 << (index % 64);
             }
         }
-        let sets = std::sync::Arc::new(sets);
+        let sets: std::sync::Arc<Vec<StateSet>> = std::sync::Arc::new(words.into_iter().map(StateSet::from_words).collect());
         self.class_sets.0.write().expect("the cache lock is never poisoned").insert(key, sets.clone());
         sets
+    }
+
+    /// The states in any of some classes of an abstraction, cached like
+    /// [`class_sets`](Self::class_sets)
+    #[must_use]
+    pub fn class_union(&self, abstraction: &crate::abstractions::abstraction::Abstraction, classes: &[usize]) -> std::sync::Arc<StateSet> {
+        let key = (class_key(abstraction), classes.to_vec());
+        if let Some(set) = self.class_sets.1.read().expect("the cache lock is never poisoned").get(&key) {
+            return set.clone();
+        }
+        let sets = self.class_sets(abstraction);
+        let union = match classes {
+            [] => self.none(),
+            [only] => sets[*only].clone(),
+            _ => {
+                let mut words = vec![0u64; self.len().div_ceil(64)];
+                for &class in classes {
+                    for index in sets[class].indices() {
+                        words[index / 64] |= 1 << (index % 64);
+                    }
+                }
+                StateSet::from_words(words)
+            }
+        };
+        let union = std::sync::Arc::new(union);
+        self.class_sets.1.write().expect("the cache lock is never poisoned").insert(key, union.clone());
+        union
     }
 
     /// Number of states
@@ -718,26 +856,30 @@ impl Universe {
         if let (Some(last), tail @ 1..) = (words.last_mut(), self.len() % 64) {
             *last = (1 << tail) - 1;
         }
-        StateSet(words)
+        StateSet::from_words(words)
     }
 
     /// The empty set
     #[must_use]
     pub fn none(&self) -> StateSet {
-        StateSet(vec![0; self.len().div_ceil(64)])
+        StateSet::empty(self.words())
+    }
+
+    /// Words a bitset over this universe takes
+    fn words(&self) -> u32 {
+        u32::try_from(self.len().div_ceil(64)).expect("fewer than 2^32 states")
     }
 
     /// The set of states satisfying a test
     #[must_use]
     pub fn set_where(&self, test: impl Fn(&HandState) -> bool) -> StateSet {
-        let mut set = StateSet(vec![0; self.len().div_ceil(64)]);
-
+        let mut words = vec![0u64; self.len().div_ceil(64)];
         for (index, state) in self.states.iter().enumerate() {
             if test(state) {
-                set.0[index / 64] |= 1 << (index % 64);
+                words[index / 64] |= 1 << (index % 64);
             }
         }
-        set
+        StateSet::from_words(words)
     }
 
     /// The states in a set
@@ -795,10 +937,10 @@ impl Universe {
                 }
             }
             if let Some(counts) = self.ace_counts.as_ref() {
-                within_ace_counts(knowledge, counts, &mut dirty);
+                within_ace_counts(knowledge, counts, &mut dirty, |hands| self.ace_span(hands, counts));
             }
             if let Some(cards) = self.honour_sets.as_ref() {
-                within_cards(knowledge, cards, &mut dirty);
+                within_cards(knowledge, cards, &mut dirty, |hands| self.honours(hands, cards));
             }
             if !dirty.contains(&true) {
                 return;
@@ -809,14 +951,19 @@ impl Universe {
         }
     }
 
-    /// The HCP and length ranges of a set, in one pass
+    /// The HCP and length ranges of a set, in one pass, kept with the set
     fn bounds(&self, hands: &StateSet) -> Option<Bounds> {
-        if hands.is_empty() {
-            return None;
-        }
-        Some(Bounds {
-            hcp: span(hands, &self.hcp_at_most),
-            lengths: core::array::from_fn(|suit| span(hands, &self.length_at_most[suit])),
+        *hands.memo.bounds.get_or_init(|| {
+            if let Repr::Sparse(few) = &hands.repr {
+                return self.values_of(few).map(|values| Bounds { hcp: values.hcp, lengths: values.lengths });
+            }
+            if hands.is_empty() {
+                return None;
+            }
+            Some(Bounds {
+                hcp: self.hcp_span(hands),
+                lengths: core::array::from_fn(|suit| span(hands, &self.length_at_most[suit])),
+            })
         })
     }
 
@@ -825,18 +972,48 @@ impl Universe {
     /// a [`summary`](Self::summary), with no shapes
     #[must_use]
     pub fn ranges(&self, hands: &StateSet) -> Option<Ranges> {
-        self.bounds(hands).map(|bounds| (span(hands, &self.points_at_most), bounds.lengths))
+        let bounds = self.bounds(hands)?;
+        let points = *hands.memo.points.get_or_init(|| match &hands.repr {
+            Repr::Sparse(few) => self.values_of(few).map_or((0, 0), |values| values.points),
+            Repr::Dense(_) => span(hands, &self.points_at_most),
+        });
+        Some((points, bounds.lengths))
     }
 
     /// The fewest cards in a suit among a set's states, or `None` if it's
     /// empty: the low end of [`ranges`](Self::ranges), alone
     #[must_use]
-    #[allow(clippy::cast_possible_truncation, reason = "at most 13")]
     pub fn shortest(&self, hands: &StateSet, suit: Suit) -> Option<u8> {
-        if hands.is_empty() {
-            return None;
-        }
-        Some(self.length_at_most[suit as usize].partition_point(|below| !hands.intersects(below)) as u8)
+        self.bounds(hands).map(|bounds| bounds.lengths[suit as usize].0)
+    }
+
+    /// The fewest and most aces in a set's states, or `None` if it's empty
+    #[allow(clippy::cast_possible_truncation, reason = "at most four aces")]
+    fn ace_span(&self, hands: &StateSet, counts: &[StateSet; 5]) -> Option<(u8, u8)> {
+        *hands.memo.aces.get_or_init(|| {
+            if let Repr::Sparse(few) = &hands.repr {
+                return self.values_of(few).map(|values| values.aces);
+            }
+            let low = (0..5).find(|n| hands.intersects(&counts[*n]))?;
+            let high = (0..5).rev().find(|n| hands.intersects(&counts[*n]))?;
+            Some((low as u8, high as u8))
+        })
+    }
+
+    /// The honours (bits in [`honour_sets`](Self::honour_sets) order) every
+    /// state of a set holds and some state holds, or `None` if it's empty
+    fn honours(&self, hands: &StateSet, cards: &[StateSet]) -> Option<(u32, u32)> {
+        *hands.memo.honours.get_or_init(|| {
+            if let Repr::Sparse(few) = &hands.repr {
+                return self.values_of(few).map(|values| (u32::from(values.every), u32::from(values.some)));
+            }
+            if hands.is_empty() {
+                return None;
+            }
+            let every = (0..cards.len()).filter(|bit| hands.is_subset(&cards[*bit])).fold(0, |bits, bit| bits | 1 << bit);
+            let some = (0..cards.len()).filter(|bit| hands.intersects(&cards[*bit])).fold(0, |bits, bit| bits | 1 << bit);
+            Some((every, some))
+        })
     }
 
     /// Everything a set of states pins down, or `None` if it's empty
@@ -856,15 +1033,13 @@ impl Universe {
 
 /// The slam layer's ace count in [`Universe::within_deal`]: four aces
 /// between the hands, whichever they are (three here leave partner one)
-fn within_ace_counts(knowledge: &mut [StateSet; 4], counts: &[StateSet; 5], dirty: &mut [bool; 4]) {
-    #[allow(clippy::cast_possible_truncation, reason = "at most four aces")]
-    let range: Vec<Option<(u8, u8)>> = knowledge
-        .iter()
-        .map(|hands| {
-            let held: Vec<u8> = (0..5).filter(|n| hands.intersects(&counts[*n])).map(|n| n as u8).collect();
-            Some((*held.first()?, *held.last()?))
-        })
-        .collect();
+fn within_ace_counts(
+    knowledge: &mut [StateSet; 4],
+    counts: &[StateSet; 5],
+    dirty: &mut [bool; 4],
+    aces: impl Fn(&StateSet) -> Option<(u8, u8)>,
+) {
+    let range: Vec<Option<(u8, u8)>> = knowledge.iter().map(aces).collect();
     for (seat, hands) in knowledge.iter_mut().enumerate() {
         let others: Vec<(u8, u8)> = (0..4).filter(|other| *other != seat).filter_map(|other| range[other]).collect();
         if others.len() < 3 {
@@ -885,19 +1060,14 @@ fn within_ace_counts(knowledge: &mut [StateSet; 4], counts: &[StateSet; 5], dirt
 
 /// The slam layer's part of [`Universe::within_deal`]: each ace, king and
 /// recorded queen in exactly one hand
-fn within_cards(knowledge: &mut [StateSet; 4], cards: &[StateSet], dirty: &mut [bool; 4]) {
+fn within_cards(
+    knowledge: &mut [StateSet; 4],
+    cards: &[StateSet],
+    dirty: &mut [bool; 4],
+    held: impl Fn(&StateSet) -> Option<(u32, u32)>,
+) {
     // Per seat: the cards every hand holds, and the cards some hand holds
-    let summary: Vec<Option<(u32, u32)>> = knowledge
-        .iter()
-        .map(|hands| {
-            if hands.is_empty() {
-                return None;
-            }
-            let all = (0..cards.len()).filter(|bit| hands.is_subset(&cards[*bit])).fold(0, |bits, bit| bits | 1 << bit);
-            let any = (0..cards.len()).filter(|bit| hands.intersects(&cards[*bit])).fold(0, |bits, bit| bits | 1 << bit);
-            Some((all, any))
-        })
-        .collect();
+    let summary: Vec<Option<(u32, u32)>> = knowledge.iter().map(held).collect();
     for (seat, hands) in knowledge.iter_mut().enumerate() {
         let others: Vec<(u32, u32)> = (0..4).filter(|other| *other != seat).filter_map(|other| summary[other]).collect();
         if others.len() < 3 {
@@ -927,6 +1097,7 @@ fn bounds(values: impl Iterator<Item = u8>) -> Option<(u8, u8)> {
     })
 }
 
+
 /// The smallest and largest value in a non-empty set, given the sets of
 /// states at most each value
 #[allow(clippy::cast_possible_truncation, reason = "values are at most 40")]
@@ -946,14 +1117,102 @@ fn within(at_most: &[StateSet], (low, high): (u8, u8)) -> StateSet {
 }
 
 /// HCP and length ranges of a set of states, in [`Suit::ASC`] order
+#[derive(Debug, Clone, Copy)]
 struct Bounds {
     hcp: (u8, u8),
     lengths: [(u8, u8); 4],
 }
 
 /// A set of states of one [`Universe`]
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct StateSet(Vec<u64>);
+///
+/// Stored whichever way is cheaper: a bitset over the universe, or, for a
+/// set of few states (a deep position in the slam layer holds only the
+/// hands consistent with its auction), their sorted positions.  Equality
+/// and hashing follow the states, not the storage.
+#[derive(Clone)]
+pub struct StateSet {
+    /// Words a bitset over the universe takes
+    words: u32,
+    repr: Repr,
+    /// What the universe has read off this set, kept for the next reader
+    memo: Memo,
+}
+
+/// A set's ranges, worked out once: a set never changes but by
+/// [`StateSet::remove`], which forgets them
+#[derive(Debug, Clone, Default)]
+struct Memo {
+    bounds: std::sync::OnceLock<Option<Bounds>>,
+    points: std::sync::OnceLock<(u8, u8)>,
+    aces: std::sync::OnceLock<Option<(u8, u8)>>,
+    honours: std::sync::OnceLock<Option<(u32, u32)>>,
+}
+
+#[derive(Clone)]
+enum Repr {
+    Dense(Vec<u64>),
+    Sparse(Vec<u32>),
+}
+
+/// A set of at most one state per this many words is stored sparsely
+const SPARSE_PER_WORD: usize = 4;
+
+impl fmt::Debug for StateSet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_set().entries(self.indices()).finish()
+    }
+}
+
+impl PartialEq for StateSet {
+    fn eq(&self, other: &Self) -> bool {
+        if self.words != other.words {
+            return false;
+        }
+        match (&self.repr, &other.repr) {
+            (Repr::Dense(a), Repr::Dense(b)) => a == b,
+            (Repr::Sparse(a), Repr::Sparse(b)) => a == b,
+            (Repr::Sparse(few), Repr::Dense(_)) => few.len() == other.count() && self.is_subset(other),
+            (Repr::Dense(_), Repr::Sparse(few)) => few.len() == self.count() && other.is_subset(self),
+        }
+    }
+}
+
+impl Eq for StateSet {}
+
+impl core::hash::Hash for StateSet {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        // The nonzero words with their positions, however stored
+        self.words.hash(state);
+        match &self.repr {
+            Repr::Dense(dense) => {
+                for (at, &word) in dense.iter().enumerate().filter(|(_, word)| **word != 0) {
+                    state.write_usize(at);
+                    state.write_u64(word);
+                }
+            }
+            Repr::Sparse(few) => {
+                let mut current: Option<(usize, u64)> = None;
+                for &index in few {
+                    let (at, bit) = (index as usize / 64, 1u64 << (index % 64));
+                    match &mut current {
+                        Some((word_at, word)) if *word_at == at => *word |= bit,
+                        _ => {
+                            if let Some((word_at, word)) = current {
+                                state.write_usize(word_at);
+                                state.write_u64(word);
+                            }
+                            current = Some((at, bit));
+                        }
+                    }
+                }
+                if let Some((word_at, word)) = current {
+                    state.write_usize(word_at);
+                    state.write_u64(word);
+                }
+            }
+        }
+    }
+}
 
 /// How a set is stored on disk, pooled by [`crate::cache`]: each set once,
 /// whichever way is smallest
@@ -973,16 +1232,17 @@ pub(crate) mod pool {
 
     impl Stored {
         pub(crate) fn of(set: &StateSet) -> Self {
+            let dense = set.dense_words();
             let mut runs: Vec<(u32, u64)> = Vec::new();
-            for &word in &set.0 {
+            for &word in dense.iter() {
                 match runs.last_mut() {
                     Some((count, last)) if *last == word => *count += 1,
                     _ => runs.push((1, word)),
                 }
             }
-            let words = u32::try_from(set.0.len()).expect("fewer than 2^32 words");
-            let ones: usize = set.0.iter().map(|word| word.count_ones() as usize).sum();
-            let bits = set.0.len() * 64;
+            let words = set.words;
+            let ones: usize = set.count();
+            let bits = dense.len() * 64;
             // Roughly: a run costs about ten bytes, a gap one or two.
             if runs.len() * 10 <= ones.min(bits - ones) * 2 {
                 return Self::Runs(runs);
@@ -990,7 +1250,7 @@ pub(crate) mod pool {
             let gaps = |invert: bool| {
                 let mut gaps = Vec::new();
                 let mut last = 0;
-                for (at, &word) in set.0.iter().enumerate() {
+                for (at, &word) in dense.iter().enumerate() {
                     let mut rest = if invert { !word } else { word };
                     while rest != 0 {
                         let index = u32::try_from(at * 64).expect("fewer than 2^32 states") + rest.trailing_zeros();
@@ -1012,7 +1272,7 @@ pub(crate) mod pool {
                     index += gap as usize;
                     set[index / 64] ^= 1 << (index % 64);
                 }
-                StateSet(set)
+                StateSet::from_words(set)
             };
             match self {
                 Self::Runs(runs) => {
@@ -1020,7 +1280,7 @@ pub(crate) mod pool {
                     for (count, word) in runs {
                         words.extend(core::iter::repeat_n(word, count as usize));
                     }
-                    StateSet(words)
+                    StateSet::from_words(words)
                 }
                 Self::Sparse(words, gaps) => from_gaps(words, gaps, false),
                 Self::Dense(words, gaps) => from_gaps(words, gaps, true),
@@ -1041,63 +1301,238 @@ pub(crate) mod pool {
     }
 }
 
+/// What names an abstraction's partition: its name and class names
+fn class_key(abstraction: &crate::abstractions::abstraction::Abstraction) -> String {
+    format!("{}\0{}", abstraction.name, abstraction.classes.join("\0"))
+}
+
+/// The first member of a bitset at or after a position
+fn next_member(dense: &[u64], from: usize) -> Option<usize> {
+    let mut at = from / 64;
+    let mut word = *dense.get(at)? & (u64::MAX << (from % 64));
+    loop {
+        if word != 0 {
+            return Some(at * 64 + word.trailing_zeros() as usize);
+        }
+        at += 1;
+        word = *dense.get(at)?;
+    }
+}
+
+/// Whether a sorted list holds a position
+fn holds(few: &[u32], index: u32) -> bool {
+    few.binary_search(&index).is_ok()
+}
+
 impl StateSet {
+    /// A bitset, stored sparsely if it has few states
+    fn from_words(words: Vec<u64>) -> Self {
+        let count = u32::try_from(words.len()).expect("fewer than 2^32 words");
+        Self { words: count, repr: Repr::Dense(words), memo: Memo::default() }.compacted()
+    }
+
+    /// Sorted positions in a universe of this many words
+    fn from_sorted(words: u32, few: Vec<u32>) -> Self {
+        Self { words, repr: Repr::Sparse(few), memo: Memo::default() }
+    }
+
+    /// The empty set over this many words
+    pub(crate) fn empty(words: u32) -> Self {
+        Self::from_sorted(words, Vec::new())
+    }
+
+    /// The same set, stored sparsely if it has few states
+    fn compacted(self) -> Self {
+        match self.repr {
+            Repr::Dense(ref dense) if self.count() * SPARSE_PER_WORD <= dense.len() => {
+                let few = self.indices().map(|index| index as u32).collect();
+                Self::from_sorted(self.words, few)
+            }
+            _ => self,
+        }
+    }
+
+    /// The same set, stored densely if it has many states
+    fn expanded(self) -> Self {
+        match &self.repr {
+            Repr::Sparse(few) if few.len() * SPARSE_PER_WORD > self.words as usize => {
+                Self { words: self.words, repr: Repr::Dense(self.dense_words().into_owned()), memo: Memo::default() }
+            }
+            _ => self,
+        }
+    }
+
+    /// The set as a bitset
+    fn dense_words(&self) -> std::borrow::Cow<'_, [u64]> {
+        match &self.repr {
+            Repr::Dense(dense) => std::borrow::Cow::Borrowed(dense),
+            Repr::Sparse(few) => {
+                let mut dense = vec![0; self.words as usize];
+                for &index in few {
+                    dense[index as usize / 64] |= 1 << (index % 64);
+                }
+                std::borrow::Cow::Owned(dense)
+            }
+        }
+    }
+
     /// The states in both sets
     #[must_use]
     pub fn and(&self, other: &Self) -> Self {
-        Self(self.0.iter().zip(&other.0).map(|(a, b)| a & b).collect())
+        match (&self.repr, &other.repr) {
+            (Repr::Dense(a), Repr::Dense(b)) => Self::from_words(a.iter().zip(b).map(|(a, b)| a & b).collect()),
+            (Repr::Sparse(few), _) => Self::from_sorted(self.words, few.iter().copied().filter(|&i| other.has(i)).collect()),
+            (_, Repr::Sparse(few)) => Self::from_sorted(self.words, few.iter().copied().filter(|&i| self.has(i)).collect()),
+        }
     }
 
     /// Whether the sets share a state
     #[must_use]
     pub fn intersects(&self, other: &Self) -> bool {
-        self.0.iter().zip(&other.0).any(|(a, b)| a & b != 0)
+        match (&self.repr, &other.repr) {
+            (Repr::Dense(a), Repr::Dense(b)) => a.iter().zip(b).any(|(a, b)| a & b != 0),
+            (Repr::Sparse(few), _) => few.iter().any(|&i| other.has(i)),
+            (_, Repr::Sparse(few)) => few.iter().any(|&i| self.has(i)),
+        }
     }
 
     /// Whether every state here is also in the other set
     #[must_use]
     pub fn is_subset(&self, other: &Self) -> bool {
-        self.0.iter().zip(&other.0).all(|(a, b)| a & !b == 0)
+        match (&self.repr, &other.repr) {
+            (Repr::Dense(a), Repr::Dense(b)) => a.iter().zip(b).all(|(a, b)| a & !b == 0),
+            (Repr::Sparse(few), _) => few.iter().all(|&i| other.has(i)),
+            // Few states can't hold many.
+            (Repr::Dense(_), Repr::Sparse(few)) => self.count() <= few.len() && self.indices().all(|i| holds(few, i as u32)),
+        }
     }
 
     /// The states in either set
     #[must_use]
     pub fn or(&self, other: &Self) -> Self {
-        Self(self.0.iter().zip(&other.0).map(|(a, b)| a | b).collect())
+        match (&self.repr, &other.repr) {
+            (Repr::Dense(a), Repr::Dense(b)) => Self::from_words(a.iter().zip(b).map(|(a, b)| a | b).collect()),
+            (Repr::Sparse(a), Repr::Sparse(b)) => {
+                let mut merged = Vec::with_capacity(a.len() + b.len());
+                let (mut i, mut j) = (0, 0);
+                while i < a.len() && j < b.len() {
+                    match a[i].cmp(&b[j]) {
+                        core::cmp::Ordering::Less => {
+                            merged.push(a[i]);
+                            i += 1;
+                        }
+                        core::cmp::Ordering::Greater => {
+                            merged.push(b[j]);
+                            j += 1;
+                        }
+                        core::cmp::Ordering::Equal => {
+                            merged.push(a[i]);
+                            i += 1;
+                            j += 1;
+                        }
+                    }
+                }
+                merged.extend_from_slice(&a[i..]);
+                merged.extend_from_slice(&b[j..]);
+                Self::from_sorted(self.words, merged).expanded()
+            }
+            (Repr::Dense(dense), Repr::Sparse(few)) | (Repr::Sparse(few), Repr::Dense(dense)) => {
+                let mut dense = dense.clone();
+                for &index in few {
+                    dense[index as usize / 64] |= 1 << (index % 64);
+                }
+                Self { words: self.words, repr: Repr::Dense(dense), memo: Memo::default() }
+            }
+        }
     }
 
     /// The states in this set but not the other
     #[must_use]
     pub fn minus(&self, other: &Self) -> Self {
-        Self(self.0.iter().zip(&other.0).map(|(a, b)| a & !b).collect())
+        match (&self.repr, &other.repr) {
+            (Repr::Dense(a), Repr::Dense(b)) => Self::from_words(a.iter().zip(b).map(|(a, b)| a & !b).collect()),
+            (Repr::Sparse(few), _) => Self::from_sorted(self.words, few.iter().copied().filter(|&i| !other.has(i)).collect()),
+            (Repr::Dense(dense), Repr::Sparse(few)) => {
+                let mut dense = dense.clone();
+                for &index in few {
+                    dense[index as usize / 64] &= !(1 << (index % 64));
+                }
+                Self::from_words(dense)
+            }
+        }
     }
 
     /// Remove the state at this position
     pub fn remove(&mut self, index: usize) {
-        self.0[index / 64] &= !(1 << (index % 64));
+        self.memo = Memo::default();
+        match &mut self.repr {
+            Repr::Dense(dense) => dense[index / 64] &= !(1 << (index % 64)),
+            Repr::Sparse(few) => {
+                if let Ok(at) = few.binary_search(&(index as u32)) {
+                    few.remove(at);
+                }
+            }
+        }
     }
 
     /// Whether the set has no states
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.iter().all(|&word| word == 0)
+        match &self.repr {
+            Repr::Dense(dense) => dense.iter().all(|&word| word == 0),
+            Repr::Sparse(few) => few.is_empty(),
+        }
     }
 
     /// Number of states
     #[must_use]
     pub fn count(&self) -> usize {
-        self.0.iter().map(|word| word.count_ones() as usize).sum()
+        match &self.repr {
+            Repr::Dense(dense) => dense.iter().map(|word| word.count_ones() as usize).sum(),
+            Repr::Sparse(few) => few.len(),
+        }
+    }
+
+    fn has(&self, index: u32) -> bool {
+        match &self.repr {
+            Repr::Dense(dense) => dense[index as usize / 64] >> (index % 64) & 1 == 1,
+            Repr::Sparse(few) => holds(few, index),
+        }
     }
 
     /// Whether the set holds the state at this position
     #[must_use]
     pub fn contains(&self, index: usize) -> bool {
-        self.0[index / 64] >> (index % 64) & 1 == 1
+        self.has(index as u32)
+    }
+
+    /// The states here passing a test of their positions
+    #[must_use]
+    pub fn filtered(&self, keep: impl Fn(usize) -> bool) -> Self {
+        match &self.repr {
+            Repr::Sparse(few) => Self::from_sorted(self.words, few.iter().copied().filter(|&index| keep(index as usize)).collect()),
+            Repr::Dense(_) => {
+                let mut words = vec![0u64; self.words as usize];
+                for index in self.indices().filter(|&index| keep(index)) {
+                    words[index / 64] |= 1 << (index % 64);
+                }
+                Self::from_words(words)
+            }
+        }
+    }
+
+    /// Whether few states are listed rather than a bitset kept
+    pub const fn is_sparse(&self) -> bool {
+        matches!(self.repr, Repr::Sparse(_))
     }
 
     /// Positions of the states in the set
     pub fn indices(&self) -> impl Iterator<Item = usize> + '_ {
-        self.0.iter().enumerate().flat_map(|(word_index, &word)| {
+        let (dense, few): (&[u64], &[u32]) = match &self.repr {
+            Repr::Dense(dense) => (dense, &[]),
+            Repr::Sparse(few) => (&[], few),
+        };
+        let bits = dense.iter().enumerate().flat_map(|(word_index, &word)| {
             let mut rest = word;
             core::iter::from_fn(move || {
                 (rest != 0).then(|| {
@@ -1106,7 +1541,8 @@ impl StateSet {
                     word_index * 64 + bit
                 })
             })
-        })
+        });
+        bits.chain(few.iter().map(|&index| index as usize))
     }
 }
 

@@ -26,9 +26,9 @@ impl Status {
     /// The status of the hands in `satisfying`, among the `possible` hands
     #[must_use]
     pub fn of(possible: &StateSet, satisfying: &StateSet) -> Self {
-        if possible.minus(satisfying).is_empty() {
+        if possible.is_subset(satisfying) {
             Self::Proven
-        } else if possible.and(satisfying).is_empty() {
+        } else if !possible.intersects(satisfying) {
             Self::Denied
         } else {
             Self::Open
