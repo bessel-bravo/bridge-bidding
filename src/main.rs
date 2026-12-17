@@ -54,7 +54,7 @@ Usage: bridge-bidding [--system NAME] <COMMAND>
   bridge-bidding dstar [--hand HAND] [CALL...]
                                   Each seat's shown range and d, unbid opponents, the residual,
                                   d* (partner's expected TP less 10), the threshold shift and the LOTT
-  bridge-bidding minima           Each competitive node's TP range at every overcalling, competitive
+  bridge-bidding minima [--all]   Each competitive node's TP range at every overcalling, competitive
                                   support and reopening position (for diffing thresholds)
   bridge-bidding practice [SEED] [--silent]  Bid as South; N, E and W bid the system (--silent: E-W pass).
                                   Type calls like 1H, 2NT or P; q quits";
@@ -97,7 +97,8 @@ fn main() -> ExitCode {
         ["findings"] => print_findings(),
         ["passes"] => print_passes(),
         ["bid", hand, ref calls @ ..] => print_bid(hand, calls),
-        ["minima"] => print_minima(),
+        ["minima"] => print_minima(false),
+        ["minima", "--all"] => print_minima(true),
         ["dstar", "--hand", hand, ref calls @ ..] => print_dstar(Some(hand), calls),
         ["dstar", ref calls @ ..] => print_dstar(None, calls),
         ["deals", count] => print_deals(count, None),
@@ -777,11 +778,11 @@ fn dstar_at(loaded: &Loaded, calls: &[Call]) -> (DStar, u8, Vec<Option<bridge_bi
     (DStar::new(ranges), fit, summaries.into_iter().map(Option::flatten).collect())
 }
 
-fn print_minima() -> Result<ExitCode, Box<dyn Error>> {
+fn print_minima(all: bool) -> Result<ExitCode, Box<dyn Error>> {
     let loaded = Loaded::mine();
     for position in &loaded.system.positions {
         let stage = Stage::after(&position.auction);
-        if !matches!(stage, Stage::Overcalling | Stage::CompetitiveSupport | Stage::Reopening) {
+        if !all && !matches!(stage, Stage::Overcalling | Stage::CompetitiveSupport | Stage::Reopening) {
             continue;
         }
         for rule in &position.rules {

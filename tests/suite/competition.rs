@@ -108,7 +108,7 @@ fn in_the_soup_compete_in_a_shown_fit_or_pass() {
     assert_eq!(choose("1H X P 2C", "Q32.AQJ432.Q32.2"), "P"); // 12 TP, six hearts: 13 TP needed (15 HCP before total points)
     assert_eq!(choose("1H X P 2C", "K32.AQJ432.KQ2.2"), "P"); // 15, six hearts: no fit
     assert_eq!(choose("1H X P 2C", "Q2.AQJ5432.Q32.2"), "P"); // seven hearts: no fit yet
-    assert_eq!(choose("1H X P 2C", "K.AQJ65432.K32.2"), "4♥"); // 13, eight hearts: the four level, competitive game
+    assert_eq!(choose("1H X P 2C", "K.AQJ65432.K32.2"), "3♥"); // 13, eight hearts: d* (2026-12-17) expects 6 opposite (a pass under a takeout double), 20 between us: three, not game (22)
 }
 
 #[test]

@@ -6,8 +6,10 @@
 //! against the tables in [`tricks`](crate::abstractions::tricks) (how high
 //! to compete: [`compete_level`]):
 //!
-//! - [`partner_hcp`] and [`partner_length`]: what partner probably holds
-//!   (competing uses the HCP; trumps count only what partner has shown),
+//! - [`partner_hcp`]: partner's expected TP, 10 + d* (difference points,
+//!   [`dstar`](super::dstar), since 2026-12-17), within partner's shown range.
+//! - [`partner_length`]: what partner probably holds in a suit (competing
+//!   counts only the trumps partner has shown),
 //!   from what every seat has shown: each of the other three seats starts
 //!   at the middle of the range its calls have shown (counting no more than
 //!   twice an even share, so a seat that's shown nothing starts near a
@@ -15,6 +17,7 @@
 //!   evenly (each kept within its range) until they hold exactly what I
 //!   can't see: 40 TP, or 13 cards in the suit, less mine.
 
+use super::dstar::{DStar, EVEN};
 use super::view::{AuctionView, Who};
 use crate::abstractions::state::MAX_POINTS;
 use crate::abstractions::tricks::{compete_level, round};
@@ -61,11 +64,19 @@ fn length_ranges(view: &AuctionView<'_>, suit: Suit) -> [(u8, u8); 3] {
     [Who::Partner, Who::Lho, Who::Rho].map(|who| view.ranges(who).map_or((0, 13), |(_, lengths)| lengths[index]))
 }
 
-/// The HCP partner probably holds, opposite this many of mine
+/// The TP partner probably holds, opposite this many of mine: 10 + d*
+/// (difference points, agreed 2026-12-17; it replaced [`share`] for
+/// strength), rounded, within what partner has shown
 #[must_use]
 pub fn partner_hcp(view: &AuctionView<'_>, mine: u8) -> u8 {
-    let [partner, lho, rho] = hcp_ranges(view);
-    share(40, mine, partner, [lho, rho])
+    partner_expected(&DStar::of(view), hcp_ranges(view)[0], mine)
+}
+
+/// Partner's expected TP from d*, opposite this many of mine, kept within
+/// partner's shown range
+fn partner_expected(dstar: &DStar, (low, high): (u8, u8), mine: u8) -> u8 {
+    let expected = EVEN + dstar.value(f32::from(mine) - EVEN);
+    round(expected.clamp(f32::from(low), f32::from(high.max(low)))).unwrap_or(low)
 }
 
 /// The cards partner probably holds in a suit, opposite this many of mine
@@ -79,9 +90,10 @@ pub fn partner_length(view: &AuctionView<'_>, suit: Suit, mine: u8) -> u8 {
 /// [`partner_hcp`]) make between `low` and `high` (if any) combined TP
 #[must_use]
 pub fn expects_combined(view: &AuctionView<'_>, low: u8, high: Option<u8>) -> Pred {
-    let [partner, lho, rho] = hcp_ranges(view);
+    let [partner, _, _] = hcp_ranges(view);
+    let dstar = DStar::of(view);
     let reaches = |mine: u8| {
-        let combined = mine + share(40, mine, partner, [lho, rho]);
+        let combined = mine + partner_expected(&dstar, partner, mine);
         combined >= low && high.is_none_or(|high| combined <= high)
     };
     any(runs((0..=MAX_POINTS).filter(|mine| reaches(*mine))).into_iter().map(|(low, high)| points(low..=high)).collect())
@@ -121,7 +133,8 @@ pub fn competes_to_game(view: &AuctionView<'_>, suit: Suit, call: Call) -> Pred 
 fn competes_with(view: &AuctionView<'_>, suit: Suit, call: Call, minimum: u8, alone: bool) -> Pred {
     let Call::Bid(bid) = call else { return never() };
     let level = bid.level.get();
-    let [partner, lho, rho] = hcp_ranges(view);
+    let [partner, _, _] = hcp_ranges(view);
+    let dstar = DStar::of(view);
     let lengths = length_ranges(view, suit);
     let reaches = |length: u8, points: u8| {
         let trumps = length + lengths[0].0;
@@ -129,7 +142,7 @@ fn competes_with(view: &AuctionView<'_>, suit: Suit, call: Call, minimum: u8, al
         if trumps < 8 && !(alone && length >= 6) {
             return false;
         }
-        let combined = points + share(40, points, partner, [lho, rho]);
+        let combined = points + partner_expected(&dstar, partner, points);
         if combined < minimum {
             return false;
         }
