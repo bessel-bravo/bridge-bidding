@@ -50,7 +50,7 @@ use crate::system::author::{PassKind,
     longest_then_higher,
 };
 use crate::system::available::{
-    Available, balancing, bid_count, competitive, complex, contract_at_most, contract_below, has_acted, has_bid, last_bid_was,
+    Available, balancing, bid_count, competitive, complex, contract_at_most, contract_below, has_acted, has_bid, last_bid_was, line,
     last_bid_was_any, last_call_was, natural_opening, opening_level, opening_was, partner_just_doubled, role,
 };
 use crate::system::goal::Goal;
@@ -530,6 +530,9 @@ pub fn cue_raise(params: &Params) -> SuitedNode<[Suit; 2]> {
         // At most 15: with more, a proven game comes first, so a cue raise
         // above the three level is never made.
         .strength_priced(params.cue_raise, Cost::Above(2))
+        // Two suits of theirs (opener's reopening new suit, 2026-12-17:
+        // 1♠ P P 2♣ 2♥ ?): the cheaper cue.
+        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
         .invites(Goal::AnyGame)
         .artificial()
         .contested()
@@ -988,16 +991,22 @@ pub fn cue_raise_minor_game() -> SuitedNode {
 // four-card suit or notrump with their suit stopped, cheapest, at 12+ a
 // one-level bid and 3 more a level.  Otherwise (long in theirs, say) pass.
 
-/// Opener in the balancing seat, after an overcall and partner's pass
+/// Opener's first rebid once the opponents have bid and partner hasn't:
+/// the balancing seat 1x (1y) P (P) ?, and since d* (2026-12-17) over
+/// their raise 1x (1y) P (2y) ? or their bid after partner's pass
+/// 1x (P) P (1y) ?, priced by d*
+/// against the reopening index (1♦ (1♥) P (P) ?)
 fn reopening() -> Available {
     role(Role::Opener)
-        .and(balancing())
-        .and(bid_count(2))
+        // Scope (2026-12-17): the balancing seat as before, then one suit
+        // of theirs, raised or bid after partner's pass; other lines (two
+        // suits of theirs, a double) wait, since the reopening double's
+        // answers aren't written over two suits.
+        .and(balancing().and(bid_count(2)).and(!complex()).or(line("1x 1y P 2y")).or(line("1x P P 1y")).or(line("1x P P 2y")))
         .and(!has_acted(Who::Partner))
         // Our weak two too (2♥ (2♠) P (P) ?), priced by d* like the rest.
         .and(opening_level(1).or(weak_two()))
         .and(contract_at_most(2))
-        .and(!complex())
 }
 
 /// X: short in their suit, or 18+ with any shape (2026-12-13, as the
