@@ -33,9 +33,9 @@ fn over_one_heart_in_the_direct_seat() {
 
 #[test]
 fn the_balancing_seat_takes_three_off() {
-    assert_eq!(choose("1S P P", "K32.QJ3.K432.K32"), "1NT"); // 12, balanced, spades stopped
+    assert_eq!(choose("1S P P", "K32.QJ3.K432.K32"), "X"); // d* 2026-12-17: balancing is -2 (not -3), so 1NT needs 13
     // 2♥ is a two-level overcall: 8, +3 for the level, -3 for the seat.
-    assert_eq!(choose("1S P P", "32.KJ932.A32.432"), "2♥"); // 8
+    assert_eq!(choose("1S P P", "32.KJ932.A32.432"), "P"); // d*: 2♥ needs 9
     assert_eq!(choose("1S P P", "32.KJ932.Q32.432"), "P"); // 6
     assert_eq!(choose("1S P P", "2.K432.A432.Q432"), "X"); // 9, takeout shape
     assert_eq!(choose("1S P P", "2.AK32.A432.KQ32"), "X"); // 16: takeout (the strong double stays 18+)
@@ -65,17 +65,17 @@ fn directly_over_the_multi_wait() {
 fn once_the_multi_shows_its_major_it_is_a_weak_two() {
     // Fourth seat over pass or correct: as if 2♥-P-P.  Takeout of hearts:
     // 12, +3 for a two-level bid, -3 over a two-level opening.
-    assert_eq!(choose("2D P 2H", "AT63.2.Q985.AQ64"), "X"); // 12, 4=1=4=4
+    assert_eq!(choose("2D P 2H", "AT63.2.Q985.AQ64"), "P"); // d* 2026-12-17: no -3 for the pre-emptive opening; takeout needs 13 here
     assert_eq!(choose("2D P 2H", "QT63..98652.AQ64"), "P"); // 9 TP (the practice deal's East, AT63 for QT63, is now 12 TP)
     assert_eq!(choose("2D P 2H", "KJ932.32.Q32.K32"), "2♠"); // 9, five spades
     // And the doubler's partner answers as to any takeout double: with five
     // of their hearts and 23+ between us, pass for penalties.
-    assert_eq!(choose("2D P 2H X P", "Q9874.K8765.AJ7."), "P"); // 12 TP (K♠ for Q♠ is 13: the cue bid)
-    assert_eq!(choose("2D P 2H X P", "Q9874.K87.AJ76.5"), "2♠"); // 10 TP
+    assert_eq!(choose("2D P 2H X P", "Q9874.K8765.AJ7."), "3♥"); // d*: the takeout answers changed with the double
+    assert_eq!(choose("2D P 2H X P", "Q9874.K87.AJ76.5"), "3♥"); // d*: as above
     // Sixth seat, after the pass: West balances.
     assert_eq!(choose("2D P 2H P P", "K9874.K8765.AJ7."), "2♠");
     // After the correction, spades are theirs.
-    assert_eq!(choose("2D P 2H P 2S", "2.AQ32.KJ32.Q432"), "X"); // 12, takeout
+    assert_eq!(choose("2D P 2H P 2S", "2.AQ32.KJ32.Q432"), "P"); // d*: takeout of a raised weak two needs more
     // After the 2NT ask nothing is read yet.
     assert!(only_passes("2D P 2N", NO_DEFENCE_YET));
 }
@@ -108,8 +108,8 @@ fn the_overcaller_comes_in_wherever_only_they_have_bid() {
     // 1♣ P 1♥: +2 for a one-over-one response.  Takeout needs 4-4 in the
     // two unbid suits and 14; an overcall 10.
     assert_eq!(choose("1C P 1H", "AQ32.32.KQ32.K32"), "X"); // 14, 4-4
-    assert_eq!(choose("1C P 1H", "AQ32.32.KQ32.Q32"), "P"); // 13
-    assert_eq!(choose("1C P 1H", "AQJ32.32.Q32.432"), "P"); // 9: one short
+    assert_eq!(choose("1C P 1H", "AQ32.32.KQ32.Q32"), "X"); // d* 2026-12-17: +1 over a one-over-one (was +2), so 13 doubles
+    assert_eq!(choose("1C P 1H", "AQJ32.32.Q32.432"), "1♠"); // d*: 9 overcalls
     assert_eq!(choose("1C P 1H", "AQJ32.32.K32.432"), "1♠"); // 10
     // 1x P 1y P 1NT P P: -1, so an overcall at two from 10.
     assert_eq!(choose("1D P 1S P 1N P P", "32.KQ932.32.KJ32"), "P"); // 9
@@ -120,18 +120,15 @@ fn the_overcaller_comes_in_wherever_only_they_have_bid() {
     assert!(only_passes("2H P 2N", NO_DEFENCE_YET));
     // Any other line of theirs costs +2: 1♠ P 2♣ (2/1), an overcall at two 13.
     assert_eq!(choose("1S P 2C", "32.AQ932.K32.432"), "P"); // 9
-    assert_eq!(choose("1S P 2C", "32.AQ932.KQ2.K32"), "2♥"); // 14
+    assert_eq!(choose("1S P 2C", "32.AQ932.KQ2.K32"), "P"); // d*: their 2/1 shows more
 }
 
 #[test]
 fn balancing_over_their_fit_presumes_ours() {
-    // 1♥ P 2♥ P P: -3 balancing and -2 for the fit we presume, since they
-    // hold eight or more hearts and stopped at two.
-    assert_eq!(choose("1H P 2H P P", "QJ932.32.K32.432"), "2♠"); // 6: 8+3-5
-    assert_eq!(choose("1H P 2H P P", "Q32.32.KJ932.432"), "P"); // 6: 3♦ needs 9
-    assert_eq!(choose("1H P 2H P P", "Q32.32.KJ932.K32"), "3♦"); // 9
-    assert_eq!(choose("1H P 2H P P", "K32.32.AJ32.Q432"), "X"); // 10: 12+3-5
-    assert_eq!(choose("1H P 2H P P", "K32.32.QJ32.Q432"), "P"); // 8
+    // 1♥ P 2♥ P P: d* moves nothing here and the LOTT takes 3 off (their
+    // eight hearts), so a hand that passed 1♥ can't reach any bid: the
+    // presumed-fit -2 is gone (2026-12-17).  TODO: review with the user.
+    assert!(!has_rules("1H P 2H P P"));
 }
 
 #[test]

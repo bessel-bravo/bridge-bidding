@@ -41,7 +41,7 @@
 use crate::blocks::games::{MINOR_GAME_POINTS, NOTRUMP_GAME};
 use crate::system::view::Stage;
 use core::ops::RangeBounds;
-use crate::system::adjust::{Adjustment, Cost};
+use crate::system::adjust::Cost;
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
 use crate::abstractions::vocabulary::{Points, at_least, longer, points};
 use crate::constraint::{Pred, all, always, any, never, not, partnership};
@@ -146,18 +146,6 @@ fn responding() -> Available {
 /// Our side opened a weak two in a major (Leo's five-four)
 fn weak_two() -> Available {
     opening_was(WEAK_FIVE_FOUR)
-}
-
-/// What a weak two is worth against the one-level opening the answers are
-/// priced over (agreed 2026-12-13), mirroring the overcaller's situations:
-/// partner shows 6-11, not 12+, so the weak two's partner pays 6 more for
-/// every priced bid; the weak two's own side (opener reopening) 6 less.
-#[must_use]
-pub fn sides() -> Vec<Adjustment> {
-    vec![
-        Adjustment::new("opposite our weak two", role(Role::Responder).and(weak_two()), 6),
-        Adjustment::new("our weak two's own side", role(Role::Opener).and(weak_two()), -6),
-    ]
 }
 
 /// Partner bid a suit: the advancer after an overcall, or the responder
@@ -375,8 +363,14 @@ impl Answers {
             .bid_jump(jumps, SUIT)
             .when(|_| always())
             // Equal minors, higher first: opposite a weak two the passed
-            // hand had no negative double (2026-12-13).
-            .discriminate_suits(longest_then_higher())
+            // hand had no negative double (2026-12-13).  Answering opener's
+            // reopening double the tie no longer arises (d*, 2026-12-17:
+            // the weak two doesn't reopen), so the longest alone.
+            .discriminate_suits(if matches!(self.extra, Some(Extra::PartnerSuit)) && jumps == 1 {
+                vec![SuitDiscriminator::longest()]
+            } else {
+                longest_then_higher()
+            })
             .contested();
         match self.cost {
             Cost::Free => node.strength_priced(band, Cost::Free),
@@ -524,7 +518,9 @@ pub fn cue_raise(params: &Params) -> SuitedNode<[Suit; 2]> {
             "{} HCP with a fit in partner's suit: their suit, inviting game (with game values, game).",
             params.cue_raise
         ))
-        .available(shared())
+        // Below the four level (2026-12-17: d* can lower the price enough
+        // to offer a 4-level cue, which no hand ever makes).
+        .available(shared().and(contract_below("3C")))
         .for_each_suit(SuitRole::Opponent)
         .with_suit(SuitRole::PartnerLast)
         .bid_cheapest(SUIT)
@@ -545,7 +541,9 @@ pub fn competitive_jump_raise(params: &Params) -> SuitedNode {
     GenericNode::new(COMPETITIVE_JUMP_RAISE)
         .stage(Stage::CompetitiveSupport)
         .notes(format!("{} HCP with four or more of partner's suit: a jump, pre-emptive.", params.jump_raise))
-        .available(shared())
+        // Over a contract below 2♠ (2026-12-17: d* can lower the price
+        // enough to offer a jump to the four level, which no hand makes).
+        .available(shared().and(contract_below("2S")))
         .for_each_suit(SuitRole::PartnerLast)
         .bid_jump(1, SUIT)
         .when(|ours| all(vec![at_least(ours, 4), fit(ours)]))
@@ -667,7 +665,7 @@ pub fn negative_double(params: &Params) -> SuitedNode<[Suit; 2]> {
     GenericNode::new(NEGATIVE_DOUBLE)
         .stage(Stage::CompetitiveSupport)
         .notes(format!(
-            "{} HCP with three or more in both unbid suits, no maximum, over 1♥ to 2♦: 3 fewer over 1♦, 3 more over 2♥ to 3♦, and so on.",
+            "{} HCP with three or more in both unbid suits, no maximum, over 1♣ to 2♦, 3 more over 2♥ to 3♦, and so on.",
             params.negative_double
         ))
         // Not opposite a weak two: the penalty double below.
@@ -996,7 +994,7 @@ fn reopening() -> Available {
         .and(balancing())
         .and(bid_count(2))
         .and(!has_acted(Who::Partner))
-        // Our weak two too (2♥ (2♠) P (P) ?), 6 cheaper by its side.
+        // Our weak two too (2♥ (2♠) P (P) ?), priced by d* like the rest.
         .and(opening_level(1).or(weak_two()))
         .and(contract_at_most(2))
         .and(!complex())
@@ -1133,7 +1131,5 @@ pub fn discriminators() -> Vec<Discriminator> {
 /// This block's nodes and discriminators, as a package
 #[must_use]
 pub fn package(params: &Params) -> crate::system::author::Authored {
-    let mut package = crate::system::author::Authored::new(nodes(params), discriminators());
-    package.adjustments.sides = sides();
-    package
+    crate::system::author::Authored::new(nodes(params), discriminators())
 }

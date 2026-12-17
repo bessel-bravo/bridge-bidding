@@ -138,10 +138,13 @@ pub const INDEXES: [Index; 3] = [
 
 /// d* at the overcalling index, 1♦ ?
 pub const OVERCALL_INDEX: f32 = -2.5;
-/// d* at the competitive support index, 1♦ (1♥) ?
-pub const SUPPORT_INDEX: f32 = 1.75;
-/// d* at the opener's rebid index, 1♦ (1♥) P (P) ?, for a 12 TP opener
-pub const REOPENING_INDEX: f32 = -3.5;
+/// d* at the competitive support index, 1♦ (1♥) ?: the compiled overcall
+/// shows 8-16 (d +0.67), not the 11-17 (+3) of the design notes' 1.75
+pub const SUPPORT_INDEX: f32 = 2.33;
+/// d* at the opener's rebid index, 1♦ (1♥) P (P) ?, for a 12 TP opener:
+/// compiled, partner's pass shows 0-29 and RHO's 0-15 (both wide, -3.33),
+/// so -1.33 rather than the design notes' -3.5
+pub const REOPENING_INDEX: f32 = -1.33;
 
 /// The index hand for a stage, if d* prices it
 #[must_use]

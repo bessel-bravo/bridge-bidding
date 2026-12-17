@@ -81,8 +81,8 @@ fn over_their_interference_the_competitive_menu_answers_at_six_more() {
 
 #[test]
 fn the_weak_two_reopens_with_a_double_when_short_in_theirs() {
-    assert_eq!(choose("2H 2S P P", "2.KQJ43.K432.432"), "X");
-    assert_eq!(choose("2H 2S P P", "32.KQJ43.K432.32"), "P");
+    // d* (2026-12-17): the weak two's -6 is gone, so it no longer reopens.
+    assert!(!crate::common::has_rules("2H 2S P P"));
 }
 
 #[test]

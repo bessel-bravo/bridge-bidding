@@ -1,0 +1,906 @@
+node: move x count (positions in both)
+  1NT overcall: +0x12, +1x4
+  competitive jump raise: -2x18, -1x12, +0x46, +1x24, +2x27
+  competitive new suit: -2x30, -1x78, +0x80, +1x87, +2x86, +3x30, +4x16
+  competitive raise: -3x26, -2x60, -1x37, +0x26, +1x24, +2x27, +3x21
+  cue raise: -2x6, -1x12, +0x41, +1x11, +2x9, +3x9
+  jump overcall: +0x19, +1x24
+  negative double: -2x18, -1x22, +0x23, +1x1, +2x2, +3x1
+  overcall: -7x1, -5x5, -4x5, -3x18, -2x5, -1x87, +0x158, +1x97, +2x55, +3x34, +4x3
+  reopening double: -2x1, -1x18, +0x26, +1x17, +2x1, +3x4
+  reopening: new suit: -2x2, -1x10, +0x23, +1x25
+  reopening: notrump: -2x1, -1x18, +0x30, +1x17, +2x1
+  reopening: own suit: -2x1, -1x18, +0x30, +1x17, +2x1
+  takeout double: -9x2, -8x1, -7x4, -6x2, -5x22, -4x21, -3x27, -2x99, -1x92, +0x139, +1x40, +2x71, +3x80, +4x16, +5x8
+  weak two: penalty double: -4x1, -3x11
+bids gone: 1031, bids new: 740
+flagged (|move|>=2): 889
+  competitive jump raise     P 1♥ 1♠ P                    3♠        5-7 -> 7-7      +2
+  competitive jump raise     1♣ P P 1♠ P                  3♠        5-7 -> 7-7      +2
+  competitive jump raise     1♣ P P 1♥ P                  3♥        5-7 -> 7-7      +2
+  competitive jump raise     1♣ P P 1♦ P                  3♦        5-7 -> 7-7      +2
+  competitive jump raise     1♥ P P 1♠ P                  3♠        5-7 -> 7-7      +2
+  competitive jump raise     1♦ P P 1♠ P                  3♠        5-7 -> 7-7      +2
+  competitive jump raise     1♦ P P 1♥ P                  3♥        5-7 -> 7-7      +2
+  competitive jump raise     P P 1♥ 1♠ P                  3♠        5-7 -> 7-7      +2
+  competitive jump raise     1♣ P P 1♠ P P                3♣        5-7 -> 3-7      -2
+  competitive jump raise     1♣ P P 1♥ P P                3♣        5-7 -> 3-7      -2
+  competitive jump raise     1♣ P P 1♦ P P                3♣        5-7 -> 3-7      -2
+  competitive jump raise     1♥ P P 1♠ P P                3♥        5-7 -> 3-7      -2
+  competitive jump raise     1♦ P P 1♠ P P                3♦        5-7 -> 3-7      -2
+  competitive jump raise     1♦ P P 1♥ P P                3♦        5-7 -> 3-7      -2
+  competitive jump raise     P 1♣ P P 1♠ P                3♠        5-7 -> 7-7      +2
+  competitive jump raise     P 1♣ P P 1♥ P                3♥        5-7 -> 7-7      +2
+  competitive jump raise     P 1♣ P P 1♦ P                3♦        5-7 -> 7-7      +2
+  competitive jump raise     P 1♥ P P 1♠ P                3♠        5-7 -> 7-7      +2
+  competitive jump raise     P 1♦ P P 1♠ P                3♠        5-7 -> 7-7      +2
+  competitive jump raise     P 1♦ P P 1♥ P                3♥        5-7 -> 7-7      +2
+  competitive jump raise     P P P 1♥ 1♠ P                3♠        5-7 -> 7-7      +2
+  competitive jump raise     P 1♣ P P 1♠ P P              3♣        5-7 -> 3-7      -2
+  competitive jump raise     P 1♣ P P 1♥ P P              3♣        5-7 -> 3-7      -2
+  competitive jump raise     P 1♣ P P 1♦ P P              3♣        5-7 -> 3-7      -2
+  competitive jump raise     P 1♥ P P 1♠ P P              3♥        5-7 -> 3-7      -2
+  competitive jump raise     P 1♦ P P 1♠ P P              3♦        5-7 -> 3-7      -2
+  competitive jump raise     P 1♦ P P 1♥ P P              3♦        5-7 -> 3-7      -2
+  competitive jump raise     P P 1♣ P P 1♠ P              3♠        5-7 -> 7-7      +2
+  competitive jump raise     P P 1♣ P P 1♥ P              3♥        5-7 -> 7-7      +2
+  competitive jump raise     P P 1♣ P P 1♦ P              3♦        5-7 -> 7-7      +2
+  competitive jump raise     P P 1♥ P P 1♠ P              3♠        5-7 -> 7-7      +2
+  competitive jump raise     P P 1♦ P P 1♠ P              3♠        5-7 -> 7-7      +2
+  competitive jump raise     P P 1♦ P P 1♥ P              3♥        5-7 -> 7-7      +2
+  competitive jump raise     P P 1♣ P P 1♠ P P            3♣        5-7 -> 3-7      -2
+  competitive jump raise     P P 1♣ P P 1♥ P P            3♣        5-7 -> 3-7      -2
+  competitive jump raise     P P 1♣ P P 1♦ P P            3♣        5-7 -> 3-7      -2
+  competitive jump raise     P P 1♥ P P 1♠ P P            3♥        5-7 -> 3-7      -2
+  competitive jump raise     P P 1♦ P P 1♠ P P            3♦        5-7 -> 3-7      -2
+  competitive jump raise     P P 1♦ P P 1♥ P P            3♦        5-7 -> 3-7      -2
+  competitive jump raise     P P P 1♣ P P 1♠ P            3♠        5-7 -> 7-7      +2
+  competitive jump raise     P P P 1♣ P P 1♥ P            3♥        5-7 -> 7-7      +2
+  competitive jump raise     P P P 1♣ P P 1♦ P            3♦        5-7 -> 7-7      +2
+  competitive jump raise     P P P 1♥ P P 1♠ P            3♠        5-7 -> 7-7      +2
+  competitive jump raise     P P P 1♦ P P 1♠ P            3♠        5-7 -> 7-7      +2
+  competitive jump raise     P P P 1♦ P P 1♥ P            3♥        5-7 -> 7-7      +2
+  competitive new suit       1♠ 2♣ P                      2♥      11-36 -> 13-36    +2
+  competitive new suit       1♠ 2♣ P                      2♦      11-36 -> 13-36    +2
+  competitive new suit       1♠ 2♥ P                      3♦      14-36 -> 17-36    +3
+  competitive new suit       1♠ 2♥ P                      3♣      14-36 -> 17-36    +3
+  competitive new suit       1♠ 2♦ P                      2♥      11-36 -> 14-36    +3
+  competitive new suit       1♠ 2♦ P                      3♣      14-36 -> 17-36    +3
+  competitive new suit       1♣ 1♠ P                      2♥      11-36 -> 14-36    +3
+  competitive new suit       1♣ 1♠ P                      2♦      11-36 -> 14-36    +3
+  competitive new suit       1♣ 1♥ P                      1♠       8-36 -> 11-36    +3
+  competitive new suit       1♣ 1♥ P                      2♦      11-36 -> 14-36    +3
+  competitive new suit       1♣ 1♦ P                      1♠       8-36 -> 11-36    +3
+  competitive new suit       1♣ 1♦ P                      1♥       8-36 -> 11-36    +3
+  competitive new suit       1♣ 2♠ P                      3♥      14-36 -> 18-36    +4
+  competitive new suit       1♣ 2♠ P                      3♦      14-36 -> 18-36    +4
+  competitive new suit       1♣ 2♥ P                      2♠      11-36 -> 15-36    +4
+  competitive new suit       1♣ 2♥ P                      3♦      14-36 -> 18-36    +4
+  competitive new suit       1♣ 2♦ P                      2♠      11-36 -> 15-36    +4
+  competitive new suit       1♣ 2♦ P                      2♥      11-36 -> 15-36    +4
+  competitive new suit       1♥ 1♠ P                      2♦      11-36 -> 14-36    +3
+  competitive new suit       1♥ 1♠ P                      2♣      11-36 -> 14-36    +3
+  competitive new suit       1♥ 2♠ P                      3♦      14-36 -> 18-36    +4
+  competitive new suit       1♥ 2♠ P                      3♣      14-36 -> 18-36    +4
+  competitive new suit       1♥ 2♣ P                      2♠      11-36 -> 13-36    +2
+  competitive new suit       1♥ 2♣ P                      2♦      11-36 -> 13-36    +2
+  competitive new suit       1♥ 2♦ P                      2♠      11-36 -> 14-36    +3
+  competitive new suit       1♥ 2♦ P                      3♣      14-36 -> 17-36    +3
+  competitive new suit       1♦ 1♠ P                      2♥      11-36 -> 14-36    +3
+  competitive new suit       1♦ 1♠ P                      2♣      11-36 -> 14-36    +3
+  competitive new suit       1♦ 1♥ P                      1♠       8-36 -> 11-36    +3
+  competitive new suit       1♦ 1♥ P                      2♣      11-36 -> 14-36    +3
+  competitive new suit       1♦ 2♠ P                      3♥      14-36 -> 18-36    +4
+  competitive new suit       1♦ 2♠ P                      3♣      14-36 -> 18-36    +4
+  competitive new suit       1♦ 2♣ P                      2♠      11-36 -> 13-36    +2
+  competitive new suit       1♦ 2♣ P                      2♥      11-36 -> 13-36    +2
+  competitive new suit       1♦ 2♥ P                      2♠      11-36 -> 15-36    +4
+  competitive new suit       1♦ 2♥ P                      3♣      14-36 -> 18-36    +4
+  competitive new suit       P 1♣ 2♠                      3♥      14-36 -> 12-36    -2
+  competitive new suit       P 1♣ 2♠                      3♦      14-36 -> 12-36    -2
+  competitive new suit       P 1♣ 2♥                      2♠      11-36 -> 9-36     -2
+  competitive new suit       P 1♣ 2♥                      3♦      14-36 -> 12-36    -2
+  competitive new suit       P 1♣ 2♦                      2♠      11-36 -> 9-36     -2
+  competitive new suit       P 1♣ 2♦                      2♥      11-36 -> 9-36     -2
+  competitive new suit       P 1♥ 2♠                      3♦      14-36 -> 12-36    -2
+  competitive new suit       P 1♥ 2♠                      3♣      14-36 -> 12-36    -2
+  competitive new suit       P 1♦ 2♠                      3♥      14-36 -> 12-36    -2
+  competitive new suit       P 1♦ 2♠                      3♣      14-36 -> 12-36    -2
+  competitive new suit       P 1♦ 2♥                      2♠      11-36 -> 9-36     -2
+  competitive new suit       P 1♦ 2♥                      3♣      14-36 -> 12-36    -2
+  competitive new suit       P 1♣ 1♥ P                    1♠       8-36 -> 11-36    +3
+  competitive new suit       P 1♣ 1♦ P                    1♠       8-36 -> 11-36    +3
+  competitive new suit       P 1♣ 1♦ P                    1♥       8-36 -> 11-36    +3
+  competitive new suit       P 1♦ 1♥ P                    1♠       8-36 -> 11-36    +3
+  competitive new suit       P P 1♣ 2♥                    2♠      11-36 -> 9-36     -2
+  competitive new suit       P P 1♣ 2♦                    2♠      11-36 -> 9-36     -2
+  competitive new suit       P P 1♣ 2♦                    2♥      11-36 -> 9-36     -2
+  competitive new suit       P P 1♦ 2♥                    2♠      11-36 -> 9-36     -2
+  competitive new suit       1♣ P P 1♠ P                  2♥      11-36 -> 13-36    +2
+  competitive new suit       1♣ P P 1♠ P                  2♦      11-36 -> 13-36    +2
+  competitive new suit       1♣ P P 1♥ P                  1♠       8-36 -> 10-36    +2
+  competitive new suit       1♣ P P 1♥ P                  2♦      11-36 -> 13-36    +2
+  competitive new suit       1♣ P P 1♦ P                  1♠       8-36 -> 10-36    +2
+  competitive new suit       1♣ P P 1♦ P                  1♥       8-36 -> 10-36    +2
+  competitive new suit       1♣ P P 2♠ P                  3♥      14-36 -> 16-36    +2
+  competitive new suit       1♣ P P 2♠ P                  3♦      14-36 -> 16-36    +2
+  competitive new suit       1♣ P P 2♥ P                  2♠      11-36 -> 13-36    +2
+  competitive new suit       1♣ P P 2♥ P                  3♦      14-36 -> 16-36    +2
+  competitive new suit       1♣ P P 2♦ P                  2♠      11-36 -> 13-36    +2
+  competitive new suit       1♣ P P 2♦ P                  2♥      11-36 -> 13-36    +2
+  competitive new suit       1♥ P P 1♠ P                  2♦      11-36 -> 13-36    +2
+  competitive new suit       1♥ P P 1♠ P                  2♣      11-36 -> 13-36    +2
+  competitive new suit       1♥ P P 2♠ P                  3♦      14-36 -> 16-36    +2
+  competitive new suit       1♥ P P 2♠ P                  3♣      14-36 -> 16-36    +2
+  competitive new suit       1♦ P P 1♠ P                  2♥      11-36 -> 13-36    +2
+  competitive new suit       1♦ P P 1♠ P                  2♣      11-36 -> 13-36    +2
+  competitive new suit       1♦ P P 1♥ P                  1♠       8-36 -> 10-36    +2
+  competitive new suit       1♦ P P 1♥ P                  2♣      11-36 -> 13-36    +2
+  competitive new suit       1♦ P P 2♠ P                  3♥      14-36 -> 16-36    +2
+  competitive new suit       1♦ P P 2♠ P                  3♣      14-36 -> 16-36    +2
+  competitive new suit       1♦ P P 2♥ P                  2♠      11-36 -> 13-36    +2
+  competitive new suit       1♦ P P 2♥ P                  3♣      14-36 -> 16-36    +2
+  competitive new suit       P P 1♣ 1♥ P                  1♠       8-36 -> 11-36    +3
+  competitive new suit       P P 1♣ 1♦ P                  1♠       8-36 -> 11-36    +3
+  competitive new suit       P P 1♣ 1♦ P                  1♥       8-36 -> 11-36    +3
+  competitive new suit       P P 1♦ 1♥ P                  1♠       8-36 -> 11-36    +3
+  competitive new suit       P P P 1♣ 1♠                  2♥      11-36 -> 9-36     -2
+  competitive new suit       P P P 1♣ 1♠                  2♦      11-36 -> 9-36     -2
+  competitive new suit       P P P 1♣ 1♥                  1♠       8-36 -> 6-36     -2
+  competitive new suit       P P P 1♣ 1♥                  2♦      11-36 -> 9-36     -2
+  competitive new suit       P P P 1♣ 1♦                  1♠       8-36 -> 6-36     -2
+  competitive new suit       P P P 1♣ 1♦                  1♥       8-36 -> 6-36     -2
+  competitive new suit       P P P 1♣ 2♦                  2♠      11-36 -> 9-36     -2
+  competitive new suit       P P P 1♣ 2♦                  2♥      11-36 -> 9-36     -2
+  competitive new suit       P P P 1♥ 1♠                  2♦      11-36 -> 9-36     -2
+  competitive new suit       P P P 1♥ 1♠                  2♣      11-36 -> 9-36     -2
+  competitive new suit       P P P 1♦ 1♠                  2♥      11-36 -> 9-36     -2
+  competitive new suit       P P P 1♦ 1♠                  2♣      11-36 -> 9-36     -2
+  competitive new suit       P P P 1♦ 1♥                  1♠       8-36 -> 6-36     -2
+  competitive new suit       P P P 1♦ 1♥                  2♣      11-36 -> 9-36     -2
+  competitive new suit       P 1♠ P P 2♣ P                2♥      11-36 -> 13-36    +2
+  competitive new suit       P 1♠ P P 2♣ P                2♦      11-36 -> 13-36    +2
+  competitive new suit       P 1♠ P P 2♥ P                3♦      14-36 -> 16-36    +2
+  competitive new suit       P 1♠ P P 2♥ P                3♣      14-36 -> 16-36    +2
+  competitive new suit       P 1♠ P P 2♦ P                2♥      11-36 -> 13-36    +2
+  competitive new suit       P 1♠ P P 2♦ P                3♣      14-36 -> 16-36    +2
+  competitive new suit       P 1♣ P P 1♠ P                2♥      11-36 -> 13-36    +2
+  competitive new suit       P 1♣ P P 1♠ P                2♦      11-36 -> 13-36    +2
+  competitive new suit       P 1♣ P P 1♥ P                1♠       8-36 -> 10-36    +2
+  competitive new suit       P 1♣ P P 1♥ P                2♦      11-36 -> 13-36    +2
+  competitive new suit       P 1♣ P P 1♦ P                1♠       8-36 -> 10-36    +2
+  competitive new suit       P 1♣ P P 1♦ P                1♥       8-36 -> 10-36    +2
+  competitive new suit       P 1♣ P P 2♥ P                2♠      11-36 -> 15-36    +4
+  competitive new suit       P 1♣ P P 2♦ P                2♠      11-36 -> 13-36    +2
+  competitive new suit       P 1♣ P P 2♦ P                2♥      11-36 -> 13-36    +2
+  competitive new suit       P 1♥ P P 1♠ P                2♦      11-36 -> 13-36    +2
+  competitive new suit       P 1♥ P P 1♠ P                2♣      11-36 -> 13-36    +2
+  competitive new suit       P 1♥ P P 2♣ P                2♠      11-36 -> 13-36    +2
+  competitive new suit       P 1♥ P P 2♣ P                2♦      11-36 -> 13-36    +2
+  competitive new suit       P 1♥ P P 2♦ P                2♠      11-36 -> 13-36    +2
+  competitive new suit       P 1♥ P P 2♦ P                3♣      14-36 -> 16-36    +2
+  competitive new suit       P 1♦ P P 1♠ P                2♥      11-36 -> 13-36    +2
+  competitive new suit       P 1♦ P P 1♠ P                2♣      11-36 -> 13-36    +2
+  competitive new suit       P 1♦ P P 1♥ P                1♠       8-36 -> 10-36    +2
+  competitive new suit       P 1♦ P P 1♥ P                2♣      11-36 -> 13-36    +2
+  competitive new suit       P 1♦ P P 2♣ P                2♠      11-36 -> 13-36    +2
+  competitive new suit       P 1♦ P P 2♣ P                2♥      11-36 -> 13-36    +2
+  competitive new suit       P 1♦ P P 2♥ P                2♠      11-36 -> 15-36    +4
+  competitive new suit       P 2♥ P P 2♠ P                3♦      14-36 -> 16-36    +2
+  competitive new suit       P 2♥ P P 2♠ P                3♣      14-36 -> 16-36    +2
+  competitive new suit       P P P 1♣ 1♥ P                1♠       8-36 -> 11-36    +3
+  competitive new suit       P P P 1♣ 1♦ P                1♠       8-36 -> 11-36    +3
+  competitive new suit       P P P 1♣ 1♦ P                1♥       8-36 -> 11-36    +3
+  competitive new suit       P P P 1♦ 1♥ P                1♠       8-36 -> 11-36    +3
+  competitive new suit       P 2♦ P 2♥ 2♠ P               3♦      14-36 -> 16-36    +2
+  competitive new suit       P 2♦ P 2♥ 2♠ P               3♣      14-36 -> 16-36    +2
+  competitive new suit       P P 1♠ P P 2♣ P              2♥      11-36 -> 13-36    +2
+  competitive new suit       P P 1♠ P P 2♣ P              2♦      11-36 -> 13-36    +2
+  competitive new suit       P P 1♠ P P 2♥ P              3♦      14-36 -> 16-36    +2
+  competitive new suit       P P 1♠ P P 2♥ P              3♣      14-36 -> 16-36    +2
+  competitive new suit       P P 1♠ P P 2♦ P              2♥      11-36 -> 13-36    +2
+  competitive new suit       P P 1♠ P P 2♦ P              3♣      14-36 -> 16-36    +2
+  competitive new suit       P P 1♣ P P 1♠ P              2♥      11-36 -> 13-36    +2
+  competitive new suit       P P 1♣ P P 1♠ P              2♦      11-36 -> 13-36    +2
+  competitive new suit       P P 1♣ P P 1♥ P              1♠       8-36 -> 10-36    +2
+  competitive new suit       P P 1♣ P P 1♥ P              2♦      11-36 -> 13-36    +2
+  competitive new suit       P P 1♣ P P 1♦ P              1♠       8-36 -> 10-36    +2
+  competitive new suit       P P 1♣ P P 1♦ P              1♥       8-36 -> 10-36    +2
+  competitive new suit       P P 1♣ P P 2♥ P              2♠      11-36 -> 15-36    +4
+  competitive new suit       P P 1♣ P P 2♦ P              2♠      11-36 -> 13-36    +2
+  competitive new suit       P P 1♣ P P 2♦ P              2♥      11-36 -> 13-36    +2
+  competitive new suit       P P 1♥ P P 1♠ P              2♦      11-36 -> 13-36    +2
+  competitive new suit       P P 1♥ P P 1♠ P              2♣      11-36 -> 13-36    +2
+  competitive new suit       P P 1♥ P P 2♣ P              2♠      11-36 -> 13-36    +2
+  competitive new suit       P P 1♥ P P 2♣ P              2♦      11-36 -> 13-36    +2
+  competitive new suit       P P 1♥ P P 2♦ P              2♠      11-36 -> 13-36    +2
+  competitive new suit       P P 1♥ P P 2♦ P              3♣      14-36 -> 16-36    +2
+  competitive new suit       P P 1♦ P P 1♠ P              2♥      11-36 -> 13-36    +2
+  competitive new suit       P P 1♦ P P 1♠ P              2♣      11-36 -> 13-36    +2
+  competitive new suit       P P 1♦ P P 1♥ P              1♠       8-36 -> 10-36    +2
+  competitive new suit       P P 1♦ P P 1♥ P              2♣      11-36 -> 13-36    +2
+  competitive new suit       P P 1♦ P P 2♣ P              2♠      11-36 -> 13-36    +2
+  competitive new suit       P P 1♦ P P 2♣ P              2♥      11-36 -> 13-36    +2
+  competitive new suit       P P 1♦ P P 2♥ P              2♠      11-36 -> 15-36    +4
+  competitive raise          1♣ 1♠ P                      2♠        6-9 -> 9-9      +3
+  competitive raise          1♣ 1♥ P                      2♥        6-9 -> 9-9      +3
+  competitive raise          1♣ 1♦ P                      2♦        6-9 -> 9-9      +3
+  competitive raise          1♥ 1♠ P                      2♠        6-9 -> 9-9      +3
+  competitive raise          1♦ 1♠ P                      2♠        6-9 -> 9-9      +3
+  competitive raise          1♦ 1♥ P                      2♥        6-9 -> 9-9      +3
+  competitive raise          P 1♣ 2♠                      3♣        9-9 -> 7-9      -2
+  competitive raise          P 1♣ 2♥                      3♣        9-9 -> 7-9      -2
+  competitive raise          P 1♣ 2♦                      3♣        9-9 -> 7-9      -2
+  competitive raise          P 1♥ 2♠                      3♥        9-9 -> 7-9      -2
+  competitive raise          P 1♦ 2♠                      3♦        9-9 -> 7-9      -2
+  competitive raise          P 1♦ 2♥                      3♦        9-9 -> 7-9      -2
+  competitive raise          P 1♣ 1♠ P                    2♠        6-9 -> 9-9      +3
+  competitive raise          P 1♣ 1♥ P                    2♥        6-9 -> 9-9      +3
+  competitive raise          P 1♣ 1♦ P                    2♦        6-9 -> 9-9      +3
+  competitive raise          P 1♥ 1♠ P                    2♠        6-9 -> 8-9      +2
+  competitive raise          P 1♦ 1♠ P                    2♠        6-9 -> 9-9      +3
+  competitive raise          P 1♦ 1♥ P                    2♥        6-9 -> 9-9      +3
+  competitive raise          P P 1♣ 2♠                    3♣        9-9 -> 7-9      -2
+  competitive raise          P P 1♣ 2♥                    3♣        9-9 -> 7-9      -2
+  competitive raise          P P 1♣ 2♦                    3♣        9-9 -> 7-9      -2
+  competitive raise          P P 1♥ 2♠                    3♥        9-9 -> 7-9      -2
+  competitive raise          P P 1♦ 2♠                    3♦        9-9 -> 7-9      -2
+  competitive raise          P P 1♦ 2♥                    3♦        9-9 -> 7-9      -2
+  competitive raise          1♣ P P 1♠ P                  2♠        6-9 -> 8-9      +2
+  competitive raise          1♣ P P 1♥ P                  2♥        6-9 -> 8-9      +2
+  competitive raise          1♣ P P 1♦ P                  2♦        6-9 -> 8-9      +2
+  competitive raise          1♥ P P 1♠ P                  2♠        6-9 -> 8-9      +2
+  competitive raise          1♦ P P 1♠ P                  2♠        6-9 -> 8-9      +2
+  competitive raise          1♦ P P 1♥ P                  2♥        6-9 -> 8-9      +2
+  competitive raise          P P 1♣ 1♠ P                  2♠        6-9 -> 9-9      +3
+  competitive raise          P P 1♣ 1♥ P                  2♥        6-9 -> 9-9      +3
+  competitive raise          P P 1♣ 1♦ P                  2♦        6-9 -> 9-9      +3
+  competitive raise          P P 1♥ 1♠ P                  2♠        6-9 -> 8-9      +2
+  competitive raise          P P 1♦ 1♠ P                  2♠        6-9 -> 9-9      +3
+  competitive raise          P P 1♦ 1♥ P                  2♥        6-9 -> 9-9      +3
+  competitive raise          P P P 1♣ 1♠                  2♣        6-9 -> 4-9      -2
+  competitive raise          P P P 1♣ 1♥                  2♣        6-9 -> 4-9      -2
+  competitive raise          P P P 1♣ 1♦                  2♣        6-9 -> 4-9      -2
+  competitive raise          P P P 1♣ 2♦                  3♣        9-9 -> 7-9      -2
+  competitive raise          P P P 1♥ 1♠                  2♥        6-9 -> 4-9      -2
+  competitive raise          P P P 1♦ 1♠                  2♦        6-9 -> 4-9      -2
+  competitive raise          P P P 1♦ 1♥                  2♦        6-9 -> 4-9      -2
+  competitive raise          P 1♣ P P 1♠ P                2♠        6-9 -> 8-9      +2
+  competitive raise          P 1♣ P P 1♥ P                2♥        6-9 -> 8-9      +2
+  competitive raise          P 1♣ P P 1♦ P                2♦        6-9 -> 8-9      +2
+  competitive raise          P 1♥ P P 1♠ P                2♠        6-9 -> 8-9      +2
+  competitive raise          P 1♦ P P 1♠ P                2♠        6-9 -> 8-9      +2
+  competitive raise          P 1♦ P P 1♥ P                2♥        6-9 -> 8-9      +2
+  competitive raise          P P P 1♣ 1♠ P                2♠        6-9 -> 9-9      +3
+  competitive raise          P P P 1♣ 1♥ P                2♥        6-9 -> 9-9      +3
+  competitive raise          P P P 1♣ 1♦ P                2♦        6-9 -> 9-9      +3
+  competitive raise          P P P 1♥ 1♠ P                2♠        6-9 -> 8-9      +2
+  competitive raise          P P P 1♦ 1♠ P                2♠        6-9 -> 9-9      +3
+  competitive raise          P P P 1♦ 1♥ P                2♥        6-9 -> 9-9      +3
+  competitive raise          1♣ 1♠ P P 2♣ P               3♣        9-9 -> 6-9      -3
+  competitive raise          1♣ 1♥ P P 2♣ P               3♣        9-9 -> 6-9      -3
+  competitive raise          1♣ 1♦ P P 2♣ P               3♣        9-9 -> 6-9      -3
+  competitive raise          1♥ 1♠ P P 2♣ P               3♣        9-9 -> 6-9      -3
+  competitive raise          1♥ 1♠ P P 2♥ P               3♥        9-9 -> 6-9      -3
+  competitive raise          1♥ 1♠ P P 2♦ P               3♦        9-9 -> 6-9      -3
+  competitive raise          1♦ 1♠ P P 2♣ P               3♣        9-9 -> 6-9      -3
+  competitive raise          1♦ 1♠ P P 2♦ P               3♦        9-9 -> 6-9      -3
+  competitive raise          1♦ 1♥ P P 2♣ P               3♣        9-9 -> 6-9      -3
+  competitive raise          1♦ 1♥ P P 2♦ P               3♦        9-9 -> 6-9      -3
+  competitive raise          1♦ 2♣ P P 2♦ P               3♦        9-9 -> 7-9      -2
+  competitive raise          P P 1♣ P P 1♠ P              2♠        6-9 -> 8-9      +2
+  competitive raise          P P 1♣ P P 1♥ P              2♥        6-9 -> 8-9      +2
+  competitive raise          P P 1♣ P P 1♦ P              2♦        6-9 -> 8-9      +2
+  competitive raise          P P 1♥ P P 1♠ P              2♠        6-9 -> 8-9      +2
+  competitive raise          P P 1♦ P P 1♠ P              2♠        6-9 -> 8-9      +2
+  competitive raise          P P 1♦ P P 1♥ P              2♥        6-9 -> 8-9      +2
+  competitive raise          P 1♠ 2♣ P P 2♠ P             3♠        9-9 -> 7-9      -2
+  competitive raise          P 1♠ 2♣ P P 2♥ P             3♥        9-9 -> 7-9      -2
+  competitive raise          P 1♠ 2♣ P P 2♦ P             3♦        9-9 -> 7-9      -2
+  competitive raise          P 1♣ 1♠ P P 2♣ P             3♣        9-9 -> 7-9      -2
+  competitive raise          P 1♣ 1♥ P P 2♣ P             3♣        9-9 -> 7-9      -2
+  competitive raise          P 1♣ 1♦ P P 2♣ P             3♣        9-9 -> 7-9      -2
+  competitive raise          P 1♥ 1♠ P P 2♣ P             3♣        9-9 -> 6-9      -3
+  competitive raise          P 1♥ 1♠ P P 2♥ P             3♥        9-9 -> 6-9      -3
+  competitive raise          P 1♥ 1♠ P P 2♦ P             3♦        9-9 -> 6-9      -3
+  competitive raise          P 1♥ 2♣ P P 2♥ P             3♥        9-9 -> 7-9      -2
+  competitive raise          P 1♥ 2♣ P P 2♦ P             3♦        9-9 -> 7-9      -2
+  competitive raise          P 1♦ 1♠ P P 2♣ P             3♣        9-9 -> 7-9      -2
+  competitive raise          P 1♦ 1♠ P P 2♦ P             3♦        9-9 -> 7-9      -2
+  competitive raise          P 1♦ 1♥ P P 2♣ P             3♣        9-9 -> 7-9      -2
+  competitive raise          P 1♦ 1♥ P P 2♦ P             3♦        9-9 -> 7-9      -2
+  competitive raise          P 1♦ 2♣ P P 2♦ P             3♦        9-9 -> 7-9      -2
+  competitive raise          P P P 1♣ P P 1♠ P            2♠        6-9 -> 8-9      +2
+  competitive raise          P P P 1♣ P P 1♥ P            2♥        6-9 -> 8-9      +2
+  competitive raise          P P P 1♣ P P 1♦ P            2♦        6-9 -> 8-9      +2
+  competitive raise          P P P 1♥ P P 1♠ P            2♠        6-9 -> 8-9      +2
+  competitive raise          P P P 1♦ P P 1♠ P            2♠        6-9 -> 8-9      +2
+  competitive raise          P P P 1♦ P P 1♥ P            2♥        6-9 -> 8-9      +2
+  competitive raise          P P 1♠ 2♣ P P 2♠ P           3♠        9-9 -> 7-9      -2
+  competitive raise          P P 1♠ 2♣ P P 2♥ P           3♥        9-9 -> 7-9      -2
+  competitive raise          P P 1♠ 2♣ P P 2♦ P           3♦        9-9 -> 7-9      -2
+  competitive raise          P P 1♠ 2♥ P P 2♠ P           3♠        9-9 -> 7-9      -2
+  competitive raise          P P 1♠ 2♦ P P 2♠ P           3♠        9-9 -> 7-9      -2
+  competitive raise          P P 1♠ 2♦ P P 2♥ P           3♥        9-9 -> 7-9      -2
+  competitive raise          P P 1♣ 1♠ P P 2♣ P           3♣        9-9 -> 7-9      -2
+  competitive raise          P P 1♣ 1♥ P P 2♣ P           3♣        9-9 -> 7-9      -2
+  competitive raise          P P 1♣ 1♦ P P 2♣ P           3♣        9-9 -> 7-9      -2
+  competitive raise          P P 1♥ 1♠ P P 2♣ P           3♣        9-9 -> 6-9      -3
+  competitive raise          P P 1♥ 1♠ P P 2♥ P           3♥        9-9 -> 6-9      -3
+  competitive raise          P P 1♥ 1♠ P P 2♦ P           3♦        9-9 -> 6-9      -3
+  competitive raise          P P 1♥ 2♣ P P 2♥ P           3♥        9-9 -> 7-9      -2
+  competitive raise          P P 1♥ 2♣ P P 2♦ P           3♦        9-9 -> 7-9      -2
+  competitive raise          P P 1♥ 2♦ P P 2♥ P           3♥        9-9 -> 7-9      -2
+  competitive raise          P P 1♦ 1♠ P P 2♣ P           3♣        9-9 -> 7-9      -2
+  competitive raise          P P 1♦ 1♠ P P 2♦ P           3♦        9-9 -> 7-9      -2
+  competitive raise          P P 1♦ 1♥ P P 2♣ P           3♣        9-9 -> 7-9      -2
+  competitive raise          P P 1♦ 1♥ P P 2♦ P           3♦        9-9 -> 7-9      -2
+  competitive raise          P P 1♦ 2♣ P P 2♦ P           3♦        9-9 -> 7-9      -2
+  competitive raise          P P P 1♠ 2♣ P P 2♠ P         3♠        9-9 -> 7-9      -2
+  competitive raise          P P P 1♠ 2♣ P P 2♥ P         3♥        9-9 -> 7-9      -2
+  competitive raise          P P P 1♠ 2♣ P P 2♦ P         3♦        9-9 -> 7-9      -2
+  competitive raise          P P P 1♠ 2♥ P P 2♠ P         3♠        9-9 -> 7-9      -2
+  competitive raise          P P P 1♠ 2♦ P P 2♠ P         3♠        9-9 -> 7-9      -2
+  competitive raise          P P P 1♠ 2♦ P P 2♥ P         3♥        9-9 -> 7-9      -2
+  competitive raise          P P P 1♣ 1♠ P P 2♣ P         3♣        9-9 -> 6-9      -3
+  competitive raise          P P P 1♣ 1♥ P P 2♣ P         3♣        9-9 -> 6-9      -3
+  competitive raise          P P P 1♣ 1♦ P P 2♣ P         3♣        9-9 -> 6-9      -3
+  competitive raise          P P P 1♥ 1♠ P P 2♣ P         3♣        9-9 -> 6-9      -3
+  competitive raise          P P P 1♥ 1♠ P P 2♥ P         3♥        9-9 -> 6-9      -3
+  competitive raise          P P P 1♥ 1♠ P P 2♦ P         3♦        9-9 -> 6-9      -3
+  competitive raise          P P P 1♥ 2♣ P P 2♥ P         3♥        9-9 -> 7-9      -2
+  competitive raise          P P P 1♥ 2♣ P P 2♦ P         3♦        9-9 -> 7-9      -2
+  competitive raise          P P P 1♥ 2♦ P P 2♥ P         3♥        9-9 -> 7-9      -2
+  competitive raise          P P P 1♦ 1♠ P P 2♣ P         3♣        9-9 -> 6-9      -3
+  competitive raise          P P P 1♦ 1♠ P P 2♦ P         3♦        9-9 -> 6-9      -3
+  competitive raise          P P P 1♦ 1♥ P P 2♣ P         3♣        9-9 -> 6-9      -3
+  competitive raise          P P P 1♦ 1♥ P P 2♦ P         3♦        9-9 -> 6-9      -3
+  competitive raise          P P P 1♦ 2♣ P P 2♦ P         3♦        9-9 -> 7-9      -2
+  cue raise                  1♠ 2♣ P                      2♠      10-13 -> 12-13    +2
+  cue raise                  1♠ 2♥ P                      2♠      10-13 -> 13-13    +3
+  cue raise                  1♠ 2♦ P                      2♠      10-13 -> 13-13    +3
+  cue raise                  1♣ 1♠ P                      2♣      10-15 -> 13-15    +3
+  cue raise                  1♣ 1♥ P                      2♣      10-15 -> 13-15    +3
+  cue raise                  1♣ 1♦ P                      2♣      10-15 -> 13-15    +3
+  cue raise                  1♥ 1♠ P                      2♥      10-15 -> 13-15    +3
+  cue raise                  1♥ 2♣ P                      2♥      10-13 -> 12-13    +2
+  cue raise                  1♥ 2♦ P                      2♥      10-13 -> 13-13    +3
+  cue raise                  1♦ 1♠ P                      2♦      10-15 -> 13-15    +3
+  cue raise                  1♦ 1♥ P                      2♦      10-15 -> 13-15    +3
+  cue raise                  1♦ 2♣ P                      2♦      10-13 -> 12-13    +2
+  cue raise                  1♣ P P 1♠ P                  2♣      10-15 -> 12-15    +2
+  cue raise                  1♣ P P 1♥ P                  2♣      10-15 -> 12-15    +2
+  cue raise                  1♣ P P 1♦ P                  2♣      10-15 -> 12-15    +2
+  cue raise                  1♥ P P 1♠ P                  2♥      10-15 -> 12-15    +2
+  cue raise                  1♦ P P 1♠ P                  2♦      10-15 -> 12-15    +2
+  cue raise                  1♦ P P 1♥ P                  2♦      10-15 -> 12-15    +2
+  cue raise                  P P P 1♣ 1♠                  2♠      10-12 -> 8-12     -2
+  cue raise                  P P P 1♣ 1♥                  2♥      10-12 -> 8-12     -2
+  cue raise                  P P P 1♣ 1♦                  2♦      10-12 -> 8-12     -2
+  cue raise                  P P P 1♥ 1♠                  2♠      10-12 -> 8-12     -2
+  cue raise                  P P P 1♦ 1♠                  2♠      10-12 -> 8-12     -2
+  cue raise                  P P P 1♦ 1♥                  2♥      10-12 -> 8-12     -2
+  negative double            1♣ 1♦                        X        5-37 -> 8-37     +3
+  negative double            P 1♣ 1♦                      X        5-37 -> 7-37     +2
+  negative double            P 1♣ 2♠                      X       11-37 -> 9-37     -2
+  negative double            P 1♣ 2♥                      X       11-37 -> 9-37     -2
+  negative double            P 1♣ 2♦                      X        8-37 -> 6-37     -2
+  negative double            P 1♥ 2♠                      X       11-37 -> 9-37     -2
+  negative double            P 1♦ 2♠                      X       11-37 -> 9-37     -2
+  negative double            P 1♦ 2♥                      X       11-37 -> 9-37     -2
+  negative double            P P 1♣ 1♦                    X        5-37 -> 7-37     +2
+  negative double            P P 1♣ 2♠                    X       11-37 -> 9-37     -2
+  negative double            P P 1♣ 2♥                    X       11-37 -> 9-37     -2
+  negative double            P P 1♣ 2♦                    X        8-37 -> 6-37     -2
+  negative double            P P 1♥ 2♠                    X       11-37 -> 9-37     -2
+  negative double            P P 1♦ 2♠                    X       11-37 -> 9-37     -2
+  negative double            P P 1♦ 2♥                    X       11-37 -> 9-37     -2
+  negative double            P P P 1♣ 1♠                  X        8-37 -> 6-37     -2
+  negative double            P P P 1♣ 1♥                  X        8-37 -> 6-37     -2
+  negative double            P P P 1♣ 2♦                  X        8-37 -> 6-37     -2
+  negative double            P P P 1♥ 1♠                  X        8-37 -> 6-37     -2
+  negative double            P P P 1♦ 1♠                  X        8-37 -> 6-37     -2
+  negative double            P P P 1♦ 1♥                  X        8-37 -> 6-37     -2
+  overcall                   P 2♠                         3♥      11-16 -> 13-16    +2
+  overcall                   P 2♠                         3♦      11-16 -> 13-16    +2
+  overcall                   P 2♠                         3♣      11-16 -> 13-16    +2
+  overcall                   P 2♥                         2♠       8-16 -> 10-16    +2
+  overcall                   P 2♥                         3♦      11-16 -> 13-16    +2
+  overcall                   P 2♥                         3♣      11-16 -> 13-16    +2
+  overcall                   P 3♣                         3♠      11-16 -> 13-16    +2
+  overcall                   P 3♣                         3♥      11-16 -> 13-16    +2
+  overcall                   P 3♣                         3♦      11-16 -> 13-16    +2
+  overcall                   P 3♥                         3♠      11-16 -> 13-16    +2
+  overcall                   P 3♦                         3♠      11-16 -> 13-16    +2
+  overcall                   P 3♦                         3♥      11-16 -> 13-16    +2
+  overcall                   1♠ P 2♠                      3♥      15-16 -> 12-16    -3
+  overcall                   1♠ P 2♠                      3♦      15-16 -> 12-16    -3
+  overcall                   1♠ P 2♠                      3♣      15-16 -> 12-16    -3
+  overcall                   1♠ P 2♣                      2♥      13-16 -> 16-16    +3
+  overcall                   1♠ P 2♣                      2♦      13-16 -> 16-16    +3
+  overcall                   1♠ P 2♦                      2♥      13-16 -> 16-16    +3
+  overcall                   1♣ P 2♣                      2♠      13-16 -> 15-16    +2
+  overcall                   1♣ P 2♣                      2♥      13-16 -> 15-16    +2
+  overcall                   1♣ P 2♣                      2♦      13-16 -> 15-16    +2
+  overcall                   1♣ P 2♦                      2♠      13-16 -> 16-16    +3
+  overcall                   1♣ P 2♦                      2♥      13-16 -> 16-16    +3
+  overcall                   1♣ P 3♣                      3♠      16-16 -> 12-16    -4
+  overcall                   1♣ P 3♣                      3♥      16-16 -> 12-16    -4
+  overcall                   1♣ P 3♣                      3♦      16-16 -> 12-16    -4
+  overcall                   1♥ P 2♣                      2♠      13-16 -> 16-16    +3
+  overcall                   1♥ P 2♣                      2♦      13-16 -> 16-16    +3
+  overcall                   1♥ P 2♥                      2♠      12-16 -> 9-16     -3
+  overcall                   1♥ P 2♥                      3♦      15-16 -> 12-16    -3
+  overcall                   1♥ P 2♥                      3♣      15-16 -> 12-16    -3
+  overcall                   1♥ P 2♦                      2♠      13-16 -> 16-16    +3
+  overcall                   1♥ P 3♥                      3♠      16-16 -> 9-16     -7
+  overcall                   1♦ P 2♣                      2♠      13-16 -> 16-16    +3
+  overcall                   1♦ P 2♣                      2♥      13-16 -> 16-16    +3
+  overcall                   1♦ P 2♦                      2♠      13-16 -> 15-16    +2
+  overcall                   1♦ P 2♦                      2♥      13-16 -> 15-16    +2
+  overcall                   1♦ P 3♦                      3♠      16-16 -> 12-16    -4
+  overcall                   1♦ P 3♦                      3♥      16-16 -> 12-16    -4
+  overcall                   2♥ P 3♥                      3♠      11-16 -> 8-16     -3
+  overcall                   1♠ P 2NT                     3♥      16-16 -> 13-16    -3
+  overcall                   1♠ P 2NT                     3♦      16-16 -> 13-16    -3
+  overcall                   1♠ P 2NT                     3♣      16-16 -> 13-16    -3
+  overcall                   1♥ P 2NT                     3♠      16-16 -> 13-16    -3
+  overcall                   1♥ P 2NT                     3♦      16-16 -> 13-16    -3
+  overcall                   1♥ P 2NT                     3♣      16-16 -> 13-16    -3
+  overcall                   P 2♥ P 3♥                    3♠      11-16 -> 6-16     -5
+  overcall                   P P 2♥ P 3♥                  3♠      11-16 -> 6-16     -5
+  overcall                   1♣ P 1♠ P 2♣ P P             2♥       8-16 -> 11-16    +3
+  overcall                   1♣ P 1♠ P 2♣ P P             2♦       8-16 -> 11-16    +3
+  overcall                   1♣ P 1♠ P 2♦ P P             2♥       8-16 -> 11-16    +3
+  overcall                   1♣ P 1♥ P 2♣ P P             2♦       8-16 -> 11-16    +3
+  overcall                   1♣ P 1♦ P 1♥ P P             1♠       5-16 -> 8-16     +3
+  overcall                   1♣ P 2♣ P 3♣ P P             3♠      11-16 -> 9-16     -2
+  overcall                   1♣ P 2♣ P 3♣ P P             3♥      11-16 -> 9-16     -2
+  overcall                   1♣ P 2♣ P 3♣ P P             3♦      11-16 -> 9-16     -2
+  overcall                   1♥ P 1♠ P 2♣ P P             2♦       8-16 -> 11-16    +3
+  overcall                   1♦ P 1♠ P 2♣ P P             2♥       8-16 -> 11-16    +3
+  overcall                   1♦ P 1♠ P 2♦ P P             2♥       8-16 -> 11-16    +3
+  overcall                   1♦ P 1♥ P 1♠ P P             2♣       8-16 -> 11-16    +3
+  overcall                   1♦ P 2♦ P 3♦ P P             3♠      11-16 -> 9-16     -2
+  overcall                   1♦ P 2♦ P 3♦ P P             3♥      11-16 -> 9-16     -2
+  overcall                   1♠ P 1NT P 2♣ P P            2♥       8-16 -> 11-16    +3
+  overcall                   1♠ P 1NT P 2♣ P P            2♦       8-16 -> 11-16    +3
+  overcall                   1♠ P 1NT P 2♦ P P            2♥       8-16 -> 11-16    +3
+  overcall                   1♥ P 1NT P 2♣ P P            2♠       8-16 -> 11-16    +3
+  overcall                   1♥ P 1NT P 2♣ P P            2♦       8-16 -> 11-16    +3
+  overcall                   1♥ P 1NT P 2♥ P P            2♠       8-16 -> 11-16    +3
+  overcall                   1♥ P 1NT P 2♦ P P            2♠       8-16 -> 11-16    +3
+  overcall                   1♦ P 2♦ P 2NT P P            3♣      11-16 -> 15-16    +4
+  overcall                   2♥ P 2NT P 3♣ P 3♥           3♠      11-16 -> 15-16    +4
+  overcall                   2♥ P 2NT P 3♦ P 3♥           3♠      11-16 -> 15-16    +4
+  overcall                   P 1♣ P 1♠ P 2♣ P P           2♥       8-16 -> 10-16    +2
+  overcall                   P 1♣ P 1♠ P 2♣ P P           2♦       8-16 -> 10-16    +2
+  overcall                   P 1♣ P 1♠ P 2♦ P P           2♥       8-16 -> 10-16    +2
+  overcall                   P 1♣ P 1♥ P 2♣ P P           2♦       8-16 -> 10-16    +2
+  overcall                   P 1♣ P 1♦ P 1♥ P P           1♠       5-16 -> 7-16     +2
+  overcall                   P 1♣ P 2♣ P 3♣ P P           3♠      11-16 -> 8-16     -3
+  overcall                   P 1♣ P 2♣ P 3♣ P P           3♥      11-16 -> 8-16     -3
+  overcall                   P 1♣ P 2♣ P 3♣ P P           3♦      11-16 -> 8-16     -3
+  overcall                   P 1♥ P 1♠ P 2♣ P P           2♦       8-16 -> 10-16    +2
+  overcall                   P 1♦ P 1♠ P 2♣ P P           2♥       8-16 -> 10-16    +2
+  overcall                   P 1♦ P 1♠ P 2♦ P P           2♥       8-16 -> 10-16    +2
+  overcall                   P 1♦ P 1♥ P 1♠ P P           2♣       8-16 -> 10-16    +2
+  overcall                   P 1♦ P 2♦ P 3♦ P P           3♠      11-16 -> 8-16     -3
+  overcall                   P 1♦ P 2♦ P 3♦ P P           3♥      11-16 -> 8-16     -3
+  overcall                   P 1♠ P 1NT P 2♣ P P          2♥       8-16 -> 10-16    +2
+  overcall                   P 1♠ P 1NT P 2♣ P P          2♦       8-16 -> 10-16    +2
+  overcall                   P 1♠ P 1NT P 2♦ P P          2♥       8-16 -> 10-16    +2
+  overcall                   P 1♥ P 1NT P 2♣ P P          2♠       8-16 -> 10-16    +2
+  overcall                   P 1♥ P 1NT P 2♣ P P          2♦       8-16 -> 10-16    +2
+  overcall                   P 1♥ P 1NT P 2♥ P P          2♠       8-16 -> 10-16    +2
+  overcall                   P 1♥ P 1NT P 2♦ P P          2♠       8-16 -> 10-16    +2
+  overcall                   P P 1♠ P 2♦ P 2♠ P P         3♣      11-16 -> 6-16     -5
+  overcall                   P P 1♣ P 1♠ P 2♣ P P         2♥       8-16 -> 10-16    +2
+  overcall                   P P 1♣ P 1♠ P 2♣ P P         2♦       8-16 -> 10-16    +2
+  overcall                   P P 1♣ P 1♥ P 2♣ P P         2♦       8-16 -> 10-16    +2
+  overcall                   P P 1♣ P 1♦ P 1♥ P P         1♠       5-16 -> 7-16     +2
+  overcall                   P P 1♥ P 1♠ P 2♣ P P         2♦       8-16 -> 10-16    +2
+  overcall                   P P 1♥ P 2♦ P 2♥ P P         2♠       8-16 -> 3-16     -5
+  overcall                   P P 1♥ P 2♦ P 2♥ P P         3♣      11-16 -> 6-16     -5
+  overcall                   P P 1♦ P 1♠ P 2♣ P P         2♥       8-16 -> 10-16    +2
+  overcall                   P P 1♦ P 1♠ P 2♦ P P         2♥       8-16 -> 10-16    +2
+  overcall                   P P 1♦ P 1♥ P 1♠ P P         2♣       8-16 -> 10-16    +2
+  overcall                   P P 1♠ P 1NT P 2♣ P P        2♥       8-16 -> 10-16    +2
+  overcall                   P P 1♠ P 1NT P 2♣ P P        2♦       8-16 -> 10-16    +2
+  overcall                   P P 1♠ P 1NT P 2♦ P P        2♥       8-16 -> 10-16    +2
+  overcall                   P P 1♥ P 1NT P 2♣ P P        2♠       8-16 -> 10-16    +2
+  overcall                   P P 1♥ P 1NT P 2♣ P P        2♦       8-16 -> 10-16    +2
+  overcall                   P P 1♥ P 1NT P 2♥ P P        2♠       8-16 -> 10-16    +2
+  overcall                   P P 1♥ P 1NT P 2♦ P P        2♠       8-16 -> 10-16    +2
+  overcall                   P P P 1♣ P 1♠ P 2♣ P P       2♥       8-16 -> 10-16    +2
+  overcall                   P P P 1♣ P 1♠ P 2♣ P P       2♦       8-16 -> 10-16    +2
+  overcall                   P P P 1♣ P 1♥ P 2♣ P P       2♦       8-16 -> 10-16    +2
+  overcall                   P P P 1♣ P 1♦ P 1♥ P P       1♠       5-16 -> 7-16     +2
+  overcall                   P P P 1♥ P 1♠ P 2♣ P P       2♦       8-16 -> 11-16    +3
+  overcall                   P P P 1♦ P 1♠ P 2♣ P P       2♥       8-16 -> 11-16    +3
+  overcall                   P P P 1♦ P 1♠ P 2♦ P P       2♥       8-16 -> 10-16    +2
+  overcall                   P P P 1♦ P 1♥ P 1♠ P P       2♣       8-16 -> 10-16    +2
+  overcall                   P P P 1♠ P 1NT P 2♣ P P      2♥       8-16 -> 11-16    +3
+  overcall                   P P P 1♠ P 1NT P 2♣ P P      2♦       8-16 -> 11-16    +3
+  overcall                   P P P 1♠ P 1NT P 2♦ P P      2♥       8-16 -> 11-16    +3
+  overcall                   P P P 1♥ P 1NT P 2♣ P P      2♠       8-16 -> 11-16    +3
+  overcall                   P P P 1♥ P 1NT P 2♣ P P      2♦       8-16 -> 11-16    +3
+  overcall                   P P P 1♥ P 1NT P 2♥ P P      2♠       8-16 -> 10-16    +2
+  overcall                   P P P 1♥ P 1NT P 2♦ P P      2♠       8-16 -> 11-16    +3
+  reopening double           1♣ 1♦ P P                    X        6-37 -> 9-37     +3
+  reopening double           1♥ 2♠ P P                    X       12-37 -> 10-37    -2
+  reopening double           1♦ 2♣ P P                    X        9-37 -> 11-37    +2
+  reopening double           P 1♣ 1♦ P P                  X        6-37 -> 9-37     +3
+  reopening double           P P 1♣ 1♦ P P                X        6-37 -> 9-37     +3
+  reopening double           P P P 1♣ 1♦ P P              X        6-37 -> 9-37     +3
+  reopening: new suit        1♥ 2♠ P P                    3♦      18-36 -> 16-36    -2
+  reopening: new suit        1♥ 2♠ P P                    3♣      18-36 -> 16-36    -2
+  reopening: notrump         1♥ 2♠ P P                    2NT     15-37 -> 13-37    -2
+  reopening: notrump         1♦ 2♣ P P                    2NT     15-37 -> 17-37    +2
+  reopening: own suit        1♥ 2♠ P P                    3♥      18-34 -> 16-34    -2
+  reopening: own suit        1♦ 2♣ P P                    2♦      15-34 -> 17-34    +2
+  takeout double             1♣                           X        9-17 -> 12-17    +3
+  takeout double             1♦                           X        9-17 -> 12-17    +3
+  takeout double             P 1♣                         X        9-17 -> 12-17    +3
+  takeout double             P 1♦                         X        9-17 -> 12-17    +3
+  takeout double             P 2♠                         X       12-17 -> 14-17    +2
+  takeout double             P 2♥                         X       12-17 -> 14-17    +2
+  takeout double             P 3♠                         X       15-17 -> 17-17    +2
+  takeout double             P 3♣                         X       12-17 -> 14-17    +2
+  takeout double             P 3♥                         X       15-17 -> 17-17    +2
+  takeout double             P 3♦                         X       12-17 -> 14-17    +2
+  takeout double             1♣ P P                       X        6-17 -> 10-17    +4
+  takeout double             1♦ P P                       X        6-17 -> 10-17    +4
+  takeout double             P P 1♣                       X        9-17 -> 12-17    +3
+  takeout double             P P 1♦                       X        9-17 -> 12-17    +3
+  takeout double             1♠ P 2♠                      X       16-17 -> 13-17    -3
+  takeout double             1♠ P 2♣                      X       14-17 -> 17-17    +3
+  takeout double             1♠ P 2♦                      X       14-17 -> 17-17    +3
+  takeout double             1♣ P 1♦                      X       11-17 -> 13-17    +2
+  takeout double             1♣ P 2♣                      X       14-17 -> 16-17    +2
+  takeout double             1♣ P 2♦                      X       14-17 -> 17-17    +3
+  takeout double             1♣ P 3♣                      X       17-17 -> 13-17    -4
+  takeout double             1♥ P 2♣                      X       14-17 -> 17-17    +3
+  takeout double             1♥ P 2♥                      X       16-17 -> 13-17    -3
+  takeout double             1♥ P 2♦                      X       14-17 -> 17-17    +3
+  takeout double             1♦ P 2♣                      X       14-17 -> 17-17    +3
+  takeout double             1♦ P 2♦                      X       14-17 -> 16-17    +2
+  takeout double             1♦ P 3♦                      X       17-17 -> 13-17    -4
+  takeout double             2♠ P 3♠                      X       15-17 -> 12-17    -3
+  takeout double             2♥ P 3♥                      X       15-17 -> 12-17    -3
+  takeout double             1♠ P 2NT                     X       17-17 -> 14-17    -3
+  takeout double             1♥ P 2NT                     X       17-17 -> 14-17    -3
+  takeout double             P 1♣ P P                     X        6-17 -> 10-17    +4
+  takeout double             P 1♦ P P                     X        6-17 -> 10-17    +4
+  takeout double             P P 1♣ P P                   X        6-17 -> 10-17    +4
+  takeout double             P P 1♦ P P                   X        6-17 -> 10-17    +4
+  takeout double             1♠ P 3♣ P P                  X       12-17 -> 16-17    +4
+  takeout double             1♠ P 3♦ P P                  X       12-17 -> 16-17    +4
+  takeout double             1♣ P 2♠ P P                  X       12-17 -> 14-17    +2
+  takeout double             1♣ P 2♥ P P                  X       12-17 -> 14-17    +2
+  takeout double             1♥ P 2♠ P P                  X       12-17 -> 14-17    +2
+  takeout double             1♥ P 3♣ P P                  X       12-17 -> 16-17    +4
+  takeout double             1♥ P 3♦ P P                  X       12-17 -> 16-17    +4
+  takeout double             1♦ P 2♠ P P                  X       12-17 -> 14-17    +2
+  takeout double             1♦ P 2♥ P P                  X       12-17 -> 14-17    +2
+  takeout double             1♦ P 3♣ P P                  X       12-17 -> 16-17    +4
+  takeout double             1♠ P 2♣ P 2♦                 X       14-17 -> 17-17    +3
+  takeout double             1♣ P 1♠ P 2♠                 X       17-17 -> 12-17    -5
+  takeout double             1♣ P 1♠ P 2♣                 X       14-17 -> 12-17    -2
+  takeout double             1♣ P 1♥ P 1♠                 X       14-17 -> 12-17    -2
+  takeout double             1♣ P 1♥ P 2♣                 X       14-17 -> 12-17    -2
+  takeout double             1♣ P 1♥ P 2♥                 X       17-17 -> 12-17    -5
+  takeout double             1♣ P 1♦ P 1♠                 X       14-17 -> 12-17    -2
+  takeout double             1♣ P 1♦ P 1♥                 X       14-17 -> 12-17    -2
+  takeout double             1♣ P 1♦ P 2♣                 X       14-17 -> 12-17    -2
+  takeout double             1♣ P 1♦ P 3♦                 X       17-17 -> 14-17    -3
+  takeout double             1♣ P 2♣ P 2♠                 X       17-17 -> 12-17    -5
+  takeout double             1♣ P 2♣ P 2♥                 X       17-17 -> 15-17    -2
+  takeout double             1♥ P 1♠ P 2♠                 X       17-17 -> 12-17    -5
+  takeout double             1♥ P 1♠ P 2♥                 X       17-17 -> 15-17    -2
+  takeout double             1♥ P 2♣ P 2♦                 X       14-17 -> 17-17    +3
+  takeout double             1♦ P 1♠ P 2♠                 X       17-17 -> 12-17    -5
+  takeout double             1♦ P 1♠ P 2♦                 X       14-17 -> 12-17    -2
+  takeout double             1♦ P 1♥ P 1♠                 X       14-17 -> 12-17    -2
+  takeout double             1♦ P 1♥ P 2♥                 X       17-17 -> 12-17    -5
+  takeout double             1♦ P 1♥ P 2♦                 X       14-17 -> 12-17    -2
+  takeout double             1♦ P 2♣ P 2♦                 X       14-17 -> 17-17    +3
+  takeout double             1♦ P 2♦ P 2♠                 X       17-17 -> 15-17    -2
+  takeout double             1♦ P 2♦ P 2♥                 X       17-17 -> 15-17    -2
+  takeout double             P P P 1♣ P P                 X        6-17 -> 10-17    +4
+  takeout double             P P P 1♦ P P                 X        6-17 -> 10-17    +4
+  takeout double             1♠ P 2NT P 3♣                X       17-17 -> 14-17    -3
+  takeout double             1♠ P 2NT P 3♦                X       17-17 -> 14-17    -3
+  takeout double             1♣ P 1NT P 2♠                X       17-17 -> 11-17    -6
+  takeout double             1♣ P 1NT P 2♥                X       17-17 -> 14-17    -3
+  takeout double             1♥ P 2NT P 3♣                X       17-17 -> 14-17    -3
+  takeout double             1♥ P 2NT P 3♦                X       17-17 -> 14-17    -3
+  takeout double             2♠ P 2NT P 3♣                X       12-17 -> 17-17    +5
+  takeout double             2♠ P 2NT P 3♦                X       12-17 -> 17-17    +5
+  takeout double             2♥ P 2NT P 3♣                X       12-17 -> 17-17    +5
+  takeout double             2♥ P 2NT P 3♦                X       12-17 -> 17-17    +5
+  takeout double             P 1♠ P 3♣ P P                X       12-17 -> 15-17    +3
+  takeout double             P 1♠ P 3♦ P P                X       12-17 -> 15-17    +3
+  takeout double             P 1♣ P 2♠ P P                X       12-17 -> 14-17    +2
+  takeout double             P 1♣ P 2♥ P P                X       12-17 -> 14-17    +2
+  takeout double             P 1♥ P 2♠ P P                X       12-17 -> 14-17    +2
+  takeout double             P 1♥ P 3♣ P P                X       12-17 -> 15-17    +3
+  takeout double             P 1♥ P 3♦ P P                X       12-17 -> 15-17    +3
+  takeout double             P 1♦ P 2♠ P P                X       12-17 -> 14-17    +2
+  takeout double             P 1♦ P 2♥ P P                X       12-17 -> 14-17    +2
+  takeout double             P 1♦ P 3♣ P P                X       12-17 -> 15-17    +3
+  takeout double             P 1♠ P 2♣ P 2♦               X       14-17 -> 17-17    +3
+  takeout double             P 1♣ P 1♠ P 2♠               X       17-17 -> 12-17    -5
+  takeout double             P 1♣ P 1♠ P 2♣               X       14-17 -> 12-17    -2
+  takeout double             P 1♣ P 1♥ P 1♠               X       14-17 -> 12-17    -2
+  takeout double             P 1♣ P 1♥ P 2♣               X       14-17 -> 12-17    -2
+  takeout double             P 1♣ P 1♥ P 2♥               X       17-17 -> 12-17    -5
+  takeout double             P 1♣ P 1♦ P 1♠               X       14-17 -> 12-17    -2
+  takeout double             P 1♣ P 1♦ P 1♥               X       14-17 -> 12-17    -2
+  takeout double             P 1♣ P 1♦ P 2♣               X       14-17 -> 12-17    -2
+  takeout double             P 1♣ P 1♦ P 3♦               X       17-17 -> 13-17    -4
+  takeout double             P 1♣ P 2♣ P 2♠               X       17-17 -> 11-17    -6
+  takeout double             P 1♣ P 2♣ P 2♥               X       17-17 -> 14-17    -3
+  takeout double             P 1♥ P 1♠ P 2♠               X       17-17 -> 12-17    -5
+  takeout double             P 1♥ P 1♠ P 2♣               X       14-17 -> 12-17    -2
+  takeout double             P 1♥ P 1♠ P 2♥               X       17-17 -> 15-17    -2
+  takeout double             P 1♥ P 1♠ P 2♦               X       14-17 -> 12-17    -2
+  takeout double             P 1♥ P 2♣ P 2♦               X       14-17 -> 17-17    +3
+  takeout double             P 1♦ P 1♠ P 2♠               X       17-17 -> 12-17    -5
+  takeout double             P 1♦ P 1♠ P 2♣               X       14-17 -> 12-17    -2
+  takeout double             P 1♦ P 1♠ P 2♦               X       14-17 -> 12-17    -2
+  takeout double             P 1♦ P 1♥ P 1♠               X       14-17 -> 12-17    -2
+  takeout double             P 1♦ P 1♥ P 2♣               X       14-17 -> 12-17    -2
+  takeout double             P 1♦ P 1♥ P 2♥               X       17-17 -> 12-17    -5
+  takeout double             P 1♦ P 1♥ P 2♦               X       14-17 -> 12-17    -2
+  takeout double             P 1♦ P 2♣ P 2♦               X       14-17 -> 17-17    +3
+  takeout double             P 1♦ P 2♦ P 2♠               X       17-17 -> 14-17    -3
+  takeout double             P 1♦ P 2♦ P 2♥               X       17-17 -> 14-17    -3
+  takeout double             P 1♠ P 2NT P 3♣              X       17-17 -> 14-17    -3
+  takeout double             P 1♠ P 2NT P 3♦              X       17-17 -> 14-17    -3
+  takeout double             P 1♣ P 1NT P 2♠              X       17-17 -> 10-17    -7
+  takeout double             P 1♣ P 1NT P 2♥              X       17-17 -> 13-17    -4
+  takeout double             P 1♥ P 2NT P 3♣              X       17-17 -> 14-17    -3
+  takeout double             P 1♥ P 2NT P 3♦              X       17-17 -> 14-17    -3
+  takeout double             P 2♠ P 2NT P 3♣              X       12-17 -> 17-17    +5
+  takeout double             P 2♠ P 2NT P 3♦              X       12-17 -> 17-17    +5
+  takeout double             P 2♥ P 2NT P 3♣              X       12-17 -> 17-17    +5
+  takeout double             P 2♥ P 2NT P 3♦              X       12-17 -> 17-17    +5
+  takeout double             P P 1♠ P 3♣ P P              X       12-17 -> 15-17    +3
+  takeout double             P P 1♠ P 3♦ P P              X       12-17 -> 15-17    +3
+  takeout double             P P 1♥ P 3♣ P P              X       12-17 -> 15-17    +3
+  takeout double             P P 1♥ P 3♦ P P              X       12-17 -> 15-17    +3
+  takeout double             P P 1♦ P 3♣ P P              X       12-17 -> 15-17    +3
+  takeout double             1♣ P 1♠ P 2♣ P P             X        9-17 -> 12-17    +3
+  takeout double             1♣ P 1♠ P 2♦ P P             X        9-17 -> 12-17    +3
+  takeout double             1♣ P 1♥ P 2♣ P P             X        9-17 -> 12-17    +3
+  takeout double             1♣ P 1♥ P 2♦ P P             X        9-17 -> 12-17    +3
+  takeout double             1♣ P 1♦ P 1♠ P P             X        9-17 -> 12-17    +3
+  takeout double             1♣ P 1♦ P 1♥ P P             X        9-17 -> 12-17    +3
+  takeout double             1♣ P 1♦ P 2♠ P P             X       12-17 -> 15-17    +3
+  takeout double             1♣ P 1♦ P 2♣ P P             X        9-17 -> 12-17    +3
+  takeout double             1♣ P 1♦ P 2♥ P P             X       12-17 -> 15-17    +3
+  takeout double             1♣ P 2♣ P 3♣ P P             X       12-17 -> 10-17    -2
+  takeout double             1♥ P 1♠ P 2♣ P P             X        9-17 -> 12-17    +3
+  takeout double             1♥ P 1♠ P 2♦ P P             X        9-17 -> 12-17    +3
+  takeout double             1♦ P 1♠ P 2♣ P P             X        9-17 -> 12-17    +3
+  takeout double             1♦ P 1♠ P 2♥ P P             X       12-17 -> 15-17    +3
+  takeout double             1♦ P 1♠ P 2♦ P P             X        9-17 -> 12-17    +3
+  takeout double             1♦ P 1♥ P 1♠ P P             X        9-17 -> 12-17    +3
+  takeout double             1♦ P 1♥ P 2♠ P P             X       12-17 -> 15-17    +3
+  takeout double             1♦ P 1♥ P 2♣ P P             X        9-17 -> 12-17    +3
+  takeout double             1♦ P 1♥ P 2♦ P P             X        9-17 -> 12-17    +3
+  takeout double             1♦ P 2♦ P 3♦ P P             X       12-17 -> 10-17    -2
+  takeout double             P P 1♠ P 2♣ P 2♠             X       17-17 -> 12-17    -5
+  takeout double             P P 1♠ P 2♦ P 2♠             X       17-17 -> 8-17     -9
+  takeout double             P P 1♣ P 1♠ P 2♠             X       17-17 -> 12-17    -5
+  takeout double             P P 1♣ P 1♠ P 2♣             X       14-17 -> 12-17    -2
+  takeout double             P P 1♣ P 1♠ P 3♣             X       17-17 -> 13-17    -4
+  takeout double             P P 1♣ P 1♥ P 1♠             X       14-17 -> 12-17    -2
+  takeout double             P P 1♣ P 1♥ P 2♣             X       14-17 -> 12-17    -2
+  takeout double             P P 1♣ P 1♥ P 2♥             X       17-17 -> 12-17    -5
+  takeout double             P P 1♣ P 1♥ P 3♣             X       17-17 -> 13-17    -4
+  takeout double             P P 1♣ P 1♦ P 1♠             X       14-17 -> 12-17    -2
+  takeout double             P P 1♣ P 1♦ P 1♥             X       14-17 -> 12-17    -2
+  takeout double             P P 1♣ P 1♦ P 2♣             X       14-17 -> 12-17    -2
+  takeout double             P P 1♣ P 1♦ P 3♦             X       17-17 -> 13-17    -4
+  takeout double             P P 1♣ P 2♣ P 2♠             X       17-17 -> 9-17     -8
+  takeout double             P P 1♣ P 2♣ P 2♥             X       17-17 -> 12-17    -5
+  takeout double             P P 1♥ P 1♠ P 2♠             X       17-17 -> 12-17    -5
+  takeout double             P P 1♥ P 1♠ P 2♣             X       14-17 -> 12-17    -2
+  takeout double             P P 1♥ P 1♠ P 2♥             X       17-17 -> 15-17    -2
+  takeout double             P P 1♥ P 1♠ P 2♦             X       14-17 -> 12-17    -2
+  takeout double             P P 1♥ P 2♣ P 2♥             X       17-17 -> 12-17    -5
+  takeout double             P P 1♥ P 2♦ P 2♥             X       17-17 -> 8-17     -9
+  takeout double             P P 1♦ P 1♠ P 2♠             X       17-17 -> 12-17    -5
+  takeout double             P P 1♦ P 1♠ P 2♣             X       14-17 -> 12-17    -2
+  takeout double             P P 1♦ P 1♠ P 2♦             X       14-17 -> 12-17    -2
+  takeout double             P P 1♦ P 1♥ P 1♠             X       14-17 -> 12-17    -2
+  takeout double             P P 1♦ P 1♥ P 2♣             X       14-17 -> 12-17    -2
+  takeout double             P P 1♦ P 1♥ P 2♥             X       17-17 -> 12-17    -5
+  takeout double             P P 1♦ P 1♥ P 2♦             X       14-17 -> 12-17    -2
+  takeout double             P P 1♦ P 2♦ P 2♠             X       17-17 -> 12-17    -5
+  takeout double             P P 1♦ P 2♦ P 2♥             X       17-17 -> 12-17    -5
+  takeout double             1♠ P 1NT P 2♣ P P            X        9-17 -> 12-17    +3
+  takeout double             1♠ P 1NT P 2♥ P P            X       12-17 -> 15-17    +3
+  takeout double             1♠ P 1NT P 2♦ P P            X        9-17 -> 12-17    +3
+  takeout double             1♣ P 1♠ P 2♣ P 2♥            X       17-17 -> 15-17    -2
+  takeout double             1♣ P 1♠ P 2♥ P 3♣            X       17-17 -> 15-17    -2
+  takeout double             1♣ P 1♠ P 2♦ P 3♣            X       17-17 -> 15-17    -2
+  takeout double             1♣ P 1♥ P 1♠ P 2♣            X       14-17 -> 12-17    -2
+  takeout double             1♣ P 1♥ P 1♠ P 2♥            X       17-17 -> 15-17    -2
+  takeout double             1♣ P 1♥ P 1♠ P 2♦            X       14-17 -> 16-17    +2
+  takeout double             1♣ P 1♥ P 1♠ P 3♣            X       17-17 -> 13-17    -4
+  takeout double             1♣ P 1♥ P 2♠ P 3♣            X       17-17 -> 15-17    -2
+  takeout double             1♣ P 1♥ P 2♦ P 3♣            X       17-17 -> 15-17    -2
+  takeout double             1♣ P 1♦ P 1♠ P 2♣            X       14-17 -> 12-17    -2
+  takeout double             1♣ P 1♦ P 1♠ P 2♦            X       14-17 -> 12-17    -2
+  takeout double             1♣ P 1♦ P 1♠ P 3♣            X       17-17 -> 13-17    -4
+  takeout double             1♣ P 1♦ P 1♥ P 2♣            X       14-17 -> 12-17    -2
+  takeout double             1♣ P 1♦ P 1♥ P 2♦            X       14-17 -> 12-17    -2
+  takeout double             1♣ P 1♦ P 1♥ P 3♣            X       17-17 -> 13-17    -4
+  takeout double             1♣ P 1♦ P 2♠ P 3♣            X       17-17 -> 12-17    -5
+  takeout double             1♣ P 1♦ P 2♠ P 3♦            X       17-17 -> 15-17    -2
+  takeout double             1♣ P 1♦ P 2♣ P 2♠            X       17-17 -> 15-17    -2
+  takeout double             1♣ P 1♦ P 2♣ P 2♥            X       17-17 -> 15-17    -2
+  takeout double             1♣ P 1♦ P 2♥ P 3♣            X       17-17 -> 15-17    -2
+  takeout double             1♣ P 1♦ P 2♥ P 3♦            X       17-17 -> 15-17    -2
+  takeout double             1♣ P 2♣ P 2♠ P 3♣            X       17-17 -> 10-17    -7
+  takeout double             1♣ P 2♣ P 2♥ P 3♣            X       17-17 -> 13-17    -4
+  takeout double             1♥ P 1NT P 2♠ P P            X       12-17 -> 15-17    +3
+  takeout double             1♥ P 1NT P 2♣ P P            X        9-17 -> 12-17    +3
+  takeout double             1♥ P 1NT P 2♦ P P            X        9-17 -> 12-17    +3
+  takeout double             1♥ P 1♠ P 2♣ P 2♥            X       17-17 -> 15-17    -2
+  takeout double             1♥ P 1♠ P 2♣ P 2♦            X       14-17 -> 16-17    +2
+  takeout double             1♥ P 1♠ P 2♣ P 3♣            X       17-17 -> 14-17    -3
+  takeout double             1♥ P 1♠ P 2♦ P 2♥            X       17-17 -> 15-17    -2
+  takeout double             1♥ P 1♠ P 2♦ P 3♦            X       17-17 -> 14-17    -3
+  takeout double             1♦ P 1♠ P 2♣ P 2♦            X       14-17 -> 12-17    -2
+  takeout double             1♦ P 1♠ P 2♣ P 3♣            X       17-17 -> 14-17    -3
+  takeout double             1♦ P 1♠ P 2♣ P 3♦            X       17-17 -> 14-17    -3
+  takeout double             1♦ P 1♠ P 2♥ P 3♦            X       17-17 -> 15-17    -2
+  takeout double             1♦ P 1♠ P 2♦ P 2♥            X       17-17 -> 15-17    -2
+  takeout double             1♦ P 1♠ P 2♦ P 3♣            X       17-17 -> 15-17    -2
+  takeout double             1♦ P 1♥ P 1♠ P 2♣            X       14-17 -> 16-17    +2
+  takeout double             1♦ P 1♥ P 1♠ P 2♥            X       17-17 -> 15-17    -2
+  takeout double             1♦ P 1♥ P 1♠ P 2♦            X       14-17 -> 12-17    -2
+  takeout double             1♦ P 1♥ P 1♠ P 3♦            X       17-17 -> 13-17    -4
+  takeout double             1♦ P 1♥ P 2♠ P 3♦            X       17-17 -> 15-17    -2
+  takeout double             1♦ P 1♥ P 2♣ P 2♦            X       14-17 -> 12-17    -2
+  takeout double             1♦ P 1♥ P 2♣ P 3♣            X       17-17 -> 14-17    -3
+  takeout double             1♦ P 1♥ P 2♣ P 3♦            X       17-17 -> 14-17    -3
+  takeout double             1♦ P 2♦ P 2♠ P 3♦            X       17-17 -> 13-17    -4
+  takeout double             1♦ P 2♦ P 2♥ P 3♦            X       17-17 -> 13-17    -4
+  takeout double             2♦ P 2♥ P 2NT P P            X       12-17 -> 16-17    +4
+  takeout double             P P 1♠ P 1NT P 2♣            X       14-17 -> 12-17    -2
+  takeout double             P P 1♠ P 1NT P 2♥            X       17-17 -> 15-17    -2
+  takeout double             P P 1♠ P 1NT P 2♦            X       14-17 -> 12-17    -2
+  takeout double             P P 1♣ P 1NT P 2♠            X       17-17 -> 10-17    -7
+  takeout double             P P 1♣ P 1NT P 2♥            X       17-17 -> 13-17    -4
+  takeout double             P P 1♣ P 2♠ P 2NT            X       17-17 -> 13-17    -4
+  takeout double             P P 1♣ P 2♥ P 2NT            X       17-17 -> 13-17    -4
+  takeout double             P P 1♥ P 1NT P 2♣            X       14-17 -> 12-17    -2
+  takeout double             P P 1♥ P 1NT P 2♦            X       14-17 -> 12-17    -2
+  takeout double             1♠ P 1NT P 2♣ P 2♠           X       17-17 -> 15-17    -2
+  takeout double             1♠ P 1NT P 2♣ P 2♥           X       17-17 -> 15-17    -2
+  takeout double             1♠ P 1NT P 2♣ P 2♦           X       14-17 -> 12-17    -2
+  takeout double             1♠ P 1NT P 2♣ P 3♣           X       17-17 -> 13-17    -4
+  takeout double             1♠ P 1NT P 2♥ P 2♠           X       17-17 -> 15-17    -2
+  takeout double             1♠ P 1NT P 2♥ P 3♣           X       17-17 -> 15-17    -2
+  takeout double             1♠ P 1NT P 2♥ P 3♦           X       17-17 -> 15-17    -2
+  takeout double             1♠ P 1NT P 2♦ P 2♠           X       17-17 -> 15-17    -2
+  takeout double             1♠ P 1NT P 2♦ P 2♥           X       17-17 -> 15-17    -2
+  takeout double             1♠ P 1NT P 2♦ P 3♣           X       17-17 -> 15-17    -2
+  takeout double             1♠ P 1NT P 2♦ P 3♦           X       17-17 -> 13-17    -4
+  takeout double             1♣ P 1NT P 2♠ P 3♣           X       17-17 -> 10-17    -7
+  takeout double             1♣ P 1NT P 2♥ P 3♣           X       17-17 -> 13-17    -4
+  takeout double             1♣ P 1♠ P 1NT P 2♦           X       14-17 -> 16-17    +2
+  takeout double             1♣ P 1♥ P 1NT P 2♦           X       14-17 -> 16-17    +2
+  takeout double             1♥ P 1NT P 2♠ P 3♣           X       17-17 -> 15-17    -2
+  takeout double             1♥ P 1NT P 2♠ P 3♦           X       17-17 -> 15-17    -2
+  takeout double             1♥ P 1NT P 2♣ P 2♥           X       17-17 -> 15-17    -2
+  takeout double             1♥ P 1NT P 2♣ P 2♦           X       14-17 -> 12-17    -2
+  takeout double             1♥ P 1NT P 2♦ P 2♥           X       17-17 -> 15-17    -2
+  takeout double             1♥ P 1NT P 2♦ P 3♣           X       17-17 -> 15-17    -2
+  takeout double             1♥ P 1NT P 2♦ P 3♦           X       17-17 -> 13-17    -4
+  takeout double             1♥ P 1♠ P 1NT P 2♣           X       14-17 -> 16-17    +2
+  takeout double             1♦ P 1♠ P 1NT P 2♣           X       14-17 -> 16-17    +2
+  takeout double             1♦ P 1♥ P 1NT P 2♣           X       14-17 -> 16-17    +2
+  takeout double             P 1♣ P 1♠ P 2♣ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♣ P 1♠ P 2♦ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♣ P 1♥ P 2♣ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♣ P 1♥ P 2♦ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♣ P 1♦ P 1♠ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♣ P 1♦ P 1♥ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♣ P 1♦ P 2♣ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♥ P 1♠ P 2♣ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♥ P 1♠ P 2♦ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♦ P 1♠ P 2♣ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♦ P 1♠ P 2♦ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♦ P 1♥ P 1♠ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♦ P 1♥ P 2♣ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♦ P 1♥ P 2♦ P P           X        9-17 -> 11-17    +2
+  takeout double             P 1♠ P 1NT P 2♣ P P          X        9-17 -> 11-17    +2
+  takeout double             P 1♠ P 1NT P 2♦ P P          X        9-17 -> 11-17    +2
+  takeout double             P 1♥ P 1NT P 2♣ P P          X        9-17 -> 11-17    +2
+  takeout double             P 1♥ P 1NT P 2♦ P P          X        9-17 -> 11-17    +2
+  takeout double             P P 1♣ P 1♠ P 2♣ P P         X        9-17 -> 11-17    +2
+  takeout double             P P 1♣ P 1♥ P 2♣ P P         X        9-17 -> 11-17    +2
+  takeout double             P P 1♣ P 1♦ P 1♠ P P         X        9-17 -> 11-17    +2
+  takeout double             P P 1♣ P 1♦ P 1♥ P P         X        9-17 -> 11-17    +2
+  takeout double             P P 1♣ P 1♦ P 2♣ P P         X        9-17 -> 11-17    +2
+  takeout double             P P 1♥ P 1♠ P 2♣ P P         X        9-17 -> 11-17    +2
+  takeout double             P P 1♥ P 1♠ P 2♦ P P         X        9-17 -> 11-17    +2
+  takeout double             P P 1♦ P 1♠ P 2♣ P P         X        9-17 -> 11-17    +2
+  takeout double             P P 1♦ P 1♠ P 2♦ P P         X        9-17 -> 11-17    +2
+  takeout double             P P 1♦ P 1♥ P 1♠ P P         X        9-17 -> 11-17    +2
+  takeout double             P P 1♦ P 1♥ P 2♣ P P         X        9-17 -> 11-17    +2
+  takeout double             P P 1♦ P 1♥ P 2♦ P P         X        9-17 -> 11-17    +2
+  takeout double             1♣ P 1♠ P 2♣ P 2♥ P P        X       12-17 -> 15-17    +3
+  takeout double             1♣ P 1♠ P 2♥ P 3♣ P P        X       12-17 -> 15-17    +3
+  takeout double             1♣ P 1♥ P 2♠ P 3♣ P P        X       12-17 -> 15-17    +3
+  takeout double             1♣ P 1♦ P 2♠ P 3♦ P P        X       12-17 -> 15-17    +3
+  takeout double             1♣ P 1♦ P 2♣ P 2♠ P P        X       12-17 -> 15-17    +3
+  takeout double             1♣ P 1♦ P 2♣ P 2♥ P P        X       12-17 -> 15-17    +3
+  takeout double             1♣ P 1♦ P 2♥ P 3♣ P P        X       12-17 -> 15-17    +3
+  takeout double             1♣ P 1♦ P 2♥ P 3♦ P P        X       12-17 -> 15-17    +3
+  takeout double             1♣ P 2♣ P 2♠ P 3♣ P P        X       12-17 -> 10-17    -2
+  takeout double             1♦ P 1♠ P 2♣ P 2♦ P P        X        9-17 -> 12-17    +3
+  takeout double             1♦ P 1♠ P 2♥ P 3♦ P P        X       12-17 -> 15-17    +3
+  takeout double             1♦ P 1♠ P 2♦ P 2♥ P P        X       12-17 -> 15-17    +3
+  takeout double             1♦ P 1♠ P 2♦ P 3♣ P P        X       12-17 -> 15-17    +3
+  takeout double             1♦ P 1♥ P 2♠ P 3♦ P P        X       12-17 -> 15-17    +3
+  takeout double             1♦ P 1♥ P 2♣ P 2♦ P P        X        9-17 -> 12-17    +3
+  takeout double             1♦ P 1♥ P 2♣ P 3♦ P P        X       12-17 -> 10-17    -2
+  takeout double             P P 1♠ P 1NT P 2♣ P P        X        9-17 -> 11-17    +2
+  takeout double             P P 1♠ P 1NT P 2♦ P P        X        9-17 -> 11-17    +2
+  takeout double             P P 1♥ P 1NT P 2♣ P P        X        9-17 -> 11-17    +2
+  takeout double             P P 1♥ P 1NT P 2♦ P P        X        9-17 -> 11-17    +2
+  takeout double             1♠ P 1NT P 2♣ P 2♥ P P       X       12-17 -> 15-17    +3
+  takeout double             1♠ P 1NT P 2♣ P 2♦ P P       X        9-17 -> 12-17    +3
+  takeout double             1♠ P 1NT P 2♥ P 2♠ P P       X       12-17 -> 15-17    +3
+  takeout double             1♠ P 1NT P 2♥ P 3♣ P P       X       12-17 -> 15-17    +3
+  takeout double             1♠ P 1NT P 2♥ P 3♦ P P       X       12-17 -> 15-17    +3
+  takeout double             1♠ P 1NT P 2♦ P 2♥ P P       X       12-17 -> 15-17    +3
+  takeout double             1♠ P 1NT P 2♦ P 3♣ P P       X       12-17 -> 15-17    +3
+  takeout double             1♣ P 1NT P 2♠ P 3♣ P P       X       12-17 -> 10-17    -2
+  takeout double             1♥ P 1NT P 2♠ P 3♣ P P       X       12-17 -> 15-17    +3
+  takeout double             1♥ P 1NT P 2♠ P 3♦ P P       X       12-17 -> 15-17    +3
+  takeout double             1♥ P 1NT P 2♣ P 2♦ P P       X        9-17 -> 12-17    +3
+  takeout double             1♥ P 1NT P 2♦ P 3♣ P P       X       12-17 -> 15-17    +3
+  takeout double             1♦ P 1NT P 2♠ P 3♦ P P       X       12-17 -> 16-17    +4
+  takeout double             1♦ P 1NT P 2♥ P 3♦ P P       X       12-17 -> 16-17    +4
+  takeout double             1♦ P 1♥ P 1♠ P 2♣ P 2♦       X       14-17 -> 16-17    +2
+  takeout double             P P P 1♣ P 1♠ P 2♣ P P       X        9-17 -> 11-17    +2
+  takeout double             P P P 1♣ P 1♥ P 2♣ P P       X        9-17 -> 11-17    +2
+  takeout double             P P P 1♣ P 1♦ P 1♠ P P       X        9-17 -> 11-17    +2
+  takeout double             P P P 1♣ P 1♦ P 1♥ P P       X        9-17 -> 11-17    +2
+  takeout double             P P P 1♣ P 1♦ P 2♣ P P       X        9-17 -> 11-17    +2
+  takeout double             P P P 1♦ P 1♠ P 2♦ P P       X        9-17 -> 11-17    +2
+  takeout double             P P P 1♦ P 1♥ P 1♠ P P       X        9-17 -> 11-17    +2
+  takeout double             P P P 1♦ P 1♥ P 2♦ P P       X        9-17 -> 11-17    +2
+  takeout double             P 1♦ P 1♥ P 2♣ P 3♦ P P      X       12-17 -> 9-17     -3
+  takeout double             P 1♠ P 1NT P 2♣ P 2♥ P P     X       12-17 -> 15-17    +3
+  takeout double             P 1♠ P 1NT P 2♦ P 2♥ P P     X       12-17 -> 15-17    +3
+  takeout double             P 1♠ P 1NT P 2♥ P 2NT P P    X       12-17 -> 15-17    +3
+  takeout double             P 1♣ P 1♠ P 1NT P 2♦ P 2♠    X       17-17 -> 15-17    -2
+  takeout double             P 1♥ P 1♠ P 1NT P 2♣ P 2♠    X       17-17 -> 15-17    -2
+  takeout double             P 1♦ P 1♠ P 1NT P 2♣ P 2♠    X       17-17 -> 15-17    -2
+  takeout double             P P 1♦ P 1♥ P 2♣ P 3♦ P P    X       12-17 -> 9-17     -3
+  takeout double             P 1♣ P 1♥ P 1NT P 2♠ P 2NT   X       17-17 -> 15-17    -2
+  takeout double             P 1♦ P 1♥ P 1NT P 2♠ P 2NT   X       17-17 -> 15-17    -2
+  takeout double             P P P 1♦ P 1♠ P 2♣ P 2♦ P P  X        9-17 -> 11-17    +2
+  takeout double             P P 1♣ P 1♥ P 1NT P 2♠ P 2NT X       17-17 -> 15-17    -2
+  takeout double             P P 1♦ P 1♥ P 1NT P 2♠ P 2NT X       17-17 -> 15-17    -2
+  weak two: penalty double   2♠ 3♣                        X       17-37 -> 14-37    -3
+  weak two: penalty double   2♠ 3♥                        X       20-37 -> 17-37    -3
+  weak two: penalty double   2♠ 3♦                        X       17-37 -> 14-37    -3
+  weak two: penalty double   2♥ 2♠                        X       17-37 -> 14-37    -3
+  weak two: penalty double   2♥ 3♣                        X       17-37 -> 14-37    -3
+  weak two: penalty double   2♥ 3♦                        X       17-37 -> 14-37    -3
+  weak two: penalty double   P 2♠ 3♣                      X       17-37 -> 14-37    -3
+  weak two: penalty double   P 2♠ 3♥                      X       20-37 -> 17-37    -3
+  weak two: penalty double   P 2♠ 3♦                      X       17-37 -> 14-37    -3
+  weak two: penalty double   P 2♥ 2♠                      X       17-37 -> 13-37    -4
+  weak two: penalty double   P 2♥ 3♣                      X       17-37 -> 14-37    -3
+  weak two: penalty double   P 2♥ 3♦                      X       17-37 -> 14-37    -3

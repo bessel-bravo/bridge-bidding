@@ -7,16 +7,17 @@
 //! opening, in the direct seat, at its cheapest price), and two things move
 //! its minimum, never its maximum:
 //!
-//! - **The situation** ([`Adjustment`]): public state, such as the balancing
-//!   seat or a two-level opening.  The first that applies decides.
+//! - **The position** ([`Adjustments::position`]): d* (partner's expected
+//!   TP less 10, [`dstar`]) against the stage's index hand, one for one,
+//!   and the LOTT discount over the opponents' proven fit.
 //! - **The price** ([`Cost`]): how high this bid, or partner's answer to it,
 //!   has to go.  Each level costs [`Adjustments::hcp_per_level`].
 //!
 //! The shifted range is an ordinary `hcp` predicate, so what each bid proves
 //! is still exact, at every position it's bid.
 
-use super::available::Available;
-use super::view::{AuctionView, Who};
+use super::dstar;
+use super::view::{AuctionView, Stage, Who};
 use crate::abstractions::vocabulary::points;
 use crate::constraint::{Pred, never};
 use contract_bridge::Strain;
@@ -40,8 +41,7 @@ pub enum Cost {
     ///
     /// | Contract     | Levels |
     /// |--------------|--------|
-    /// | 1♣, 1♦       | -1     |
-    /// | 1♥ .. 2♦     | 0      |
+    /// | 1♣ .. 2♦     | 0      |
     /// | 2♥ .. 3♦     | 1      |
     /// | 3♥ .. 4♦     | 2      |
     /// | 4♥ .. 5♦     | 3      |
@@ -67,7 +67,9 @@ impl Cost {
                     Strain::Spades => 3,
                     Strain::Notrump => 4,
                 };
-                let rank = (i16::from(contract.level.get()) - 1) * 5 + strain;
+                // 1♣ and 1♦ count as 1♥ (2026-12-17: d* prices the
+                // position, and a minor opening shows what a major does).
+                let rank = ((i16::from(contract.level.get()) - 1) * 5 + strain).max(2);
                 i8::try_from((rank + 3).div_euclid(5) - 1).unwrap_or(i8::MAX)
             }),
             (Self::Advance, _) => {
@@ -175,30 +177,7 @@ impl fmt::Display for Strength {
             Cost::Above(1) => f.write_str(", more for each level above one"),
             Cost::Above(base) => write!(f, ", more for each level above {base}"),
             Cost::Advance => f.write_str(", more when partner must answer above two"),
-            Cost::Rank => f.write_str(" over 1♥ to 2♦: 3 fewer over 1♣/1♦, 3 more over 2♥ to 3♦, and so on"),
-        }
-    }
-}
-
-/// A named public situation that shifts every competitive minimum
-#[derive(Debug, Clone)]
-pub struct Adjustment {
-    /// Name, for reports
-    pub name: String,
-    /// Where it applies: public information only
-    pub available: Available,
-    /// How much it moves each minimum
-    pub shift: i8,
-}
-
-impl Adjustment {
-    /// A situation and its shift
-    #[must_use]
-    pub fn new(name: impl Into<String>, available: Available, shift: i8) -> Self {
-        Self {
-            name: name.into(),
-            available,
-            shift,
+            Cost::Rank => f.write_str(" over 1♣ to 2♦: 3 more over 2♥ to 3♦, and so on"),
         }
     }
 }
@@ -206,14 +185,6 @@ impl Adjustment {
 /// A system's strength adjustments
 #[derive(Debug, Clone)]
 pub struct Adjustments {
-    /// Situations, in order: the first that applies decides
-    pub situations: Vec<Adjustment>,
-    /// Sides, in order, the first that applies deciding: what partner's
-    /// opening (or mine) is worth against the one-level opening every price
-    /// is stated over.  Unlike a situation, a side moves every strength,
-    /// answers priced only by their level included (agreed 2026-12-13: +6
-    /// opposite our weak two, -6 for the weak two's own side)
-    pub sides: Vec<Adjustment>,
     /// What each level of price costs
     pub hcp_per_level: u8,
     /// Pre-emptive bids are only made while the opponents may hold this
@@ -224,8 +195,6 @@ pub struct Adjustments {
 impl Default for Adjustments {
     fn default() -> Self {
         Self {
-            situations: Vec::new(),
-            sides: Vec::new(),
             hcp_per_level: 3,
             preempt_needs: 26,
         }
@@ -233,24 +202,34 @@ impl Default for Adjustments {
 }
 
 impl Adjustments {
-    /// The situation that applies here, if any
-    #[must_use]
-    pub fn situation(&self, view: &AuctionView<'_>) -> Option<&Adjustment> {
-        self.situations.iter().find(|situation| situation.available.holds(view))
-    }
-
     /// Whether a pre-empt makes sense here: the opponents may hold enough
     #[must_use]
     pub fn preempt_allowed(&self, view: &AuctionView<'_>) -> bool {
         u16::from(view.max_points(Who::Lho)) + u16::from(view.max_points(Who::Rho)) >= u16::from(self.preempt_needs)
     }
 
-    /// How far a node's minimum moves for this call here: situation and price
+    /// How far a node's minimum moves for this call here: the position
+    /// (d* against the stage's index hand, and the LOTT) and the price
     #[must_use]
     pub fn shift(&self, view: &AuctionView<'_>, strength: &Strength, call: Call) -> i16 {
-        let situation = if !strength.situational { 0 } else { self.situation(view).map_or(0, |situation| i16::from(situation.shift)) };
-        let side = self.sides.iter().find(|side| side.available.holds(view)).map_or(0, |side| i16::from(side.shift));
-        situation + side + i16::from(strength.cost.levels(view, call)) * i16::from(self.hcp_per_level)
+        Self::position(view, strength) + i16::from(strength.cost.levels(view, call)) * i16::from(self.hcp_per_level)
+    }
+
+    /// What the position does to a strength (agreed 2026-12-17, replacing
+    /// the overcaller's situations and the weak two's sides): d* against
+    /// the stage's index hand, one for one, and the LOTT discount.  Bands
+    /// (answers relative to partner's double) never move; in the
+    /// overcalling stage only situational strengths do (the strong double
+    /// stays 18+)
+    #[must_use]
+    pub fn position(view: &AuctionView<'_>, strength: &Strength) -> i16 {
+        let moves = !strength.band
+            && match view.stage() {
+                Stage::Overcalling => strength.situational,
+                Stage::CompetitiveSupport | Stage::Reopening => true,
+                _ => false,
+            };
+        if moves { dstar::threshold_shift(view) + dstar::lott(view) } else { 0 }
     }
 }
 
@@ -258,7 +237,6 @@ impl Adjustments {
 mod tests {
     use super::*;
     use crate::abstractions::state::{StateSet, Universe};
-    use crate::system::available::balancing;
     use crate::system::calls;
 
     fn levels(auction: &str, cost: Cost, call: &str) -> i8 {
@@ -287,8 +265,8 @@ mod tests {
 
     #[test]
     fn a_double_costs_the_rank_of_what_it_doubles() {
-        assert_eq!(levels("1C", Cost::Rank, "X"), -1);
-        assert_eq!(levels("1D", Cost::Rank, "X"), -1);
+        assert_eq!(levels("1C", Cost::Rank, "X"), 0);
+        assert_eq!(levels("1D", Cost::Rank, "X"), 0);
         assert_eq!(levels("1H", Cost::Rank, "X"), 0);
         assert_eq!(levels("1S", Cost::Rank, "X"), 0);
         assert_eq!(levels("2D", Cost::Rank, "X"), 0);
@@ -301,25 +279,21 @@ mod tests {
     }
 
     #[test]
-    fn situations_and_price_move_only_the_minimum() {
+    fn the_price_moves_only_the_minimum() {
         let universe = Universe::new();
         let shown: [StateSet; 4] = core::array::from_fn(|_| universe.all());
-        let adjustments = Adjustments {
-            situations: vec![Adjustment::new("balancing", balancing(), -3)],
-            ..Adjustments::default()
-        };
+        let adjustments = Adjustments::default();
         let overcall = Strength::new(8..=16, Cost::Above(1));
-        let direct = AuctionView::new(&calls("1H"), &universe, &shown);
-        let balancing = AuctionView::new(&calls("1H P P"), &universe, &shown);
         let two_clubs = "2C".parse().expect("a call");
-
-        assert_eq!(adjustments.shift(&direct, &overcall, two_clubs), 3);
-        assert_eq!(adjustments.shift(&balancing, &overcall, two_clubs), 0);
+        let direct = AuctionView::new(&calls("1H"), &universe, &shown);
+        // Opener's shown range here is anything, so d* is not the index's;
+        // the price alone is 3.
+        assert_eq!(adjustments.shift(&direct, &overcall, two_clubs) - Adjustments::position(&direct, &overcall), 3);
         assert_eq!(overcall.shifted_min(-9), 0);
         assert_eq!(overcall.hands(9).set(&universe).count(), 0);
         assert_eq!(overcall.to_string(), "8-16 TP, more for each level above one");
 
-        // A band moves whole, and the situation doesn't touch it.
+        // A band moves whole, and the position doesn't touch it.
         let jump = Strength::band(9..=11, Cost::Advance);
         let two_spades = AuctionView::new(&calls("2S X P"), &universe, &shown);
         let shift = adjustments.shift(&two_spades, &jump, "X".parse().expect("a call"));

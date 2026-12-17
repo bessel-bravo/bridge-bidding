@@ -684,3 +684,14 @@ Other prior art, for context:
 - **BEN** (lorserker): open-source neural bot. No rules, can't configure or explain conventions. The opposite of our approach.
 - **SAYCBridge**: a bidder built on the Z3 theorem prover (constraints as SMT). Dormant, but the closest prior art to "system as formal constraints".
 - **BBO Full Disclosure**: structured system files used for explanation only; its bots don't bid from them.
+
+## Difference points: d* (2026-12-17, `src/system/dstar.rs`)
+
+Partner's expected strength from what every seat has shown, replacing the hand-written positional adjustments.
+
+- **d of a seat** from its shown TP range [min, max]: (min + max + c)/3 - 10, c the end nearer 10. A range wider than 14 (6+ responses, a takeout double, passes that strong hands make where nothing is written) counts as min to min + 10. A seat yet to call has d = 0; a pass has called.
+- **d_me** = my TP - 10 (private). **unbid_opps**: opponents yet to call. **resid** = -(d_me + d_lho + d_rho)/(unbid_opps + 1). **d\*** = ½ resid + ½ d_partner once partner has called, else resid. Partner's expected TP = 10 + d*.
+- **Index hands**, the auctions each stage's strengths are stated over, with d* as the compiled system gives it: overcalling `1♦ ?` -2.5 (d_me 0); competitive support `1♦ (1♥) ?` +2.33 (d_me 0; the design notes' 1.75 assumed an 11-17 overcall, ours is 8-16); opener's rebid `1♦ (1♥) P (P) ?` -1.33 (d_me 2, the 12 TP opener; the notes' -3.5 assumed passes of 0-11 and 0-14, ours show 0-29 and 0-15). A test-free check: `dstar` at those auctions prints "requirements move +0".
+- **Thresholds** (`Adjustments::position`): a requirement moves by -(d*_here - d*_index), rounded, both taken at the index's reference d_me (so my own hand never enters the shift; within each stage the slope in d_me is the same at the index and almost everywhere else, so this equals "d_me excluded"). Then the price (`Cost`) as before. Applies in overcalling (situational strengths only: the strong double stays 18+), competitive support and reopening (every strength but the takeout answers' bands). It replaces the overcaller's situations (`PLAIN_LINES`, balancing -3, pre-emptive opening -3, their auction shows more +2), the weak two's sides (+6/-6), and the 1♣/1♦ band of `Cost::Rank` (1♣ and 1♦ now price as 1♥).
+- **LOTT**, non-vulnerable only (TODO: vulnerability; everything is taken as non-vulnerable): -3 when the opponents' shown minimum lengths add to 8 in a suit, -6 at 9+; overcalling and reopening only.
+- **Display**: practice shows a `d` row in every seat's box and South's d* (and the LOTT) above South's hand; `cargo run --release -- dstar [--hand HAND] [CALL...]` prints each seat's range and d, unbid_opps, resid, d*, the move against the index and the LOTT. `minima` prints every competitive node's TP range per position, for diffing.

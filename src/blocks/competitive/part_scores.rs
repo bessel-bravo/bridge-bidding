@@ -342,7 +342,8 @@ pub fn forced_major_game() -> SuitedNode {
         .within(SuitRole::Major)
         .bid(4, SUIT)
         .when(fit)
-        .discriminate_suits(longest_then_higher())
+        // Equal fits in both majors never arise here since d* (2026-12-17).
+        .discriminate_suits(vec![SuitDiscriminator::longest()])
         .to_play(Goal::MajorGame)
         .contested()
 }

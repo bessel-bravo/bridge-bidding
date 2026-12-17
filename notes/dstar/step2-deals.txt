@@ -1,0 +1,385 @@
+48 of 300 deals changed
+
+Deal 7
+  N  KQ82.T5.432.QT32     7 HCP  LTC 8  NLTC 9.5  4=2=3=4 (4432, balanced)
+  E  A7543.Q3.K986.K8    12 HCP  LTC 7  NLTC 7.5  5=2=4=2 (5422, unbalanced)
+  S  6.AKJ87.AQT5.J96    15 HCP  LTC 6  NLTC 6.0  1=5=4=3 (5431, unbalanced)
+  W  JT9.9642.J7.A754     6 HCP  LTC 10  NLTC 10.0  3=4=2=4 (4432, balanced)
+  before: P     1♠    X     2♠ / P     P     P   Contract: 2♠ by E
+  after:  P     1♠    X     P / 1NT   P     P     3♠ / P     P     P   Contract: 3♠ by E
+
+Deal 9
+  N  A6.T982.T942.Q52     6 HCP  LTC 9  NLTC 9.5  2=4=4=3 (4432, balanced)
+  E  KT5.A64.QJ86.K86    13 HCP  LTC 8  NLTC 8.0  3=3=4=3 (4333, balanced)
+  S  J98742.K.K.AT943    11 HCP  LTC 7  NLTC 7.5  6=1=1=5 (6511, wow, 2nd-suited)
+  W  Q3.QJ753.A753.J7    10 HCP  LTC 8  NLTC 9.0  2=5=4=2 (5422, unbalanced)
+  before: P     1♦    1♠    P / P     1NT   P     P / P   Contract: 1NT by E
+  after:  P     1♦    1♠    2♥ / P     P     P   Contract: 2♥ by W
+
+Deal 16
+  N  JT96.JT.Q7643.A2     8 HCP  LTC 8  NLTC 9.0  4=2=5=2 (5422, unbalanced)
+  E  AQ.KQ75.T2.K9543    14 HCP  LTC 6  NLTC 7.0  2=4=2=5 (5422, unbalanced)
+  S  543.A863.AJ85.76     9 HCP  LTC 9  NLTC 8.5  3=4=4=2 (4432, balanced)
+  W  K872.942.K9.QJT8     9 HCP  LTC 8  NLTC 9.0  4=3=2=4 (4432, balanced)
+  before: P     1♣    X     P / 1♦    P     P     P   Contract: 1♦ by N
+  after:  P     1♣    P     1♠ / P     2♣    P     P / P   Contract: 2♣ by E
+
+Deal 17
+  N  9.3.AKQJ983.9865    10 HCP  LTC 5  NLTC 6.0  1=1=7=4 (7411, wow, 2nd-suited)
+  E  86.AKJT7.2.AK732    15 HCP  LTC 5  NLTC 5.0  2=5=1=5 (5521, unbalanced)
+  S  AT42.Q52.T54.QT4     8 HCP  LTC 9  NLTC 9.5  4=3=3=3 (4333, balanced)
+  W  KQJ753.9864.76.J     7 HCP  LTC 7  NLTC 8.5  6=4=2=1 (6421, long, 2nd-suited)
+  before: 1♦    P     1♠    P / 2♦    X     P     2♥ / 3♦    P     P     4♥ / P     P     P   Contract: 4♥ by W
+  after:  1♦    P     1♠    P / 2♦    X     P     2♥ / 3♦    P     P     3♥ / P     P     P   Contract: 3♥ by W
+
+Deal 25
+  N  T42.A97432.96.J3     5 HCP  LTC 9  NLTC 9.5  3=6=2=2 (6322, long)
+  E  KQJ6.8.KQ7543.K5    14 HCP  LTC 4  NLTC 6.0  4=1=6=2 (6421, long, 2nd-suited)
+  S  9.QJ65.AJT.AT876    12 HCP  LTC 7  NLTC 7.0  1=4=3=5 (5431, unbalanced)
+  W  A8753.KT.82.Q942     9 HCP  LTC 7  NLTC 8.0  5=2=2=4 (5422, unbalanced)
+  before: P     1♦    2♣    P / P     2♦    P     3♦ / P     P     P   Contract: 3♦ by E
+  after:  P     1♦    2♣    P / P     P   Contract: 2♣ by S
+
+Deal 26
+  N  AJ8.QT3.K.KQJ832    16 HCP  LTC 6  NLTC 7.0  3=3=1=6 (6331, long)
+  E  Q6432.J98.A72.A9    11 HCP  LTC 8  NLTC 8.0  5=3=3=2 (5332, balanced)
+  S  T.A6542.Q94.T654     6 HCP  LTC 8  NLTC 8.5  1=5=3=4 (5431, unbalanced)
+  W  K975.K7.JT8653.7     7 HCP  LTC 7  NLTC 8.0  4=2=6=1 (6421, long, 2nd-suited)
+  before: 1♣    1♠    P     3♠ / P     P     P   Contract: 3♠ by E
+  after:  1♣    1♠    P     P / 2♣    P     2♠    P / 3♣    P     P     P   Contract: 3♣ by N
+
+Deal 35
+  N  K5.AKJ.T8432.932    11 HCP  LTC 8  NLTC 8.0  2=3=5=3 (5332, balanced)
+  E  T763.T32.A5.Q875     6 HCP  LTC 9  NLTC 9.5  4=3=2=4 (4432, balanced)
+  S  A8.7654.J97.AKT6    12 HCP  LTC 8  NLTC 7.5  2=4=3=4 (4432, balanced)
+  W  QJ942.Q98.KQ6.J4    11 HCP  LTC 7  NLTC 9.0  5=3=3=2 (5332, balanced)
+  before: P     P     1♣    1♠ / 2♦    P     P     P   Contract: 2♦ by N
+  after:  P     P     1♣    1♠ / 2♦    3♠    P     P / P   Contract: 3♠ by W
+
+Deal 36
+  N  542.Q7.KJ63.KJ96    10 HCP  LTC 9  NLTC 9.5  3=2=4=4 (4432, balanced)
+  E  K97.AJ92.A7.QT85    14 HCP  LTC 7  NLTC 7.0  3=4=2=4 (4432, balanced)
+  S  T8.K654.QT984.A7     9 HCP  LTC 7  NLTC 8.0  2=4=5=2 (5422, unbalanced)
+  W  AQJ63.T83.52.432     7 HCP  LTC 9  NLTC 9.5  5=3=2=3 (5332, balanced)
+  before: P     1♣    1♦    X / P     1♥    P     P / 3♦    P     P     P   Contract: 3♦ by S
+  after:  P     1♣    1♦    1♠ / 3♦    4♠    P     P / P   Contract: 4♠ by W
+
+Deal 39
+  N  J94.9.Q8632.AT74     7 HCP  LTC 8  NLTC 8.5  3=1=5=4 (5431, unbalanced)
+  E  A.KQ743.AK9.KQ32    21 HCP  LTC 3  NLTC 3.5  1=5=3=4 (5431, unbalanced)
+  S  KQ832.J2.J54.J65     8 HCP  LTC 9  NLTC 10.0  5=2=3=3 (5332, balanced)
+  W  T765.AT865.T7.98     4 HCP  LTC 9  NLTC 9.5  4=5=2=2 (5422, unbalanced)
+  before: P     1♥    1♠    P / 2♠    P     P     3♥ / 3♠    P     P     P   Contract: 3♠ by S
+  after:  P     1♥    1♠    3♥ / 3♠    4♥    P     P / P   Contract: 4♥ by E
+
+Deal 51
+  N  3.AT85.T4.AKQJ86    14 HCP  LTC 5  NLTC 5.5  1=4=2=6 (6421, long, 2nd-suited)
+  E  A5.Q9763.KQ53.T9    11 HCP  LTC 6  NLTC 7.5  2=5=4=2 (5422, unbalanced)
+  S  T987642.2.A62.42     4 HCP  LTC 8  NLTC 8.5  7=1=3=2 (7321, long)
+  W  KQJ.KJ4.J987.753    11 HCP  LTC 9  NLTC 9.5  3=3=4=3 (4333, balanced)
+  before: 1♣    1♥    P     2♣ / P     3♥    P     P / P   Contract: 3♥ by E
+  after:  1♣    1♥    P     P / 2♣    P     P     P   Contract: 2♣ by N
+
+Deal 62
+  N  AJ.J2.A43.AQ8743    16 HCP  LTC 6  NLTC 6.0  2=2=3=6 (6322, long)
+  E  T85432.AKT.K.K96    13 HCP  LTC 7  NLTC 7.0  6=3=1=3 (6331, long)
+  S  K976.9863.QJ7.J2     7 HCP  LTC 9  NLTC 10.0  4=4=3=2 (4432, balanced)
+  W  Q.Q754.T98652.T5     4 HCP  LTC 8  NLTC 9.5  1=4=6=2 (6421, long, 2nd-suited)
+  before: 1♣    1♠    P     P / 2♣    P     P     P   Contract: 2♣ by N
+  after:  1♣    1♠    P     P / 2♣    P     2♠    P / 3♣    P     P     P   Contract: 3♣ by N
+
+Deal 67
+  N  AQ754..Q632.JT62     9 HCP  LTC 6  NLTC 6.5  5=0=4=4 (5440, unbalanced)
+  E  JT98.AQJ5.K.Q543    13 HCP  LTC 7  NLTC 8.0  4=4=1=4 (4441, unbalanced)
+  S  2.K97432.J98.K97     7 HCP  LTC 8  NLTC 8.5  1=6=3=3 (6331, long)
+  W  K63.T86.AT754.A8    11 HCP  LTC 8  NLTC 7.5  3=3=5=2 (5332, balanced)
+  before: 2♠    P     P     3♦ / P     3NT   P     P / P   Contract: 3NT by E
+  after:  2♠    P     P     P   Contract: 2♠ by N
+
+Deal 83
+  N  J6.Q876.AK9854.5    10 HCP  LTC 6  NLTC 7.0  2=4=6=1 (6421, long, 2nd-suited)
+  E  A52.KT954.T6.T82     7 HCP  LTC 9  NLTC 9.0  3=5=2=3 (5332, balanced)
+  S  K974.J3.J732.KQ6    10 HCP  LTC 8  NLTC 9.0  4=2=4=3 (4432, balanced)
+  W  QT83.A2.Q.AJ9743    13 HCP  LTC 6  NLTC 6.5  4=2=1=6 (6421, long, 2nd-suited)
+  before: P     P     P     1♣ / 1♦    X     P     2♣ / P     P     P   Contract: 2♣ by W
+  after:  P     P     P     1♣ / 1♦    1♥    3♦    P / P     P   Contract: 3♦ by N
+
+Deal 87
+  N  AT7.J6.T7532.AK4    12 HCP  LTC 8  NLTC 7.5  3=2=5=3 (5332, balanced)
+  E  986.83.986.T9865     0 HCP  LTC 11  NLTC 11.5  3=2=3=5 (5332, balanced)
+  S  QJ532.AT42.AKQJ.    17 HCP  LTC 4  NLTC 4.0  5=4=4=0 (5440, unbalanced)
+  W  K4.KQ975.4.QJ732    11 HCP  LTC 5  NLTC 7.0  2=5=1=5 (5521, unbalanced)
+  before: 1♦    P     1♠    P / 1NT   P     2♣    P / 2♠    P     4NT   P / 5♥    P     6♠    P / P     P   Contract: 6♠ by S
+  after:  1♦    P     1♠    2♥ / P     P     3NT   P / P     P   Contract: 3NT by S
+
+Deal 88
+  N  A6.A9865.K7.A762    15 HCP  LTC 6  NLTC 5.5  2=5=2=4 (5422, unbalanced)
+  E  J.J7.QJ9532.K853     8 HCP  LTC 7  NLTC 8.5  1=2=6=4 (6421, long, 2nd-suited)
+  S  K9874.T43.A86.J4     8 HCP  LTC 9  NLTC 9.0  5=3=3=2 (5332, balanced)
+  W  QT532.KQ2.T4.QT9     9 HCP  LTC 7  NLTC 9.0  5=3=2=3 (5332, balanced)
+  before: 1♥    P     2♥    P / 3♥    P     4♥    P / P     P   Contract: 4♥ by N
+  after:  1♥    P     2♥    2♠ / 4♥    P     P     P   Contract: 4♥ by N
+
+Deal 91
+  N  KT6.KJ5.T8742.K7    10 HCP  LTC 8  NLTC 8.5  3=3=5=2 (5332, balanced)
+  E  9543.T876.J3.863     1 HCP  LTC 11  NLTC 11.5  4=4=2=3 (4432, balanced)
+  S  J872.AQ2.A9.T942    11 HCP  LTC 8  NLTC 8.0  4=3=2=4 (4432, balanced)
+  W  AQ.943.KQ65.AQJ5    18 HCP  LTC 6  NLTC 6.5  2=3=4=4 (4432, balanced)
+  before: P     P     P     1♦ / P     P     X     P / 2♠    P     P     P   Contract: 2♠ by N
+  after:  P     P     P     1♦ / P     P     X     P / P     P   Contract: 1♦x by W
+
+Deal 92
+  N  75.872.K974.AK87    10 HCP  LTC 8  NLTC 8.0  2=3=4=4 (4432, balanced)
+  E  AJT2.AJT5.Q3.653    12 HCP  LTC 9  NLTC 8.5  4=4=2=3 (4432, balanced)
+  S  8643.KQ93.A85.QT    11 HCP  LTC 8  NLTC 8.5  4=4=3=2 (4432, balanced)
+  W  KQ9.64.JT62.J942     7 HCP  LTC 9  NLTC 10.0  3=2=4=4 (4432, balanced)
+  before: P     1♣    X     P / 1NT   P     P     P   Contract: 1NT by N
+  after:  P     1♣    P     1♦ / P     1♥    P     2♣ / P     P     P   Contract: 2♣ by E
+
+Deal 97
+  N  J975.864.KJT9.Q3     7 HCP  LTC 10  NLTC 10.5  4=3=4=2 (4432, balanced)
+  E  64.KT3.A873.8642     7 HCP  LTC 9  NLTC 9.0  2=3=4=4 (4432, balanced)
+  S  KQ83.AJ.6542.A75    14 HCP  LTC 7  NLTC 7.0  4=2=4=3 (4432, balanced)
+  W  AT2.Q9752.Q.KJT9    12 HCP  LTC 7  NLTC 7.5  3=5=1=4 (5431, unbalanced)
+  before: P     P     1♦    1♥ / P     2♥    P     P / P   Contract: 2♥ by W
+  after:  P     P     1♦    1♥ / P     P     1NT   P / P     P   Contract: 1NT by S
+
+Deal 101
+  N  A652.T7.AT932.84     8 HCP  LTC 8  NLTC 8.0  4=2=5=2 (5422, unbalanced)
+  E  KQJ.KQ5.Q76.AJ52    18 HCP  LTC 6  NLTC 7.0  3=3=3=4 (4333, balanced)
+  S  983.AJ2.J54.KQT7    11 HCP  LTC 9  NLTC 9.0  3=3=3=4 (4333, balanced)
+  W  T74.98643.K8.963     3 HCP  LTC 10  NLTC 10.5  3=5=2=3 (5332, balanced)
+  before: P     1♣    X     P / 2♦    P     P     P   Contract: 2♦ by N
+  after:  P     1♣    P     P / 1♦    P     P     P   Contract: 1♦ by N
+
+Deal 111
+  N  872.JT9852.J5.65     2 HCP  LTC 10  NLTC 11.0  3=6=2=2 (6322, long)
+  E  Q64.4.AQ73.QJ874    11 HCP  LTC 6  NLTC 7.5  3=1=4=5 (5431, unbalanced)
+  S  A.KQ76.T942.KT32    12 HCP  LTC 6  NLTC 6.5  1=4=4=4 (4441, unbalanced)
+  W  KJT953.A3.K86.A9    15 HCP  LTC 6  NLTC 6.0  6=2=3=2 (6322, long)
+  before: P     1♣    P     1♠ / P     2♣    P     3NT / P     P     P   Contract: 3NT by W
+  after:  P     1♣    P     1♠ / P     2♣    X     P / 2♥    P     P     3NT / P     P     P   Contract: 3NT by W
+
+Deal 113
+  N  Q8532.T.T9852.JT     3 HCP  LTC 8  NLTC 9.5  5=1=5=2 (5521, unbalanced)
+  E  KJ.K982.AJ74.Q52    14 HCP  LTC 7  NLTC 7.5  2=4=4=3 (4432, balanced)
+  S  AT6.AJ753.KQ3.87    14 HCP  LTC 7  NLTC 7.0  3=5=3=2 (5332, balanced)
+  W  974.Q64.6.AK9643     9 HCP  LTC 7  NLTC 7.5  3=3=1=6 (6331, long)
+  before: P     1♦    1♥    1NT / P     P     P   Contract: 1NT by W
+  after:  P     1♦    1♥    2♣ / P     P     P   Contract: 2♣ by W
+
+Deal 115
+  N  A.K764.KQ963.J87    13 HCP  LTC 6  NLTC 6.5  1=4=5=3 (5431, unbalanced)
+  E  832.A85.5.AT5432     8 HCP  LTC 8  NLTC 7.5  3=3=1=6 (6331, long)
+  S  QT76.QJT3.AJT84.    10 HCP  LTC 6  NLTC 6.5  4=4=5=0 (5440, unbalanced)
+  W  KJ954.92.72.KQ96     9 HCP  LTC 7  NLTC 8.5  5=2=2=4 (5422, unbalanced)
+  before: 1♦    X     P     2♠ / P     P     3NT   P / P     P   Contract: 3NT by S
+  after:  1♦    P     1♥    1♠ / 4♥    P     P     P   Contract: 4♥ by S
+
+Deal 116
+  N  Q.J7432.A94.AK32    14 HCP  LTC 7  NLTC 6.5  1=5=3=4 (5431, unbalanced)
+  E  JT64.AT9.8532.Q8     7 HCP  LTC 10  NLTC 10.0  4=3=4=2 (4432, balanced)
+  S  2.K86.KQT6.J7654     9 HCP  LTC 7  NLTC 8.0  1=3=4=5 (5431, unbalanced)
+  W  AK98753.Q5.J7.T9    10 HCP  LTC 7  NLTC 8.0  7=2=2=2 (7222, long)
+  before: 1♥    P     2♥    P / 3♥    P     4♥    P / P     P   Contract: 4♥ by N
+  after:  1♥    P     2♥    2♠ / 4♥    P     P     P   Contract: 4♥ by N
+
+Deal 120
+  N  AKJ.A9753.QJ87.Q    17 HCP  LTC 6  NLTC 6.0  3=5=4=1 (5431, unbalanced)
+  E  9864.T8.T53.AT84     4 HCP  LTC 10  NLTC 10.0  4=2=3=4 (4432, balanced)
+  S  7.KQJ.K962.J9732    10 HCP  LTC 7  NLTC 8.0  1=3=4=5 (5431, unbalanced)
+  W  QT532.642.A4.K65     9 HCP  LTC 8  NLTC 8.5  5=3=2=3 (5332, balanced)
+  before: 1♥    P     2♥    P / 4♥    P     P     P   Contract: 4♥ by N
+  after:  1♥    P     2♥    2♠ / 4♥    P     P     P   Contract: 4♥ by N
+
+Deal 121
+  N  AJ5.K92.T832.K87    11 HCP  LTC 9  NLTC 8.5  3=3=4=3 (4333, balanced)
+  E  K4.QJT73.KJ7.963    10 HCP  LTC 8  NLTC 9.0  2=5=3=3 (5332, balanced)
+  S  Q9863.A6.6.QJ542     9 HCP  LTC 6  NLTC 7.5  5=2=1=5 (5521, unbalanced)
+  W  T72.854.AQ954.AT    10 HCP  LTC 8  NLTC 8.0  3=3=5=2 (5332, balanced)
+  before: P     P     2♠    P / P     P   Contract: 2♠ by S
+  after:  P     P     2♠    P / P     3♥    P     P / P   Contract: 3♥ by E
+
+Deal 136
+  N  962.QT752.AJ4.97     7 HCP  LTC 9  NLTC 9.5  3=5=3=2 (5332, balanced)
+  E  J8743.J..QJT6532     5 HCP  LTC 6  NLTC 7.0  5=1=0=7 (7510, wow, 2nd-suited)
+  S  AKT.984.Q7632.K4    12 HCP  LTC 7  NLTC 7.5  3=3=5=2 (5332, balanced)
+  W  Q5.AK63.KT985.A8    16 HCP  LTC 6  NLTC 6.0  2=4=5=2 (5422, unbalanced)
+  before: P     2♠    3♦    X / P     P     P   Contract: 3♦x by S
+  after:  P     2♠    P     2NT / P     3♣    P     3♠ / P     P     P   Contract: 3♠ by E
+
+Deal 142
+  N  KJ73.J.J8652.754     6 HCP  LTC 9  NLTC 9.5  4=1=5=3 (5431, unbalanced)
+  E  A.A963.KQT4.J962    14 HCP  LTC 6  NLTC 6.0  1=4=4=4 (4441, unbalanced)
+  S  Q862.Q8.A97.AT83    12 HCP  LTC 8  NLTC 8.0  4=2=3=4 (4432, balanced)
+  W  T954.KT7542.3.KQ     8 HCP  LTC 7  NLTC 8.0  4=6=1=2 (6421, long, 2nd-suited)
+  before: P     1♦    P     1♥ / P     2♥    P     P / P   Contract: 2♥ by W
+  after:  P     1♦    P     1♥ / P     2♥    X     P / 2♠    4♥    P     P / P   Contract: 4♥ by W
+
+Deal 143
+  N  T9643.52.A64.AT5     8 HCP  LTC 9  NLTC 8.5  5=2=3=3 (5332, balanced)
+  E  K752.J.75.QJ9763     7 HCP  LTC 7  NLTC 8.5  4=1=2=6 (6421, long, 2nd-suited)
+  S  AQ.Q97.JT32.K842    12 HCP  LTC 8  NLTC 8.5  2=3=4=4 (4432, balanced)
+  W  J8.AKT8643.KQ98.    13 HCP  LTC 4  NLTC 4.5  2=7=4=0 (7420, wow, 2nd-suited)
+  before: P     P     1♦    1♥ / 1♠    P     P     P   Contract: 1♠ by N
+  after:  P     P     1♦    1♥ / 1♠    P     P     2♥ / P     P     P   Contract: 2♥ by W
+
+Deal 154
+  N  KQ873.J982.J7.J5     8 HCP  LTC 8  NLTC 9.5  5=4=2=2 (5422, unbalanced)
+  E  A654.QT3.A953.T4    10 HCP  LTC 8  NLTC 8.0  4=3=4=2 (4432, balanced)
+  S  T92.65.62.AQ9763     6 HCP  LTC 8  NLTC 9.0  3=2=2=6 (6322, long)
+  W  J.AK74.KQT84.K82    16 HCP  LTC 5  NLTC 5.5  1=4=5=3 (5431, unbalanced)
+  before: 2♠    P     3♠    X / P     3NT   P     P / P   Contract: 3NT by E
+  after:  2♠    P     3♠    X / P     P     P   Contract: 3♠x by N
+
+Deal 155
+  N  Q97.AQ752.AJ72.5    13 HCP  LTC 6  NLTC 6.5  3=5=4=1 (5431, unbalanced)
+  E  K32.4.QT965.KQT3    10 HCP  LTC 6  NLTC 7.5  3=1=5=4 (5431, unbalanced)
+  S  A6.JT63.84.87642     5 HCP  LTC 9  NLTC 9.5  2=4=2=5 (5422, unbalanced)
+  W  JT854.K98.K3.AJ9    12 HCP  LTC 8  NLTC 8.0  5=3=2=3 (5332, balanced)
+  before: 1♥    P     P     1NT / P     P     3♥    P / P     P   Contract: 3♥ by N
+  after:  1♥    P     P     1♠ / P     P     3♥    P / P     3♠    4♥    P / P     P   Contract: 4♥ by N
+
+Deal 158
+  N  AQ9.QT96.QT943.8    10 HCP  LTC 6  NLTC 7.5  3=4=5=1 (5431, unbalanced)
+  E  2.J7542.875.T632     1 HCP  LTC 10  NLTC 10.5  1=5=3=4 (5431, unbalanced)
+  S  J853.AK83.J.AQ74    15 HCP  LTC 6  NLTC 6.0  4=4=1=4 (4441, unbalanced)
+  W  KT764..AK62.KJ95    14 HCP  LTC 5  NLTC 4.5  5=0=4=4 (5440, unbalanced)
+  before: P     P     1♣    1♠ / 1NT   P     P     P   Contract: 1NT by N
+  after:  P     P     1♣    1♠ / 2♦    P     P     P   Contract: 2♦ by N
+
+Deal 191
+  N  Q75.T95.654.QJ65     5 HCP  LTC 10  NLTC 11.0  3=3=3=4 (4333, balanced)
+  E  AK.762.KT972.A72    14 HCP  LTC 7  NLTC 6.5  2=3=5=3 (5332, balanced)
+  S  JT642.AKJ8.Q83.8    11 HCP  LTC 7  NLTC 7.5  5=4=3=1 (5431, unbalanced)
+  W  983.Q43.AJ.KT943    10 HCP  LTC 8  NLTC 8.5  3=3=2=5 (5332, balanced)
+  before: P     1♦    1♠    X / P     1NT   P     P / P   Contract: 1NT by E
+  after:  P     1♦    1♠    2♣ / P     P     P   Contract: 2♣ by W
+
+Deal 192
+  N  A.9.AKJ53.QJT854    15 HCP  LTC 4  NLTC 4.5  1=1=5=6 (6511, wow, 2nd-suited)
+  E  J86.J87532.T.963     2 HCP  LTC 10  NLTC 10.5  3=6=1=3 (6331, long)
+  S  K543.AKT4.98.A72    14 HCP  LTC 7  NLTC 6.5  4=4=2=3 (4432, balanced)
+  W  QT972.Q6.Q7642.K     9 HCP  LTC 7  NLTC 9.0  5=2=5=1 (5521, unbalanced)
+  before: 1♣    P     1♥    P / 3♣    P     3NT   P / P     P   Contract: 3NT by S
+  after:  1♣    P     1♥    1♠ / 2♣    P     P     P   Contract: 2♣ by N
+
+Deal 193
+  N  QJ.KJT8.83.J9864     8 HCP  LTC 9  NLTC 10.0  2=4=2=5 (5422, unbalanced)
+  E  K76.432.A542.Q53     9 HCP  LTC 9  NLTC 9.0  3=3=4=3 (4333, balanced)
+  S  A852.Q6.JT76.AT7    11 HCP  LTC 9  NLTC 8.5  4=2=4=3 (4432, balanced)
+  W  T943.A975.KQ9.K2    12 HCP  LTC 7  NLTC 7.5  4=4=3=2 (4432, balanced)
+  before: P     P     P     1♦ / P     1NT   P     P / 2♣    P     P     P   Contract: 2♣ by N
+  after:  P     P     P     1♦ / P     1NT   P     P / P   Contract: 1NT by E
+
+Deal 196
+  N  KT4.J82.AK.JT542    12 HCP  LTC 8  NLTC 8.0  3=3=2=5 (5332, balanced)
+  E  Q732.A974.8765.8     6 HCP  LTC 8  NLTC 8.5  4=4=4=1 (4441, unbalanced)
+  S  A98.T.Q432.KQ976    11 HCP  LTC 6  NLTC 7.0  3=1=4=5 (5431, unbalanced)
+  W  J65.KQ653.JT9.A3    11 HCP  LTC 8  NLTC 8.5  3=5=3=2 (5332, balanced)
+  before: 1♣    P     2♣    P / 2NT   P     P     3♥ / P     P     P   Contract: 3♥ by W
+  after:  1♣    P     2♣    P / 2NT   P     P     P   Contract: 2NT by N
+
+Deal 214
+  N  KQ9432.87.K32.T7     8 HCP  LTC 7  NLTC 8.5  6=2=3=2 (6322, long)
+  E  A8.KJ5.Q86.J9862    11 HCP  LTC 8  NLTC 8.5  2=3=3=5 (5332, balanced)
+  S  5.Q964.AJT975.53     7 HCP  LTC 7  NLTC 8.0  1=4=6=2 (6421, long, 2nd-suited)
+  W  JT76.AT32.4.AKQ4    14 HCP  LTC 6  NLTC 6.0  4=4=1=4 (4441, unbalanced)
+  before: 2♦    P     2♥    P / 2♠    3♣    P     3NT / P     P     P   Contract: 3NT by W
+  after:  2♦    P     2♥    P / 2♠    P     P     P   Contract: 2♠ by N
+
+Deal 215
+  N  9862.AT4.T843.AK    11 HCP  LTC 8  NLTC 7.5  4=3=4=2 (4432, balanced)
+  E  754.85.52.987543     0 HCP  LTC 10  NLTC 11.0  3=2=2=6 (6322, long)
+  S  KT3.KQ96.Q976.T6    10 HCP  LTC 7  NLTC 8.5  3=4=4=2 (4432, balanced)
+  W  AQJ.J732.AKJ.QJ2    19 HCP  LTC 7  NLTC 7.0  3=4=3=3 (4333, balanced)
+  before: P     P     P     1♣ / X     P     2♥    P / P     3♣    P     P / P   Contract: 3♣ by W
+  after:  P     P     P     1♣ / P     P     X     P / 2♠    3♣    P     P / P   Contract: 3♣ by W
+
+Deal 218
+  N  K72.Q2.KJ9542.Q8    11 HCP  LTC 8  NLTC 9.0  3=2=6=2 (6322, long)
+  E  QJT43.AT95.AT.94    11 HCP  LTC 7  NLTC 7.5  5=4=2=2 (5422, unbalanced)
+  S  A865.K74.3.AK632    14 HCP  LTC 6  NLTC 5.5  4=3=1=5 (5431, unbalanced)
+  W  9.J863.Q876.JT75     4 HCP  LTC 9  NLTC 10.0  1=4=4=4 (4441, unbalanced)
+  before: P     2♠    3♣    P / P     P   Contract: 3♣ by S
+  after:  P     2♠    3♣    P / 3NT   P     P     P   Contract: 3NT by N
+
+Deal 219
+  N  AJ76.T843.76.T42     5 HCP  LTC 10  NLTC 10.0  4=4=2=3 (4432, balanced)
+  E  KT8.K.KQ9843.A76    15 HCP  LTC 6  NLTC 6.5  3=1=6=3 (6331, long)
+  S  Q543.Q72.AJ.QJ95    12 HCP  LTC 7  NLTC 8.5  4=3=2=4 (4432, balanced)
+  W  92.AJ965.T52.K83     8 HCP  LTC 9  NLTC 9.0  2=5=3=3 (5332, balanced)
+  before: P     1♦    X     1♥ / P     P     P   Contract: 1♥ by W
+  after:  P     1♦    X     P / 1♠    P     P     P   Contract: 1♠ by N
+
+Deal 236
+  N  A.KJ2.AJ632.KQ83    18 HCP  LTC 5  NLTC 5.0  1=3=5=4 (5431, unbalanced)
+  E  JT76543.AT95.T.7     5 HCP  LTC 7  NLTC 7.5  7=4=1=1 (7411, wow, 2nd-suited)
+  S  9.7643.Q9754.642     2 HCP  LTC 9  NLTC 10.0  1=4=5=3 (5431, unbalanced)
+  W  KQ82.Q8.K8.AJT95    15 HCP  LTC 6  NLTC 7.0  4=2=2=5 (5422, unbalanced)
+  before: 1♦    2♠    P     3♦ / P     3♠    P     P / P   Contract: 3♠ by E
+  after:  1♦    2♠    P     P / X     P     3♦    3♠ / P     P     P   Contract: 3♠ by E
+
+Deal 252
+  N  T982.AQ92.Q.Q954    10 HCP  LTC 7  NLTC 8.0  4=4=1=4 (4441, unbalanced)
+  E  .J53.A973.AKJ762    13 HCP  LTC 6  NLTC 5.0  0=3=4=6 (6430, wow, 2nd-suited)
+  S  KQ54.KT86.JT86.T     9 HCP  LTC 7  NLTC 8.0  4=4=4=1 (4441, unbalanced)
+  W  AJ763.74.K542.83     8 HCP  LTC 8  NLTC 8.5  5=2=4=2 (5422, unbalanced)
+  before: P     1♣    X     1♠ / P     P     P   Contract: 1♠ by W
+  after:  P     1♣    P     1♦ / P     3♦    P     P / P   Contract: 3♦ by W
+
+Deal 255
+  N  A7.AT85.K8542.54    11 HCP  LTC 7  NLTC 7.0  2=4=5=2 (5422, unbalanced)
+  E  KQJ42.J3.AJ.Q982    14 HCP  LTC 6  NLTC 7.5  5=2=2=4 (5422, unbalanced)
+  S  T93.942.T93.A763     4 HCP  LTC 11  NLTC 10.5  3=3=3=4 (4333, balanced)
+  W  865.KQ76.Q76.KJT    11 HCP  LTC 8  NLTC 9.0  3=4=3=3 (4333, balanced)
+  before: 1♦    1♠    P     2♦ / P     4♠    P     P / P   Contract: 4♠ by E
+  after:  1♦    1♠    P     P / 1NT   P     P     P   Contract: 1NT by N
+
+Deal 269
+  N  KQ63.532.QJ85.Q2    10 HCP  LTC 8  NLTC 9.5  4=3=4=2 (4432, balanced)
+  E  JT97.Q84.T973.A6     7 HCP  LTC 9  NLTC 9.5  4=3=4=2 (4432, balanced)
+  S  A5.KJ96.642.J975     9 HCP  LTC 9  NLTC 9.0  2=4=3=4 (4432, balanced)
+  W  842.AT7.AK.KT843    14 HCP  LTC 7  NLTC 6.5  3=3=2=5 (5332, balanced)
+  before: P     P     P     1♣ / X     P     2♥    P / P     P   Contract: 2♥ by S
+  after:  P     P     P     1♣ / P     1♦    P     1NT / P     P     P   Contract: 1NT by W
+
+Deal 271
+  N  986.AJT82.64.AQ9    11 HCP  LTC 8  NLTC 8.0  3=5=2=3 (5332, balanced)
+  E  T753.K964.K82.83     6 HCP  LTC 9  NLTC 9.5  4=4=3=2 (4432, balanced)
+  S  KQ42.73.QJT753.J     9 HCP  LTC 6  NLTC 8.0  4=2=6=1 (6421, long, 2nd-suited)
+  W  AJ.Q5.A9.KT76542    14 HCP  LTC 6  NLTC 6.5  2=2=2=7 (7222, long)
+  before: P     P     P     1♣ / 1♥    P     P     P   Contract: 1♥ by N
+  after:  P     P     P     1♣ / 1♥    X     P     2♣ / P     P     P   Contract: 2♣ by W
+
+Deal 274
+  N  KQ75.Q63.QJ76.96    10 HCP  LTC 7  NLTC 9.0  4=3=4=2 (4432, balanced)
+  E  T2.JT974.2.AKQ73    10 HCP  LTC 6  NLTC 7.0  2=5=1=5 (5521, unbalanced)
+  S  J8643.A8.K8543.J     9 HCP  LTC 7  NLTC 7.5  5=2=5=1 (5521, unbalanced)
+  W  A9.K52.AT9.T8542    11 HCP  LTC 8  NLTC 7.5  2=3=3=5 (5332, balanced)
+  before: P     2♥    2♠    P / P     P   Contract: 2♠ by S
+  after:  P     2♥    P     P / P   Contract: 2♥ by E
+
+Deal 281
+  N  T5.A987.KQ7.QT74    11 HCP  LTC 7  NLTC 8.0  2=4=3=4 (4432, balanced)
+  E  9.K5432.JT953.K2     7 HCP  LTC 7  NLTC 8.0  1=5=5=2 (5521, unbalanced)
+  S  AKJ8742.QT.42.65    10 HCP  LTC 7  NLTC 8.0  7=2=2=2 (7222, long)
+  W  Q63.J6.A86.AJ983    12 HCP  LTC 8  NLTC 8.0  3=2=3=5 (5332, balanced)
+  before: P     2♥    2♠    P / P     X     P     3♣ / P     P     P   Contract: 3♣ by W
+  after:  P     2♥    2♠    P / P     P   Contract: 2♠ by S
+
+Deal 282
+  N  T92.3.Q942.AKJ53    10 HCP  LTC 7  NLTC 7.5  3=1=4=5 (5431, unbalanced)
+  E  K65.AJT75.7.Q876    10 HCP  LTC 7  NLTC 7.5  3=5=1=4 (5431, unbalanced)
+  S  J843.KQ6.KT83.94     9 HCP  LTC 8  NLTC 9.0  4=3=4=2 (4432, balanced)
+  W  AQ7.9842.AJ65.T2    11 HCP  LTC 8  NLTC 8.0  3=4=4=2 (4432, balanced)
+  before: P     2♥    P     P / 3♣    P     P     P   Contract: 3♣ by N
+  after:  P     2♥    P     P / P   Contract: 2♥ by E
+
+Deal 283
+  N  532.AT8.A742.Q76    10 HCP  LTC 9  NLTC 8.5  3=3=4=3 (4333, balanced)
+  E  J8.J64.9.AKJT942    10 HCP  LTC 7  NLTC 7.5  2=3=1=7 (7321, long)
+  S  A76.KQ5.KT853.53    12 HCP  LTC 7  NLTC 7.5  3=3=5=2 (5332, balanced)
+  W  KQT94.9732.QJ6.8     8 HCP  LTC 7  NLTC 8.5  5=4=3=1 (5431, unbalanced)
+  before: P     3♣    3♦    P / P     P   Contract: 3♦ by S
+  after:  P     3♣    P     P / P   Contract: 3♣ by E

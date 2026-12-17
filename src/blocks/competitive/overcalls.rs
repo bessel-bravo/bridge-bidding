@@ -47,15 +47,14 @@ use crate::abstractions::private::ShapeClass;
 use crate::abstractions::knowledge::game_values;
 use crate::abstractions::vocabulary::{Points, at_least, shape, stopper};
 use crate::constraint::{Pred, all, always};
-use crate::system::adjust::{Adjustment, Cost};
+use crate::system::adjust::Cost;
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
 use crate::system::available::{
-    Available, balancing, bid_count, contract_below, has_acted, has_bid, last_bid_was, line, natural_opening, opening_level,
+    Available, bid_count, contract_below, has_acted, has_bid, last_bid_was, line, natural_opening,
     role,
 };
 use crate::system::view::{Role, Who};
 use contract_bridge::{Strain, Suit};
-use crate::blocks::constructive::responses::PREEMPTIVE_MAJOR;
 
 /// The node 'strong double: major'
 pub const STRONG_DOUBLE_MAJOR: &str = "strong double: major";
@@ -80,33 +79,11 @@ pub const NOTRUMP_OVERCALL: &str = "1NT overcall";
 /// The node 'strong double: notrump', for other blocks to follow
 pub const STRONG_DOUBLE_NOTRUMP: &str = "strong double: notrump";
 
-/// The plain lines the overcaller may still come in over, and what each
-/// does to the minimums (see the module notes): name, line, shift
-///
-/// Balancing over a single raise is the balancing seat's -3 and -2 more for
-/// a presumed fit: they hold eight or more of their suit, so we're short
-/// there and long elsewhere, likely with a fit of our own not yet found, and
-/// their stopping low leaves partner with values.
-pub const PLAIN_LINES: [(&str, &str, i8); 7] = [
-    ("over a one-over-one response", "1x P 1y", 2),
-    ("over opener's 1NT rebid", "1x P 1y P 1N", 0),
-    ("balancing after a 1NT rebid", "1x P 1y P 1N P P", -1),
-    ("over 1M-1NT", "1M P 1N", 2),
-    ("over a single raise", "1M P 2M", 1),
-    ("balancing over a single raise, presuming a fit", "1M P 2M P P", -5),
-    ("over a weak jump response", "1m P 3M", -1),
-];
-
 /// Their 2NT ask over a weak two (2♥-P-2NT): no defence yet, as over the
 /// multi's (TODO: the notrump defence, when there is one)
 #[must_use]
 pub fn over_their_ask() -> Available {
     line("2x P 2N")
-}
-
-/// Over a pre-emptive jump response (1♣-P-2♥): a weak jump, like 1m-P-3M
-fn over_a_weak_jump() -> Available {
-    last_bid_was(Who::Rho, PREEMPTIVE_MAJOR).and(bid_count(2))
 }
 
 /// Our side hasn't acted, over a natural opening
@@ -351,24 +328,8 @@ pub fn discriminators() -> Vec<Discriminator> {
     ]
 }
 
-/// What the auction does to competitive minimums: the first that applies decides
-#[must_use]
-pub fn adjustments() -> Vec<Adjustment> {
-    let mut adjustments: Vec<Adjustment> =
-        PLAIN_LINES.iter().map(|(name, plain, shift)| Adjustment::new(*name, line(plain), *shift)).collect();
-    adjustments.push(Adjustment::new("over a pre-emptive jump response", over_a_weak_jump(), -1));
-    adjustments.push(Adjustment::new("balancing seat", balancing(), -3));
-    // Every natural opening at the 2 or 3 level is pre-emptive (weak twos,
-    // three-level pre-empts); the strong 2♣ has no defence yet.
-    adjustments.push(Adjustment::new("over a pre-emptive opening", opening_level(2).or(opening_level(3)), -3));
-    adjustments.push(Adjustment::new("their auction shows more", !bid_count(1), 2));
-    adjustments
-}
-
-/// This block's nodes, discriminators and situations, as a package
+/// This block's nodes and discriminators, as a package
 #[must_use]
 pub fn package(params: &Params) -> crate::system::author::Authored {
-    let mut package = crate::system::author::Authored::new(nodes(params), discriminators());
-    package.adjustments.situations = adjustments();
-    package
+    crate::system::author::Authored::new(nodes(params), discriminators())
 }

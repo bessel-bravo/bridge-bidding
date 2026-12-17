@@ -54,6 +54,8 @@ Usage: bridge-bidding [--system NAME] <COMMAND>
   bridge-bidding dstar [--hand HAND] [CALL...]
                                   Each seat's shown range and d, unbid opponents, the residual,
                                   d* (partner's expected TP less 10), the threshold shift and the LOTT
+  bridge-bidding minima           Each competitive node's TP range at every overcalling, competitive
+                                  support and reopening position (for diffing thresholds)
   bridge-bidding practice [SEED] [--silent]  Bid as South; N, E and W bid the system (--silent: E-W pass).
                                   Type calls like 1H, 2NT or P; q quits";
 
@@ -95,6 +97,7 @@ fn main() -> ExitCode {
         ["findings"] => print_findings(),
         ["passes"] => print_passes(),
         ["bid", hand, ref calls @ ..] => print_bid(hand, calls),
+        ["minima"] => print_minima(),
         ["dstar", "--hand", hand, ref calls @ ..] => print_dstar(Some(hand), calls),
         ["dstar", ref calls @ ..] => print_dstar(None, calls),
         ["deals", count] => print_deals(count, None),
@@ -772,6 +775,24 @@ fn dstar_at(loaded: &Loaded, calls: &[Call]) -> (DStar, u8, Vec<Option<bridge_bi
     let shortest = |who: usize, suit: usize| summaries[who].as_ref().and_then(Option::as_ref).map_or(0, |summary| summary.lengths[suit].0);
     let fit = (0..4).map(|suit| shortest(1, suit) + shortest(3, suit)).max().unwrap_or(0);
     (DStar::new(ranges), fit, summaries.into_iter().map(Option::flatten).collect())
+}
+
+fn print_minima() -> Result<ExitCode, Box<dyn Error>> {
+    let loaded = Loaded::mine();
+    for position in &loaded.system.positions {
+        let stage = Stage::after(&position.auction);
+        if !matches!(stage, Stage::Overcalling | Stage::CompetitiveSupport | Stage::Reopening) {
+            continue;
+        }
+        for rule in &position.rules {
+            for why in &rule.why {
+                let set = why.eligible.set(&loaded.universe);
+                let range = loaded.universe.ranges(&set).map_or_else(|| "none".to_owned(), |((low, high), _)| format!("{low}-{high}"));
+                println!("{stage:?}\t{}\t{}\t{}\t{range}", node_name(&position.auction), rule.call, why.node);
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn print_dstar(hand: Option<&str>, calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
