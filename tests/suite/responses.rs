@@ -176,6 +176,9 @@ fn forcing_bids_without_continuations_are_caught_by_outcome() {
         .into_iter()
         .filter(|check| check.auction.first() != Some(&Call::Pass) && check.outcome.is_err())
         .map(|check| check.outcome.unwrap_err())
+        // 4m without a stopper for 3NT ends a game force (agreed
+        // 2026-12-14: 4m at 25-26 is acceptable).
+        .filter(|stop| !stop.starts_with("can stop in 4♣") && !stop.starts_with("can stop in 4♦"))
         .collect();
     // The messy game-forced menu (2026-12-14): partner's forcing pass, then
     // a penalty double of their part score ends the game force; or they bid
@@ -187,8 +190,6 @@ fn forcing_bids_without_continuations_are_caught_by_outcome() {
         "can stop in 3♠: 1♦ P 2♣ X 2♦ P 3♣ 3♠ P P X P P P",
         "can stop in 3♥: 1♠ P 2♣ X 2♠ P 3♣ 3♥ P P X P P P",
         "can stop in 3♥: 1♠ P 2♦ X 2♠ P 3♦ 3♥ P P X P P P",
-        "can stop in 4♦: 1♠ P 2♥ X 2♠ 3NT P 4♦ P P P",
-        "can stop in 4♦: 2♣ P 2♥ P 3♣ X 3♥ P 4♣ 4♦ P P X P P P",
         // The cue bid answering a double (2026-12-14): the cue-bidder passes
         // a minimum answer below 3NT without game values (a balancing
         // double, say).

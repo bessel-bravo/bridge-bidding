@@ -30,9 +30,12 @@
 
 use crate::system::view::Stage;
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
-use crate::constraint::{Pred, all, always, partnership};
+use crate::constraint::{Pred, all, always, any, not, partnership};
+use crate::abstractions::private::ShapeClass;
+use crate::abstractions::vocabulary::{at_least, shape, stopper};
+use contract_bridge::Suit;
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
-use crate::system::available::{Available, competitive, agreed_major, game_forced, interfered, their_contract, contract_below, has_acted, our_notrump_game, partner_limited, partner_natural_notrump, has_bid, last_bid_was, last_bid_was_any, opening_was, role};
+use crate::system::available::{Available, competitive, agreed_major, game_forced, interfered, their_contract, contract_below, has_acted, our_notrump_game, last_bid_artificial, partner_limited, partner_natural_notrump, has_bid, last_bid_was, last_bid_was_any, opening_was, role};
 use crate::system::goal::{Goal, Margin};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
@@ -83,9 +86,24 @@ pub const MINOR_GAME: &str = "minor game";
 /// Combined total points proven for a minor game (agreed 2026-12-11)
 pub const MINOR_GAME_POINTS: u8 = 28;
 
-/// The generic game, notrump slam and quantitative nodes' names
-pub const GAMES: [&str; 7] =
-    [MAJOR_GAME, NOTRUMP_GAME, MINOR_GAME, NOTRUMP_SMALL_SLAM, NOTRUMP_GRAND_SLAM, QUANTITATIVE_FOUR_NT, QUANTITATIVE_FIVE_NT];
+/// The node 'notrump game: show a stopper'
+pub const NOTRUMP_SHOW_STOPPER: &str = "notrump game: show a stopper";
+/// The node 'notrump game: no stopper, 4m'
+pub const NOTRUMP_NO_STOPPER: &str = "notrump game: no stopper, 4m";
+
+/// The generic game, notrump slam and quantitative nodes' names, and the
+/// stopper bids on the way to 3NT: every other node comes first
+pub const GAMES: [&str; 9] = [
+    MAJOR_GAME,
+    NOTRUMP_GAME,
+    MINOR_GAME,
+    NOTRUMP_SMALL_SLAM,
+    NOTRUMP_GRAND_SLAM,
+    QUANTITATIVE_FOUR_NT,
+    QUANTITATIVE_FIVE_NT,
+    NOTRUMP_SHOW_STOPPER,
+    NOTRUMP_NO_STOPPER,
+];
 
 /// Combined total points for 6NT
 pub const SMALL_SLAM_POINTS: u8 = 34;
@@ -137,9 +155,102 @@ pub fn notrump_game() -> FixedNode {
         // (their suits stopped), as the competitive 3NT did.
         .available(has_acted(Who::Partner))
         .bid(3, Strain::Notrump)
-        .when(game_values())
+        .when_seen(|view, _| all(vec![game_values_or_stopper_shown(view), notrump_safe(view)]))
         .to_play(Goal::NotrumpGame)
 }
+
+/// A major is covered for notrump by this hand (agreed 2026-12-12): a
+/// stopper in it (A, Kx, Qxx), four or more cards, or five or more between
+/// us proven (my cards and partner's shown)
+#[must_use]
+pub fn covered(major: Suit) -> Pred {
+    any(vec![
+        stopper(major),
+        at_least(major, 4),
+        partnership(PairFact::CombinedLength(major, 5), Status::Proven),
+    ])
+}
+
+/// Whether 3NT is safe, given what partner has shown (agreed 2026-12-14):
+/// both hands balanced (mine, and partner's proven), or every suspect major
+/// covered between us.  A major is suspect unless partner has shown four or
+/// a stopper in it; otherwise I must cover it ([`covered`]).
+#[must_use]
+pub fn notrump_safe(view: &crate::system::view::AuctionView<'_>) -> Pred {
+    // Uncontested only: after interference, their suits need stopping
+    // instead (the contested copies), and the majors aren't asked.
+    if view.interfered() || view.competitive() {
+        return always();
+    }
+    let partner_covers = |major: Suit| view.proves(Who::Partner, &stopper(major));
+    let majors = all(MAJORS.iter().filter(|major| !partner_covers(**major)).map(|major| covered(*major)).collect());
+    if view.proves(Who::Partner, &shape(ShapeClass::Balanced)) {
+        any(vec![shape(ShapeClass::Balanced), majors])
+    } else {
+        majors
+    }
+}
+
+/// Game values, 3NT not safe yet, and a suspect major I stop that partner
+/// hasn't: bid it, cheapest, below 3NT (agreed 2026-12-14)
+///
+/// Partner bids 3NT with the other suspect major covered (the generic
+/// notrump game, which now reads my shown stopper), else 4m.
+#[must_use]
+pub fn show_stopper() -> SuitedNode {
+    GenericNode::new(NOTRUMP_SHOW_STOPPER)
+        .stage(Stage::Continuation)
+        .notes("Game values, but 3NT not yet safe: a stopper in this major, which partner hasn't shown, and another major nobody covers. Partner bids 3NT with that one, else 4 of a minor.")
+        // After my first bid, at the 2 level or higher, in a game-forcing
+        // auction, so partner knows game is on (2026-12-14).
+        .available(game_forced().and(our_auction()).and(has_bid(Who::Me)).and(!interfered()).and(!competitive()).and(after_natural()).and(!contract_below("2C")).and(contract_below("3NT")))
+        .for_each_suit(SuitRole::Major)
+        .bid_cheapest(SUIT)
+        .when_seen(|view, suit, _| {
+            if view.proves(Who::Partner, &stopper(suit)) {
+                return crate::constraint::never();
+            }
+            all(vec![game_values(), stopper(suit), not(notrump_safe(view))])
+        })
+        // One at most: stopping both suspect majors makes 3NT safe.
+        .forcing(crate::system::author::Forcing::OneRound)
+        .artificial()
+}
+
+/// Game values, 3NT not safe and no stopper to show: 4 of a minor, the
+/// longest (agreed 2026-12-14: ending in 4m at 25-26 is acceptable; partner
+/// bids 5m with a fit and 28)
+#[must_use]
+pub fn no_stopper() -> SuitedNode {
+    GenericNode::new(NOTRUMP_NO_STOPPER)
+        .stage(Stage::Continuation)
+        .notes("Game values, but 3NT not safe and no stopper to show: 4 of my longer minor. Partner bids 5 with a fit and 28.")
+        .available(our_auction().and(has_bid(Who::Me)).and(!interfered()).and(!competitive()).and(contract_below("4D")))
+        .for_each_suit(SuitRole::Minor)
+        .bid(4, SUIT)
+        .when_seen(|view, _, _| all(vec![game_values_or_stopper_shown(view), not(notrump_safe(view))]))
+        .discriminate_suits(longest_then_higher())
+}
+
+/// Whether partner's last bid showed a stopper on the way to 3NT
+fn partner_showed_stopper(view: &crate::system::view::AuctionView<'_>) -> bool {
+    view.last_bid_node(Who::Partner).is_some_and(|origin| crate::system::origin_includes(origin, NOTRUMP_SHOW_STOPPER))
+}
+
+/// Game values, or (over partner's stopper, which forces to game) nothing
+fn game_values_or_stopper_shown(view: &crate::system::view::AuctionView<'_>) -> Pred {
+    if partner_showed_stopper(view) { always() } else { game_values() }
+}
+
+/// Partner's last bid was natural, or we're forced to game: not inside a
+/// convention short of game (answering Stayman, say), where the
+/// convention's own answers come first
+fn after_natural() -> Available {
+    (!last_bid_artificial()).or(game_forced())
+}
+
+/// The majors, for notrump cover
+const MAJORS: [Suit; 2] = [Suit::Hearts, Suit::Spades];
 
 /// 5m: a proven minor fit and 28+ total points between us proven
 ///
@@ -225,6 +336,7 @@ pub fn nodes() -> Vec<GenericNode> {
         .into_iter()
         .zip(STAGES)
         .flat_map(|(node, stages)| node.per_stage(stages))
+        .chain([GenericNode::from(show_stopper()), GenericNode::from(no_stopper())])
         .flat_map(|node| match node.name.as_str() {
             NOTRUMP_GAME_COMPETITIVE => {
                 // As partner's bid left it, where they haven't interfered
@@ -335,6 +447,12 @@ pub fn discriminators(contested: &[&str]) -> Vec<Discriminator> {
         ),
         Discriminator::last("any other bid before a generic game", &GAMES),
         Discriminator::prefer("a major game before 3NT", &[MAJOR_GAME], &[NOTRUMP_GAME]),
+        Discriminator::prefer(
+            "a game, slam or slam try before hunting stoppers",
+            &[MAJOR_GAME, NOTRUMP_GAME, MINOR_GAME, NOTRUMP_SMALL_SLAM, NOTRUMP_GRAND_SLAM, QUANTITATIVE_FOUR_NT, QUANTITATIVE_FIVE_NT],
+            &[NOTRUMP_SHOW_STOPPER, NOTRUMP_NO_STOPPER],
+        ),
+        Discriminator::prefer("show a stopper before 4m", &[NOTRUMP_SHOW_STOPPER], &[NOTRUMP_NO_STOPPER]),
         Discriminator::prefer("a major game or 3NT before a minor game", &[MAJOR_GAME, NOTRUMP_GAME], &[MINOR_GAME]),
         Discriminator::in_order(&[NOTRUMP_GRAND_SLAM, NOTRUMP_SMALL_SLAM]).named("7NT before 6NT"),
         Discriminator::prefer(

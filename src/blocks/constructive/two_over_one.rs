@@ -24,11 +24,11 @@
 
 use crate::system::view::Stage;
 use crate::system::available::after;
-use crate::abstractions::knowledge::{PairFact, Status, fit};
+use crate::abstractions::knowledge::fit;
 use crate::abstractions::private::ShapeClass;
 use super::strength::Bands;
-use crate::abstractions::vocabulary::{at_least, exactly, shape, stopper};
-use crate::constraint::{Pred, all, any, not, partnership};
+use crate::abstractions::vocabulary::{at_least, exactly, shape};
+use crate::constraint::{Pred, all, any, not};
 use crate::system::author::{
     Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode, longest_then_higher,
 };
@@ -36,6 +36,7 @@ use crate::system::available::Available;
 use crate::system::view::Role;
 use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::major_responses::JACOBY;
+use crate::blocks::games::covered;
 use crate::blocks::constructive::strong_two_clubs::OPENER_SUIT_REBIDS;
 use crate::blocks::constructive::responses::{TWO_DIAMONDS_OVER_CLUBS, TWO_OVER_ONE_RESPONSE};
 
@@ -214,18 +215,6 @@ pub fn confirm_fit() -> SuitedNode {
         .bid(3, SUIT)
         .when(fit)
         .discriminate_suits(vec![SuitDiscriminator::longest()])
-}
-
-/// A major is covered for notrump (agreed 2026-12-12): a stopper in it
-/// (A, Kx, Qxx), four or more cards, or five or more between us proven.
-/// A major that isn't is suspect, unless partner has shown four (which,
-/// with a card of mine, proves five).
-fn covered(major: Suit) -> Pred {
-    any(vec![
-        stopper(major),
-        at_least(major, 4),
-        partnership(PairFact::CombinedLength(major, 5), Status::Proven),
-    ])
 }
 
 /// Both majors covered: a suspect major stopped

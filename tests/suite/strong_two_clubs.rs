@@ -58,8 +58,10 @@ fn over_two_notrump_the_notrump_system_is_on() {
 fn a_major_fit_is_confirmed_then_game() {
     // Three hearts opposite five: confirmed below game.
     assert_eq!(choose("2C P 2D P 2H P", "432.Q32.5432.432"), "3♥");
-    // No fit: 3NT.
-    assert_eq!(choose("2C P 2D P 2H P", "432.32.Q5432.432"), "3NT");
+    // No fit, and no spade stopper opposite an unbalanced opener: 4m
+    // (2026-12-14); with one, 3NT.
+    assert_eq!(choose("2C P 2D P 2H P", "432.32.Q5432.432"), "4♦");
+    assert_eq!(choose("2C P 2D P 2H P", "K32.32.Q5432.432"), "3NT");
     // Opener with the fit and nothing extra bids game.
     assert_eq!(choose("2C P 2D P 2H P 3H P", "A2.AKQ32.AKJ3.Q2"), "4♥");
 }

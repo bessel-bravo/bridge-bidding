@@ -16,8 +16,9 @@ fn over_the_inverted_minor_majors_show_stoppers() {
     assert_eq!(choose("1C P 2C P", "A2.K32.A2.KQ5432"), "3♥"); // 16: game forcing
     assert_eq!(choose("1C P 2C P", "432.4.KQ32.KQJ32"), "3♣"); // 12 TP, no stopper
     assert_eq!(choose("1C P 2C P 2S P", "32.A32.Q32.AKJ32"), "3NT"); // 14, hearts stopped
-    // Stoppers don't decide game yet: 13 opposite 12-13 bids the generic 3NT.
-    assert_eq!(choose("1C P 2C P 2S P", "32.432.KQ2.AKJ32"), "3NT"); // 13, no heart stopper
+    // 13 opposite 12-13 without a heart stopper (opener showed spades,
+    // neither is balanced): 4♣ (agreed 2026-12-14).
+    assert_eq!(choose("1C P 2C P 2S P", "32.432.KQ2.AKJ32"), "4♣"); // 13, no heart stopper
     assert_eq!(choose("1C P 2C P 2S P", "32.432.K32.AKJ32"), "3♣"); // 11
 }
 
