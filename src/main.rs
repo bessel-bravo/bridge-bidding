@@ -14,7 +14,8 @@ use bridge_bidding::system::goal::Goal;
 use bridge_bidding::system::flatten::{Branch, FlatPosition, flatten_at};
 use bridge_bidding::system::compile::ambiguity;
 use bridge_bidding::system::author::Authored;
-use bridge_bidding::system::view::AuctionView;
+use bridge_bidding::system::view::{AuctionView, Stage, Who};
+use bridge_bidding::system::dstar::{self, DStar};
 use bridge_bidding::system::{System, When};
 use bridge_bidding::systems;
 use std::sync::OnceLock;
@@ -50,6 +51,9 @@ Usage: bridge-bidding [--system NAME] <COMMAND>
                                   How often random deals use each generic node (default 1000 deals, seed 1)
   bridge-bidding bid <HAND> [CALL...]
                                   Choose a call for a hand after these calls
+  bridge-bidding dstar [--hand HAND] [CALL...]
+                                  Each seat's shown range and d, unbid opponents, the residual,
+                                  d* (partner's expected TP less 10), the threshold shift and the LOTT
   bridge-bidding practice [SEED] [--silent]  Bid as South; N, E and W bid the system (--silent: E-W pass).
                                   Type calls like 1H, 2NT or P; q quits";
 
@@ -91,6 +95,8 @@ fn main() -> ExitCode {
         ["findings"] => print_findings(),
         ["passes"] => print_passes(),
         ["bid", hand, ref calls @ ..] => print_bid(hand, calls),
+        ["dstar", "--hand", hand, ref calls @ ..] => print_dstar(Some(hand), calls),
+        ["dstar", ref calls @ ..] => print_dstar(None, calls),
         ["deals", count] => print_deals(count, None),
         ["deals", count, seed] => print_deals(count, Some(seed)),
         ["frequency"] => print_frequency("1000", "1"),
@@ -739,6 +745,83 @@ fn print_bid(hand: &str, calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
         Some(pred) => println!("{}  because {pred}", branch.call),
         None => println!("{}  because no earlier call applies", branch.call),
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// What the calls at these indices (one seat's) prove: the latest call with
+/// a proof, or `None` if the seat hasn't called; a seat whose calls have no
+/// proof shows anything
+fn seat_summary(loaded: &Loaded, calls: &[Call], seat: usize) -> Option<Option<bridge_bidding::abstractions::state::Summary>> {
+    if calls.len() <= seat {
+        return None;
+    }
+    Some((seat..calls.len()).step_by(4).rev().find_map(|index| {
+        let proof = loaded.analysis.proofs.iter().find(|proof| proof.auction == calls[..index] && proof.call == calls[index])?;
+        loaded.universe.layer(proof.layer).summary(&proof.hands)
+    }))
+}
+
+/// d* for the seat about to call after these calls, from what each seat's
+/// calls prove, and the opponents' proven fit
+fn dstar_at(loaded: &Loaded, calls: &[Call]) -> (DStar, u8, Vec<Option<bridge_bidding::abstractions::state::Summary>>) {
+    let actor = calls.len() % 4;
+    let summaries: Vec<Option<Option<_>>> = (0..4).map(|offset| seat_summary(loaded, calls, (actor + offset) % 4)).collect();
+    let ranges = core::array::from_fn(|who| {
+        summaries[who].as_ref().map(|summary| summary.as_ref().map_or((0, bridge_bidding::abstractions::state::MAX_POINTS), |summary| summary.points))
+    });
+    let shortest = |who: usize, suit: usize| summaries[who].as_ref().and_then(Option::as_ref).map_or(0, |summary| summary.lengths[suit].0);
+    let fit = (0..4).map(|suit| shortest(1, suit) + shortest(3, suit)).max().unwrap_or(0);
+    (DStar::new(ranges), fit, summaries.into_iter().map(Option::flatten).collect())
+}
+
+fn print_dstar(hand: Option<&str>, calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
+    let calls = parse_calls(calls)?;
+    let d_me = match hand {
+        Some(hand) => Some(f32::from(HandState::of(hand.parse()?)?.points()) - dstar::EVEN),
+        None => None,
+    };
+    let loaded = Loaded::mine();
+    let (star, fit, _) = dstar_at(&loaded, &calls);
+    let stage = Stage::after(&calls);
+    println!("{} ?   stage: {stage:?}", node_name(&calls));
+    for (who, name) in dstar::SEATS.iter().zip(["me", "LHO", "partner", "RHO"]).skip(1) {
+        match star.ranges[[Who::Me, Who::Lho, Who::Partner, Who::Rho].iter().position(|w| w == who).unwrap_or(0)] {
+            Some((low, high)) => println!("  {name:<8} {low:>2}-{high:<2} TP   d = {:+.2}", star.d(*who)),
+            None => println!("  {name:<8} no turn yet   d = 0"),
+        }
+    }
+    let unbid = star.unbid_opps();
+    println!("  unbid_opps = {unbid}");
+    let (base, slope) = (star.value(0.0), star.slope());
+    let resid_base = star.resid(0.0);
+    println!(
+        "  resid = -(d_me {:+.2} {:+.2}) / {} = {resid_base:+.2} - {:.2}·d_me",
+        star.d(Who::Lho),
+        star.d(Who::Rho),
+        unbid + 1,
+        1.0 / f32::from(unbid + 1)
+    );
+    if star.partner_turned() {
+        println!("  d* = 50% resid + 50% d_partner ({:+.2}) = {base:+.2} - {slope:.2}·d_me", star.d(Who::Partner));
+    } else {
+        println!("  d* = resid = {base:+.2} - {slope:.2}·d_me");
+    }
+    if let Some(d_me) = d_me {
+        println!("  with this hand: d_me = {d_me:+.0}, resid = {:+.2}, d* = {:+.2}, partner expected {:.1} TP", star.resid(d_me), star.value(d_me), dstar::EVEN + star.value(d_me));
+    }
+    match dstar::index_for(stage) {
+        Some(index) => println!(
+            "  index {} ? (d_me {:+.0}): d* {:+.2}; here at that d_me {:+.2}: requirements move {:+}",
+            index.auction,
+            index.d_me,
+            index.value,
+            star.value(index.d_me),
+            dstar::shift_against(&star, index)
+        ),
+        None => println!("  no index hand prices this stage"),
+    }
+    let law = if matches!(stage, Stage::Overcalling | Stage::Reopening) { dstar::lott_of(fit) } else { 0 };
+    println!("  LOTT: their proven fit {fit} cards, {law:+} (non-vulnerable{})", if matches!(stage, Stage::Overcalling | Stage::Reopening) { "" } else { "; not in this stage" });
     Ok(ExitCode::SUCCESS)
 }
 

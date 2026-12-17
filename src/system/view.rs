@@ -523,6 +523,13 @@ impl<'a> AuctionView<'a> {
         self.opening.is_some() && self.trailing_passes >= 2
     }
 
+    /// Whether a seat has had a turn (any call, a pass included)
+    #[must_use]
+    pub const fn has_called(&self, who: Who) -> bool {
+        let actor = self.calls % 4;
+        self.calls > (actor + who.offset()) % 4
+    }
+
     /// The hands a seat can hold, given what its calls have proved
     #[must_use]
     pub fn shown(&self, who: Who) -> &StateSet {

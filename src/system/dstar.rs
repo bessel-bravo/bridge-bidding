@@ -1,0 +1,240 @@
+//! Difference points: what partner probably holds, from what every seat has
+//! shown (agreed 2026-12-17).
+//!
+//! Each seat's **d** is how far its shown total points sit from an even
+//! share of the deck (10), read from its shown range [min, max]:
+//! d = (min + max + c) / 3 - 10, where c is whichever of min and max is
+//! closer to 10.  A range wider than 14 (1♦ P 1♥, 1♦ X) counts as min to
+//! min + 10.  A seat that hasn't had a turn has d = 0; a pass has had one
+//! (a pass of 0-11 gives -2.67).
+//!
+//! My own d is exact and private: d_me = my TP - 10.  What's left for
+//! partner, the **residual**, is shared with the opponents who haven't had a
+//! turn: resid = -(d_me + d_lho + d_rho) / (unbid opponents + 1).  Then
+//! **d\*** = half the residual and half partner's own d once partner has had a
+//! turn, else the residual alone; partner's expected TP is 10 + d*.
+//!
+//! d* is linear in d_me: d* = base - slope × d_me.  Thresholds compare
+//! positions at the same reference d_me as their stage's index hand
+//! ([`Index`]), and move one for one against d* there ([`threshold_shift`]).
+
+use super::view::{AuctionView, Stage, Who};
+use contract_bridge::Suit;
+
+/// The share of the deck each seat holds on average
+pub const EVEN: f32 = 10.0;
+
+/// The widest range read as shown: wider is wide or unbounded (6+ over 1♦,
+/// a takeout double, a pass that strong hands make where nothing is
+/// written) and counts as min to min + [`WIDE_AS`].  14, so the index hand's
+/// 0-14 pass reads as shown.
+pub const WIDEST: u8 = 14;
+
+/// What a wide range counts as above its minimum
+pub const WIDE_AS: u8 = 10;
+
+/// A seat's d from its shown total points range
+#[must_use]
+pub fn d_of((min, max): (u8, u8)) -> f32 {
+    let max = if max.saturating_sub(min) > WIDEST { min + WIDE_AS } else { max };
+    let (low, high) = (f32::from(min), f32::from(max));
+    let closer = if (low - EVEN).abs() <= (high - EVEN).abs() { low } else { high };
+    (low + high + closer) / 3.0 - EVEN
+}
+
+/// Each seat's shown range (by [`Who`] order: me, LHO, partner, RHO; `None`
+/// where the seat hasn't had a turn) and what follows from them
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DStar {
+    /// Shown TP ranges, by [`Who`] order; mine is ignored (d_me is private)
+    pub ranges: [Option<(u8, u8)>; 4],
+}
+
+/// Who order, as [`DStar::ranges`] holds the seats
+pub const SEATS: [Who; 4] = [Who::Me, Who::Lho, Who::Partner, Who::Rho];
+
+impl DStar {
+    /// From each seat's shown range, `None` for a seat yet to call
+    #[must_use]
+    pub const fn new(ranges: [Option<(u8, u8)>; 4]) -> Self {
+        Self { ranges }
+    }
+
+    /// From what the auction has shown
+    #[must_use]
+    pub fn of(view: &AuctionView<'_>) -> Self {
+        Self::new(SEATS.map(|who| if view.has_called(who) { Some(view.ranges(who).map_or((0, 0), |(points, _)| points)) } else { None }))
+    }
+
+    /// A seat's d: 0 before its first turn
+    #[must_use]
+    pub fn d(&self, who: Who) -> f32 {
+        self.ranges[index(who)].map_or(0.0, d_of)
+    }
+
+    /// Whether partner has had a turn (bid or pass)
+    #[must_use]
+    pub const fn partner_turned(&self) -> bool {
+        self.ranges[2].is_some()
+    }
+
+    /// The opponents who haven't had a turn yet
+    #[must_use]
+    pub fn unbid_opps(&self) -> u8 {
+        u8::from(self.ranges[1].is_none()) + u8::from(self.ranges[3].is_none())
+    }
+
+    /// Partner's residual estimate, opposite my d
+    #[must_use]
+    pub fn resid(&self, d_me: f32) -> f32 {
+        -(d_me + self.d(Who::Lho) + self.d(Who::Rho)) / f32::from(self.unbid_opps() + 1)
+    }
+
+    /// d*, opposite my d: partner's expected TP less 10
+    #[must_use]
+    pub fn value(&self, d_me: f32) -> f32 {
+        if self.partner_turned() { 0.5 * self.resid(d_me) + 0.5 * self.d(Who::Partner) } else { self.resid(d_me) }
+    }
+
+    /// How much d* falls for each point of mine
+    #[must_use]
+    pub fn slope(&self) -> f32 {
+        self.value(0.0) - self.value(1.0)
+    }
+}
+
+const fn index(who: Who) -> usize {
+    match who {
+        Who::Me => 0,
+        Who::Lho => 1,
+        Who::Partner => 2,
+        Who::Rho => 3,
+    }
+}
+
+/// A stage's index hand: the auction its nodes' strengths are stated over,
+/// the reference d_me, and d* there (from the compiled system; see the
+/// `dstar` command and the test that keeps it current)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Index {
+    /// The stage
+    pub stage: Stage,
+    /// The index auction, as calls written with spaces
+    pub auction: &'static str,
+    /// The index hand's d_me: 0 (10 TP), or 2 for the 12 TP opener
+    pub d_me: f32,
+    /// d* there, at that d_me
+    pub value: f32,
+}
+
+/// The index hands: overcalling (1♦ ?), competitive support (1♦ (1♥) ?)
+/// and opener's rebid (1♦ (1♥) P (P) ?), with d* as the compiled system
+/// shows there
+pub const INDEXES: [Index; 3] = [
+    Index { stage: Stage::Overcalling, auction: "1D", d_me: 0.0, value: OVERCALL_INDEX },
+    Index { stage: Stage::CompetitiveSupport, auction: "1D 1H", d_me: 0.0, value: SUPPORT_INDEX },
+    Index { stage: Stage::Reopening, auction: "1D 1H P P", d_me: 2.0, value: REOPENING_INDEX },
+];
+
+/// d* at the overcalling index, 1♦ ?
+pub const OVERCALL_INDEX: f32 = -2.5;
+/// d* at the competitive support index, 1♦ (1♥) ?
+pub const SUPPORT_INDEX: f32 = 1.75;
+/// d* at the opener's rebid index, 1♦ (1♥) P (P) ?, for a 12 TP opener
+pub const REOPENING_INDEX: f32 = -3.5;
+
+/// The index hand for a stage, if d* prices it
+#[must_use]
+pub fn index_for(stage: Stage) -> Option<&'static Index> {
+    INDEXES.iter().find(|index| index.stage == stage)
+}
+
+/// How far a requirement moves here against its stage's index hand: minus
+/// the change in d* at the index's reference d_me, rounded (one for one)
+#[must_use]
+pub fn threshold_shift(view: &AuctionView<'_>) -> i16 {
+    let Some(index) = index_for(view.stage()) else { return 0 };
+    shift_against(&DStar::of(view), index)
+}
+
+/// As [`threshold_shift`], from the seats' ranges
+#[must_use]
+#[allow(clippy::cast_possible_truncation, reason = "a few points either way")]
+pub fn shift_against(dstar: &DStar, index: &Index) -> i16 {
+    (-(dstar.value(index.d_me) - index.value)).round() as i16
+}
+
+/// The law of total tricks discount, non-vulnerable (TODO: vulnerability,
+/// which isn't in the system yet: every seat is taken as non-vulnerable):
+/// -3 to our requirements when the opponents have proven an 8-card fit
+/// from their public bids, -6 for a 9-card fit.  Only for the overcaller
+/// and opener's rebid.
+#[must_use]
+pub fn lott(view: &AuctionView<'_>) -> i16 {
+    if !matches!(view.stage(), Stage::Overcalling | Stage::Reopening) {
+        return 0;
+    }
+    lott_of(their_fit(view))
+}
+
+/// The discount for the opponents' proven fit
+#[must_use]
+pub const fn lott_of(fit: u8) -> i16 {
+    match fit {
+        0..=7 => 0,
+        8 => -3,
+        _ => -6,
+    }
+}
+
+/// The longest fit the opponents have proven: their shown minimums added,
+/// in the best suit
+#[must_use]
+pub fn their_fit(view: &AuctionView<'_>) -> u8 {
+    let shortest = |who: Who, suit: usize| {
+        if view.has_called(who) { view.ranges(who).map_or(0, |(_, lengths)| lengths[suit].0) } else { 0 }
+    };
+    (0..Suit::ASC.len()).map(|suit| shortest(Who::Lho, suit) + shortest(Who::Rho, suit)).max().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.01
+    }
+
+    #[test]
+    fn d_reads_the_range_and_the_end_nearer_ten() {
+        assert!(close(d_of((12, 21)), 5.0));
+        assert!(close(d_of((0, 11)), -2.67));
+        assert!(close(d_of((11, 17)), 3.0));
+        assert!(close(d_of((0, 14)), -0.67));
+        // Unbounded: 6+ reads as 6-16.
+        assert!(close(d_of((6, 37)), d_of((6, 16))));
+    }
+
+    #[test]
+    fn the_three_index_hands() {
+        // 1♦ ?: opener 12-21 on the right, partner and LHO yet to call.
+        let overcall = DStar::new([None, None, None, Some((12, 21))]);
+        assert!(close(overcall.value(0.0), -2.5));
+        // 1♦ (1♥) ?: partner opened, RHO overcalled 11-17, LHO yet to call.
+        let support = DStar::new([None, None, Some((12, 21)), Some((11, 17))]);
+        assert_eq!(support.unbid_opps(), 1);
+        assert!(close(support.value(0.0), 1.75));
+        assert!(close(support.slope(), 0.25));
+        // 1♦ (1♥) P (P) ?, a 12 TP opener: partner passed 0-11, the
+        // overcaller 11-17, RHO passed 0-14.
+        let rebid = DStar::new([None, Some((11, 17)), Some((0, 11)), Some((0, 14))]);
+        assert!(close(rebid.value(2.0), -3.5));
+    }
+
+    #[test]
+    fn the_law_discounts_their_fit() {
+        assert_eq!(lott_of(7), 0);
+        assert_eq!(lott_of(8), -3);
+        assert_eq!(lott_of(9), -6);
+    }
+}

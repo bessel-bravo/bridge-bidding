@@ -9,6 +9,8 @@ use crate::{Loaded, auction_table, outcome, parse_typed_call};
 use bridge_bidding::abstractions::state::{HandState, MAX_HCP, MAX_POINTS, Summary};
 use bridge_bidding::board::Board;
 use bridge_bidding::system::compile::UNAUTHORED_PASS;
+use bridge_bidding::system::dstar::{self, DStar};
+use bridge_bidding::system::view::Stage;
 use contract_bridge::auction::Call;
 use contract_bridge::deck::full_deal;
 use contract_bridge::{AbsoluteVulnerability, Hand, Seat, Suit};
@@ -190,8 +192,10 @@ impl Deal<'_> {
             let hand = self.board.deal[seat];
             let state = HandState::of(hand)?;
             let shape = SUITS.iter().map(|suit| state.len(*suit).to_string()).collect::<Vec<_>>().join("-");
-            let mut beside = vec![String::new(); TABLE_HEAD];
+            let mut beside = vec![String::new(); TABLE_HEAD - 1];
+            beside.push(if seat == Seat::South { self.dstar_line(calls, &state) } else { String::new() });
             beside.push(format!("{}/{} TP|HCP  {shape}", state.points(), state.hcp));
+            beside.push(String::new());
             beside.extend(newspaper(hand));
             Ok(table
                 .iter()
@@ -241,6 +245,31 @@ impl Deal<'_> {
         Ok(())
     }
 
+    /// A seat's shown TP range, or `None` before its first call
+    fn seat_range(&self, seat: Seat, calls: &[Call]) -> Option<(u8, u8)> {
+        let called = (0..calls.len()).any(|index| seat_of(self.board.dealer, index) == seat);
+        called.then(|| proved(self.loaded, self.board.dealer, seat, calls).map_or((0, MAX_POINTS), |summary| summary.points))
+    }
+
+    /// d* for South (partner's expected TP less 10) and, at South's turn
+    /// in the overcalling and reopening stages, the LOTT discount
+    fn dstar_line(&self, calls: &[Call], state: &HandState) -> String {
+        let ranges = [Seat::South, Seat::West, Seat::North, Seat::East].map(|seat| self.seat_range(seat, calls));
+        let star = DStar::new(ranges);
+        let d_me = f32::from(state.points()) - dstar::EVEN;
+        let mut line = format!("d* {:+.1} (partner ~{:.0} TP)", star.value(d_me), dstar::EVEN + star.value(d_me));
+        let south_to_act = seat_of(self.board.dealer, calls.len()) == Seat::South && self.board.to_act().is_some();
+        if south_to_act && matches!(Stage::after(calls), Stage::Overcalling | Stage::Reopening) {
+            let shortest = |seat: Seat, suit: Suit| proved(self.loaded, self.board.dealer, seat, calls).map_or(0, |summary| summary.length(suit).0);
+            let fit = SUITS.iter().map(|suit| shortest(Seat::East, *suit) + shortest(Seat::West, *suit)).max().unwrap_or(0);
+            let law = dstar::lott_of(fit);
+            if law != 0 {
+                line.push_str(&format!("  LOTT {law:+} (their {fit}-card fit)"));
+            }
+        }
+        line
+    }
+
     /// One player's table, boxed: a header, then TP|HCP and the four suits
     /// with what's proved, the informative bounds (not 0, 10 or the top) in bold
     fn table(&self, seat: Seat, calls: &[Call]) -> Result<Vec<String>, Box<dyn Error>> {
@@ -257,6 +286,7 @@ impl Deal<'_> {
         let hcp = proved.as_ref().map_or((0, MAX_HCP), |summary| summary.hcp);
         let (points, hcp) = (range(points, MAX_POINTS), range(hcp, MAX_HCP));
         rows.push(row("TP|HCP", &format!("{points}/{hcp}")));
+        rows.push(row("d", &self.seat_range(seat, calls).map_or_else(|| "0".to_owned(), |range| format!("{:+.1}", dstar::d_of(range)))));
         for suit in SUITS {
             let length = proved.as_ref().map_or((0, 13), |summary| summary.length(suit));
             rows.push(row(&suit.to_string(), &range((length.0, length.1.min(10)), 10)));
