@@ -360,13 +360,17 @@ struct Advice {
     reason: String,
     /// Each node's notes
     notes: Vec<(String, String)>,
+    /// The call's described line this hand falls in, `→ call: nodes | line`
+    line: Option<String>,
 }
 
 impl Advice {
     /// The node, the logic and the notes, a line each
     fn lines(&self) -> Vec<String> {
-        let mut lines = vec![format!("node: {}", self.node.as_deref().unwrap_or(UNAUTHORED_PASS))];
-        lines.push(format!("because {}", self.reason));
+        let mut lines = match &self.line {
+            Some(line) => vec![line.clone()],
+            None => vec![format!("node: {}", self.node.as_deref().unwrap_or(UNAUTHORED_PASS)), format!("because {}", self.reason)],
+        };
         for (name, notes) in &self.notes {
             if !notes.is_empty() {
                 lines.push(format!("{name}: {notes}"));
@@ -397,6 +401,7 @@ fn advise(loaded: &Loaded, calls: &[Call], state: &HandState) -> Advice {
             notes: notes_of(&origin),
             node: Some(origin),
             reason: "no bid is on offer here".to_owned(),
+            line: None,
         };
     };
     let rule = loaded
@@ -407,7 +412,12 @@ fn advise(loaded: &Loaded, calls: &[Call], state: &HandState) -> Advice {
         .and_then(|position| position.rules.iter().find(|rule| rule.call == branch.call));
     let reason = rule.map_or_else(|| "no bid on offer suits this hand".to_owned(), |rule| reason(rule, state));
     let node = rule.and_then(|rule| rule.origin.clone());
-    Advice { call: branch.call, notes: node.as_deref().map(notes_of).unwrap_or_default(), node, reason }
+    let line = bridge_bidding::system::describe::describe_at(&loaded.system.positions, &loaded.analysis, &loaded.universe, calls).and_then(|position| {
+        let layer = loaded.system.positions.iter().find(|node| node.auction == calls).map(|node| node.layer)?;
+        let (described, line) = position.find(loaded.universe.layer(layer), state)?;
+        (described.call == branch.call).then(|| format!("→ {} | {line}", described.header()))
+    });
+    Advice { call: branch.call, notes: node.as_deref().map(notes_of).unwrap_or_default(), node, reason, line }
 }
 
 /// Why this hand makes this rule's call: the condition of the node that

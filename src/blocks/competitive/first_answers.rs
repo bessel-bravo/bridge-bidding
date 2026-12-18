@@ -119,10 +119,6 @@ pub const CUE_RAISE_ACCEPT: &str = "cue raise: accept";
 pub const CUE_RAISE_MINOR_GAME: &str = "cue raise: minor game";
 /// The node 'competitive minor: no stopper'
 pub const COMPETITIVE_MINOR_NO_STOPPER: &str = "competitive minor: no stopper";
-/// The node 'no-stopper minor: 3NT'
-pub const NO_STOPPER_MINOR_NOTRUMP: &str = "no-stopper minor: 3NT";
-/// The node 'no-stopper minor: 5m'
-pub const NO_STOPPER_MINOR_GAME: &str = "no-stopper minor: 5m";
 /// The node 'reopening double'
 pub const REOPENING_DOUBLE: &str = "reopening double";
 /// The node 'reopening: own suit'
@@ -562,34 +558,6 @@ pub fn competitive_minor_no_stopper() -> SuitedNode<[Suit; 2]> {
         .bid(3, SUIT)
         .when(|[ours, theirs]| all(vec![game_values(), at_least(ours, 3), not(stopper(theirs))]))
         .forcing(Forcing::Game)
-        .contested()
-}
-
-/// Over partner's no-stopper 3m: 3NT with every suit of theirs stopped
-#[must_use]
-pub fn no_stopper_minor_notrump() -> FixedNode {
-    GenericNode::new(NO_STOPPER_MINOR_NOTRUMP)
-        .stage(Stage::Messy)
-        .notes("Partner's 3 of my minor showed game values without their stopper: 3NT with it.")
-        .available(last_bid_was(Who::Partner, COMPETITIVE_MINOR_NO_STOPPER).and(contract_below("3NT")))
-        .bid(3, Strain::Notrump)
-        .when(always())
-        .stops_their_suits()
-        .to_play(Goal::NotrumpGame)
-        .contested()
-}
-
-/// Over partner's no-stopper 3m, without their stopper: 5 of my minor
-#[must_use]
-pub fn no_stopper_minor_game() -> SuitedNode {
-    GenericNode::new(NO_STOPPER_MINOR_GAME)
-        .stage(Stage::Messy)
-        .notes("Partner's 3 of my minor showed game values without their stopper; I haven't one either: 5 of the minor.")
-        .available(last_bid_was(Who::Partner, COMPETITIVE_MINOR_NO_STOPPER).and(contract_below("5C")))
-        .for_each_suit(SuitRole::PartnerLast)
-        .bid(5, SUIT)
-        .when(|_| always())
-        .to_play(Goal::AnyGame)
         .contested()
 }
 

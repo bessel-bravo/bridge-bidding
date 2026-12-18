@@ -12,6 +12,7 @@ pub mod author;
 pub mod available;
 pub mod compile;
 pub mod dstar;
+pub mod describe;
 pub mod flatten;
 pub mod goal;
 pub mod line;

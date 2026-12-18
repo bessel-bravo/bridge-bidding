@@ -41,7 +41,8 @@ Usage: bridge-bidding [--system NAME] <COMMAND>
   bridge-bidding check            Prove the system consistent, and test its discriminators
   bridge-bidding findings         Prove the system consistent: the fast part of check
   bridge-bidding passes           Report what names each pass, and where a pass is unauthored
-  bridge-bidding tree [CALL...]   Print a position as an if/else list
+  bridge-bidding tree [CALL...]   Print a position call by call: TP bands, cards, other, not bid
+  bridge-bidding tree --ordered [CALL...]   The same position as an ordered if/else list
   bridge-bidding proofs [CALL...] Print what each call at a position proves
   bridge-bidding unacceptable     List uncontested lines that can stop in a suit without 6-0, 5-2 or 4-4
   bridge-bidding games            Report how the bidding reaches or misses major, notrump and forced games (indicative)
@@ -89,7 +90,9 @@ fn main() -> ExitCode {
         ["replay", path] => replay_file(path),
         ["check"] => print_check(),
         ["proofs", ref calls @ ..] => print_proofs(calls),
-        ["tree", ref calls @ ..] => print_tree(calls),
+        ["tree", "--ordered", ref calls @ ..] => print_tree(calls),
+        ["tree", "--check"] => check_described(),
+        ["tree", ref calls @ ..] => print_described(calls),
         ["ambiguity"] => print_ambiguity(),
         ["games"] => print_games(),
         ["suspect"] => print_suspect(),
@@ -508,6 +511,39 @@ fn print_proof(loaded: &Loaded, proof: &Proof, branch: Option<&Branch>) {
     }
 }
 
+/// Describe every position, reporting any whose lines aren't exact
+fn check_described() -> Result<ExitCode, Box<dyn Error>> {
+    use rayon::prelude::*;
+    let loaded = Loaded::mine();
+    let started = std::time::Instant::now();
+    let proofs: std::collections::HashMap<(&[Call], Call), &bridge_bidding::abstractions::state::StateSet> =
+        loaded.analysis.proofs.iter().map(|proof| ((proof.auction.as_slice(), proof.call), &proof.hands)).collect();
+    let bad: Vec<String> = loaded
+        .system
+        .positions
+        .par_iter()
+        .filter_map(|node| {
+            let position = bridge_bidding::system::describe::describe_position(node, &loaded.universe, |call| proofs.get(&(node.auction.as_slice(), call)).copied())?;
+            (!position.inexact.is_empty()).then(|| format!("{}: {:?}", node_name(&node.auction), position.inexact))
+        })
+        .collect();
+    for line in &bad {
+        println!("{line}");
+    }
+    println!("{} positions, {} not exact, {:.0?}", loaded.system.positions.len(), bad.len(), started.elapsed());
+    Ok(if bad.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+fn print_described(calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
+    let calls = parse_calls(calls)?;
+    let loaded = Loaded::mine();
+    let Some(position) = bridge_bidding::system::describe::describe_at(&loaded.system.positions, &loaded.analysis, &loaded.universe, &calls) else {
+        return Err(format!("no rules after {}", node_name(&calls)).into());
+    };
+    print!("{position}");
+    Ok(if position.inexact.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
 fn print_tree(calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
     let calls = parse_calls(calls)?;
     let loaded = Loaded::mine();
@@ -745,9 +781,15 @@ fn print_bid(hand: &str, calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
     let Some(branch) = node.choose(&state) else {
         return Err(format!("no call for this hand after {}", node_name(&calls)).into());
     };
-    match &branch.condition {
-        Some(pred) => println!("{}  because {pred}", branch.call),
-        None => println!("{}  because no earlier call applies", branch.call),
+    let line = bridge_bidding::system::describe::describe_at(&loaded.system.positions, &loaded.analysis, &loaded.universe, &calls).and_then(|position| {
+        let layer = loaded.system.positions.iter().find(|node| node.auction == calls).map(|node| node.layer)?;
+        let (described, line) = position.find(loaded.universe.layer(layer), &state)?;
+        Some(format!("→ {} | {line}", described.header()))
+    });
+    match (line, &branch.condition) {
+        (Some(line), _) => println!("{line}"),
+        (None, Some(pred)) => println!("{}  because {pred}", branch.call),
+        (None, None) => println!("{}  because no earlier call applies", branch.call),
     }
     Ok(ExitCode::SUCCESS)
 }
