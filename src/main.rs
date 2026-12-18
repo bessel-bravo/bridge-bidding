@@ -788,8 +788,13 @@ fn print_bid(hand: &str, calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
     });
     match (line, &branch.condition) {
         (Some(line), _) => println!("{line}"),
-        (None, Some(pred)) => println!("{}  because {pred}", branch.call),
-        (None, None) => println!("{}  because no earlier call applies", branch.call),
+        (None, condition) => {
+            println!("not a reachable position for this hand: it wouldn't have made the earlier calls");
+            match condition {
+                Some(pred) => println!("{}  because {pred}", branch.call),
+                None => println!("{}  because no earlier call applies", branch.call),
+            }
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
