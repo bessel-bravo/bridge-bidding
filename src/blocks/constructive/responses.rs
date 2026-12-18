@@ -234,7 +234,10 @@ pub fn forcing_notrump_with_support() -> BidProperty {
 /// The node 'minor 1-over-1', for other blocks to follow (1♦ over 1♣)
 pub const MINOR_ONE_OVER_ONE: &str = "minor 1-over-1";
 
-/// Walsh: over 1♣, 4+ diamonds and a 4+ major bid 1♦, at any strength
+/// Walsh: over 1♣, 4+ diamonds and a 4+ major bid 1♦ with game values
+///
+/// Changed 2026-12-18 (was any strength): below game values the major comes
+/// first, so a weak 4♦-4M hand doesn't lose the major fit.
 ///
 /// The user's rule (agreed 2026-12-11): responder returning to the major
 /// later is game forcing (1♣-1♦-1♥-2♥), and opener bids a four-card major
@@ -252,7 +255,7 @@ pub fn walsh() -> Discriminator {
     let others: Vec<&str> = FIRST_RESPONSES.iter().copied().filter(|node| *node != PREEMPTIVE_MAJOR).collect();
     Discriminator::new("Walsh: 1♦ with diamonds and a major", &others, |x, _| {
         if x.node == MINOR_ONE_OVER_ONE {
-            any(vec![at_least(Suit::Hearts, 4), at_least(Suit::Spades, 4)])
+            all(vec![Bands::default().responder_game_force(), any(vec![at_least(Suit::Hearts, 4), at_least(Suit::Spades, 4)])])
         } else {
             never()
         }

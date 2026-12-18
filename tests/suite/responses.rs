@@ -472,17 +472,19 @@ fn walsh_over_one_club_diamonds_and_a_major_bid_one_diamond() {
         let state = HandState::of(hand.parse().unwrap()).unwrap();
         system.choose(&calls(auction), &state).unwrap().call.to_string()
     };
-    // Weak, invitational and game forcing alike.
-    assert_eq!(choose("1C P", "32.KJ32.Q5432.32"), "1♦"); // 6
-    assert_eq!(choose("1C P", "K2.KJ32.Q5432.32"), "1♦"); // 9
+    // Game forcing only (changed 2026-12-18): below that, the major first.
+    assert_eq!(choose("1C P", "32.KJ32.Q5432.32"), "1♥"); // 6
+    assert_eq!(choose("1C P", "K2.KJ32.Q5432.32"), "1♥"); // 9
     assert_eq!(choose("1C P", "AK2.KJ32.AQ32.32"), "1♦"); // 17: not 2♦
-    assert_eq!(choose("1C P", "KJ32.32.Q432.432"), "1♦"); // four spades too
+    assert_eq!(choose("1C P", "KJ32.32.Q432.432"), "1♠"); // four spades, weak
+    assert_eq!(choose("1C P", "AKJ2.32.AQ32.432"), "1♦"); // four spades, 14
     // Without four diamonds, the major.
     assert_eq!(choose("1C P", "32.KJ32.Q32.5432"), "1♥");
     // Six of a major, weak: still the pre-empt.
     assert_eq!(choose("1C P", "2.KJ5432.Q432.32"), "2♥");
-    // Opener shows a four-card major, up the line, before 1NT.
-    assert_eq!(choose("1C P 1D P", "K32.KJ32.Q2.A432"), "1♥"); // 13 balanced
+    // Opener shows a four-card major, up the line, but balanced rebids 1NT
+    // (changed 2026-12-18).
+    assert_eq!(choose("1C P 1D P", "K32.KJ32.Q2.A432"), "1NT"); // 13 balanced
     assert_eq!(choose("1C P 1D P", "KJ32.KJ32.2.A432"), "1♥"); // both: hearts
     assert_eq!(choose("1C P 1D P", "K32.KJ2.Q32.A432"), "1NT"); // no major
     // Responder: pass, or the game-forcing raise; then opener bids game.

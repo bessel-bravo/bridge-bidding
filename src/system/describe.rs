@@ -40,7 +40,10 @@ pub struct Line {
     pub cards: Option<Pred>,
     /// Everything else, if any
     pub other: Option<Pred>,
-    /// The calls that take some of these hands
+    /// How the contested hands are decided against the calls that share
+    /// them, where neither always wins
+    pub decided: Option<Pred>,
+    /// The calls that take every hand of these they're eligible for
     pub not_bid: Vec<Call>,
     /// The hands this line selects
     hands: StateSet,
@@ -87,6 +90,23 @@ impl DescribedPosition {
     }
 }
 
+impl DescribedPosition {
+    /// Every call's lines, the one holding `state` marked `→`
+    #[must_use]
+    pub fn marked(&self, universe: &Universe, state: &HandState) -> Vec<String> {
+        let chosen = self.find(universe, state).map(|(_, line)| std::ptr::from_ref(line));
+        let mut out = Vec::new();
+        for call in &self.calls {
+            for (index, line) in call.lines.iter().enumerate() {
+                let mark = if chosen == Some(std::ptr::from_ref(line)) { "→ " } else { "  " };
+                let text = if index == 0 { format!("{} | {line}", call.header()) } else { format!("    or {line}") };
+                out.push(format!("{mark}{text}"));
+            }
+        }
+        out
+    }
+}
+
 impl fmt::Display for Line {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (low, high) = self.tp;
@@ -97,7 +117,7 @@ impl fmt::Display for Line {
         } else {
             write!(f, "{low}-{high} TP")?;
         }
-        for part in [&self.cards, &self.other].into_iter().flatten() {
+        for part in [&self.cards, &self.other, &self.decided].into_iter().flatten() {
             write!(f, ", ({})", render(part))?;
         }
         if !self.not_bid.is_empty() {
@@ -206,6 +226,25 @@ fn describe_call(rule: &Rule, hands: &StateSet, others: &[(Call, &StateSet)], un
     names.dedup();
     let eligible = if rule.why.is_empty() { always() } else { any(rule.why.iter().map(|why| why.eligible.clone()).collect()) }.expand();
 
+    // How this call beats each other call: eligible and decided its way.
+    let beats: Vec<(Call, Pred, Pred)> = others
+        .iter()
+        .filter_map(|(call, _)| {
+            let cases: Vec<(Pred, Pred)> = rule
+                .why
+                .iter()
+                .flat_map(|why| why.rivals.iter().filter(|rival| rival.call == *call).map(move |rival| (why, rival)))
+                .map(|(why, rival)| (rival.eligible.clone(), all(vec![why.eligible.clone(), wins(&rival.steps)])))
+                .collect();
+            if cases.is_empty() {
+                return None;
+            }
+            let eligible = any(cases.iter().map(|(eligible, _)| eligible.clone()).collect()).expand();
+            let wins = any(cases.into_iter().map(|(_, wins)| wins).collect()).expand();
+            Some((*call, eligible, wins))
+        })
+        .collect();
+
     // Each TP value: its lines, as text and parts.
     let mut by_text: Vec<(String, Line, Vec<u8>)> = Vec::new();
     for tp in 0..=MAX_POINTS {
@@ -214,7 +253,8 @@ fn describe_call(rule: &Rule, hands: &StateSet, others: &[(Call, &StateSet)], un
             continue;
         }
         let band = points(tp..=tp).set(universe);
-        for line in lines_at(&fix_points(&eligible, tp), &band, hands, others, universe) {
+        let beats_at: Vec<(Call, Pred, Pred)> = beats.iter().map(|(call, eligible, wins)| (*call, fix_points(eligible, tp), fix_points(wins, tp))).collect();
+        for line in lines_at(&fix_points(&eligible, tp), &band, hands, others, &beats_at, universe) {
             let text = line.to_string_without_tp();
             match by_text.iter_mut().find(|(seen, _, _)| *seen == text) {
                 Some((_, existing, values)) => {
@@ -250,7 +290,7 @@ impl Line {
 }
 
 /// The lines at one TP value
-fn lines_at(eligible: &Pred, band: &StateSet, hands: &StateSet, others: &[(Call, &StateSet)], universe: &Universe) -> Vec<Line> {
+fn lines_at(eligible: &Pred, band: &StateSet, hands: &StateSet, others: &[(Call, &StateSet)], beats: &[(Call, Pred, Pred)], universe: &Universe) -> Vec<Line> {
     let mut terms: Vec<Line> = Vec::new();
     for [cards, other] in dnf(eligible) {
         let cards = conj(cards);
@@ -259,12 +299,45 @@ fn lines_at(eligible: &Pred, band: &StateSet, hands: &StateSet, others: &[(Call,
         if set.and(hands).is_empty() {
             continue;
         }
-        let mut not_bid: Vec<Call> = others.iter().filter(|(_, taken)| !taken.and(&set).is_empty()).map(|(call, _)| *call).collect();
-        not_bid.sort_by_key(call_order);
         let selected = set.and(hands);
-        let cards = simplify_part(cards, &other, band, &selected, &not_bid, others, universe);
-        let other = simplify_part(other, &cards, band, &selected, &not_bid, others, universe);
-        terms.push(Line { tp: (0, 0), cards: present(cards), other: present(other), not_bid, hands: selected, open: false });
+        let mut not_bid: Vec<Call> = Vec::new();
+        let mut decided: Vec<Pred> = Vec::new();
+        for (call, taken) in others {
+            if taken.and(&set).is_empty() {
+                continue;
+            }
+            // Where this call wins some of the hands the other is eligible
+            // for, say how; where it never does, the other simply comes first.
+            match beats.iter().find(|(rival, _, _)| rival == call) {
+                Some((_, rival_eligible, wins)) if !rival_eligible.within(universe, &selected).is_empty() => {
+                    // Simplified on this term's hands alone: keep ours, drop theirs.
+                    let theirs = taken.and(&set);
+                    let keeps = |candidate: &Pred| {
+                        let kept = candidate.within(universe, &set);
+                        selected.is_subset(&kept) && kept.and(&theirs).is_empty()
+                    };
+                    let pred = any(vec![not(rival_eligible.clone()), wins.clone()]);
+                    decided.push(if keeps(&pred) { pred.simplify(keeps) } else { pred });
+                }
+                _ => not_bid.push(*call),
+            }
+        }
+        not_bid.sort_by_key(call_order);
+        let exact = |cards: &Pred, other: &Pred, decided: &Pred, not_bid: &[Call]| {
+            let taken = others.iter().filter(|(call, _)| not_bid.contains(call)).fold(universe.none(), |so_far, (_, set)| so_far.or(set));
+            all(vec![cards.clone(), other.clone(), decided.clone()]).within(universe, band).minus(&taken) == selected
+        };
+        let mut decided = conj(decided);
+        if !exact(&cards, &other, &decided, &not_bid) {
+            // The discriminators don't account for it: name the calls instead.
+            not_bid = others.iter().filter(|(_, taken)| !taken.and(&set).is_empty()).map(|(call, _)| *call).collect();
+            not_bid.sort_by_key(call_order);
+            decided = always();
+        }
+        let cards = cards.simplify(|candidate| exact(candidate, &other, &decided, &not_bid));
+        let other = other.simplify(|candidate| exact(&cards, candidate, &decided, &not_bid));
+        let (cards, other, decided) = (tidy(cards), tidy(other), tidy(decided));
+        terms.push(Line { tp: (0, 0), cards: present(cards), other: present(other), decided: present(decided), not_bid, hands: selected, open: false });
     }
     merge(terms)
 }
@@ -274,10 +347,87 @@ fn present(pred: Pred) -> Option<Pred> {
     (!matches!(&pred, Pred::All(parts) if parts.is_empty())).then_some(pred)
 }
 
-/// Drop what a part needn't say, keeping exactly the hands selected
-fn simplify_part(part: Pred, rest: &Pred, band: &StateSet, selected: &StateSet, not_bid: &[Call], others: &[(Call, &StateSet)], universe: &Universe) -> Pred {
-    let taken = others.iter().filter(|(call, _)| not_bid.contains(call)).fold(universe.none(), |so_far, (_, set)| so_far.or(set));
-    part.simplify(|candidate| all(vec![candidate.clone(), rest.clone()]).within(universe, band).minus(&taken) == *selected)
+/// Join the leaves on one abstraction: their classes intersected under
+/// "and", united under "or", so "♥ 0-3, ♥ 0-4" reads "♥ 0-3"
+fn tidy(pred: Pred) -> Pred {
+    let join = |parts: Vec<Pred>, and: bool| {
+        let mut out: Vec<Pred> = Vec::new();
+        for part in parts.into_iter().map(tidy) {
+            let merged = match &part {
+                Pred::Classes { abstraction, classes, .. } => out.iter_mut().find_map(|seen| match seen {
+                    Pred::Classes { abstraction: other, classes: existing, .. } if other.name == abstraction.name => {
+                        if and {
+                            existing.retain(|class| classes.contains(class));
+                        } else {
+                            for class in classes {
+                                if !existing.contains(class) {
+                                    existing.push(*class);
+                                }
+                            }
+                            existing.sort_unstable();
+                        }
+                        Some(())
+                    }
+                    _ => None,
+                }),
+                _ => None,
+            };
+            if merged.is_none() && !out.iter().any(|seen| seen.to_string() == part.to_string() && render(seen) == render(&part)) {
+                out.push(part);
+            }
+        }
+        out
+    };
+    // Nested "and"s and "or"s flattened first.
+    let flatten = |parts: Vec<Pred>, and: bool| -> Vec<Pred> {
+        parts
+            .into_iter()
+            .flat_map(|part| match part {
+                Pred::All(inner) if and => inner,
+                Pred::Any(inner) if !and => inner,
+                part => vec![part],
+            })
+            .collect()
+    };
+    match pred {
+        Pred::All(parts) => {
+            let parts = join(flatten(parts, true), true);
+            if parts.len() == 1 { parts.into_iter().next().unwrap_or_else(always) } else { all(parts) }
+        }
+        Pred::Any(parts) => {
+            let mut parts = join(flatten(parts, false), false);
+            // "(A, B) or A" is "A".
+            let texts: Vec<String> = parts.iter().map(ToString::to_string).collect();
+            let absorbed: Vec<bool> = parts
+                .iter()
+                .map(|part| match part {
+                    Pred::All(inner) => inner.iter().any(|piece| texts.contains(&piece.to_string())),
+                    _ => false,
+                })
+                .collect();
+            let mut index = 0;
+            parts.retain(|_| {
+                index += 1;
+                !absorbed[index - 1]
+            });
+            if parts.len() == 1 { parts.into_iter().next().unwrap_or_else(always) } else { any(parts) }
+        }
+        Pred::Not(inner) => not(tidy(*inner)),
+        other => other,
+    }
+}
+
+/// Where ours wins by the steps in order: the first step deciding it
+fn wins(steps: &[(String, Pred, Pred)]) -> Pred {
+    let mut undecided = Vec::new();
+    let mut cases = Vec::new();
+    for (_, ours, theirs) in steps {
+        let mut case = undecided.clone();
+        case.push(ours.clone());
+        cases.push(all(case));
+        undecided.push(not(any(vec![ours.clone(), theirs.clone()])));
+    }
+    any(cases)
 }
 
 /// Merge lines that differ in one kind only, that kind's parts joined by "or"
@@ -290,7 +440,7 @@ fn merge(mut lines: Vec<Line>) -> Vec<Line> {
             let (a, b) = (&lines[index], &lines[other]);
             let same_cards = text(&a.cards) == text(&b.cards);
             let same_other = text(&a.other) == text(&b.other);
-            if a.not_bid == b.not_bid && (same_cards || same_other) && a.cards.is_some() == b.cards.is_some() && a.other.is_some() == b.other.is_some() {
+            if a.not_bid == b.not_bid && text(&a.decided) == text(&b.decided) && (same_cards || same_other) && a.cards.is_some() == b.cards.is_some() && a.other.is_some() == b.other.is_some() {
                 let b = lines.remove(other);
                 let a = &mut lines[index];
                 if !same_other {
@@ -298,6 +448,8 @@ fn merge(mut lines: Vec<Line>) -> Vec<Line> {
                 } else if !same_cards {
                     a.cards = Some(any(vec![a.cards.take().unwrap_or_else(always), b.cards.unwrap_or_else(always)]));
                 }
+                a.cards = a.cards.take().map(tidy);
+                a.other = a.other.take().map(tidy);
                 a.hands = a.hands.or(&b.hands);
             } else {
                 other += 1;
@@ -414,7 +566,14 @@ fn render(pred: &Pred) -> String {
             seen.join(" or ")
         }
         Pred::Classes { abstraction, classes, label } => render_classes(abstraction, classes).unwrap_or_else(|| label.clone()),
-        Pred::Not(inner) => format!("not ({})", render(inner)),
+        Pred::Not(inner) => match inner.as_ref() {
+            // "not ♥ > ♠" reads as "♠ >= ♥": the classes left over.
+            Pred::Classes { abstraction, classes, .. } => {
+                let rest: Vec<usize> = (0..abstraction.classes.len()).filter(|class| !classes.contains(class)).collect();
+                render_classes(abstraction, &rest).unwrap_or_else(|| format!("not ({})", render(inner)))
+            }
+            _ => format!("not ({})", render(inner)),
+        },
         other => other.to_string(),
     }
 }

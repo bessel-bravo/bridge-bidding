@@ -154,12 +154,12 @@ impl Deal<'_> {
             let advice = advise(self.loaded, &calls[..index], &HandState::of(self.board.deal[seat])?);
             let mut lines = vec![format!("Call {} of {}: {seat} {call}", index + 1, calls.len())];
             if advice.call == call {
-                lines.extend(advice.lines());
+                lines.extend(advice.full());
             } else {
                 // A silent opponent, or South's own miss (the auction went on
                 // with the system's call, so this doesn't happen for South).
                 lines.push(format!("the system would bid {} with this hand ({seat} called {call} instead)", advice.call));
-                lines.extend(advice.lines());
+                lines.extend(advice.full());
             }
             self.feedback = lines;
             self.shown = index + 1;
@@ -362,14 +362,26 @@ struct Advice {
     notes: Vec<(String, String)>,
     /// The call's described line this hand falls in, `→ call: nodes | line`
     line: Option<String>,
+    /// Every call's lines at the position, the hand's marked `→`
+    menu: Vec<String>,
 }
 
 impl Advice {
     /// The node, the logic and the notes, a line each
     fn lines(&self) -> Vec<String> {
-        let mut lines = match &self.line {
-            Some(line) => vec![line.clone()],
-            None => vec![format!("node: {}", self.node.as_deref().unwrap_or(UNAUTHORED_PASS)), format!("because {}", self.reason)],
+        self.with(self.line.iter().cloned().collect())
+    }
+
+    /// As `lines`, but every call on offer, the hand's marked
+    fn full(&self) -> Vec<String> {
+        if self.menu.is_empty() { self.lines() } else { self.with(self.menu.clone()) }
+    }
+
+    fn with(&self, described: Vec<String>) -> Vec<String> {
+        let mut lines = if described.is_empty() {
+            vec![format!("node: {}", self.node.as_deref().unwrap_or(UNAUTHORED_PASS)), format!("because {}", self.reason)]
+        } else {
+            described
         };
         for (name, notes) in &self.notes {
             if !notes.is_empty() {
@@ -402,6 +414,7 @@ fn advise(loaded: &Loaded, calls: &[Call], state: &HandState) -> Advice {
             node: Some(origin),
             reason: "no bid is on offer here".to_owned(),
             line: None,
+            menu: Vec::new(),
         };
     };
     let rule = loaded
@@ -412,12 +425,20 @@ fn advise(loaded: &Loaded, calls: &[Call], state: &HandState) -> Advice {
         .and_then(|position| position.rules.iter().find(|rule| rule.call == branch.call));
     let reason = rule.map_or_else(|| "no bid on offer suits this hand".to_owned(), |rule| reason(rule, state));
     let node = rule.and_then(|rule| rule.origin.clone());
-    let line = bridge_bidding::system::describe::describe_at(&loaded.system.positions, &loaded.analysis, &loaded.universe, calls).and_then(|position| {
-        let layer = loaded.system.positions.iter().find(|node| node.auction == calls).map(|node| node.layer)?;
-        let (described, line) = position.find(loaded.universe.layer(layer), state)?;
-        (described.call == branch.call).then(|| format!("→ {} | {line}", described.header()))
-    });
-    Advice { call: branch.call, notes: node.as_deref().map(notes_of).unwrap_or_default(), node, reason, line }
+    let described = bridge_bidding::system::describe::describe_at(&loaded.system.positions, &loaded.analysis, &loaded.universe, calls);
+    let layer = loaded.system.positions.iter().find(|node| node.auction == calls).map(|node| node.layer);
+    let (line, menu) = match (&described, layer) {
+        (Some(position), Some(layer)) => {
+            let universe = loaded.universe.layer(layer);
+            let line = position
+                .find(universe, state)
+                .and_then(|(described, line)| (described.call == branch.call).then(|| format!("→ {} | {line}", described.header())));
+            let menu = if line.is_some() { position.marked(universe, state) } else { Vec::new() };
+            (line, menu)
+        }
+        _ => (None, Vec::new()),
+    };
+    Advice { call: branch.call, notes: node.as_deref().map(notes_of).unwrap_or_default(), node, reason, line, menu }
 }
 
 /// Why this hand makes this rule's call: the condition of the node that

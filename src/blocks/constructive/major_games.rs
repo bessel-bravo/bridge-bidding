@@ -585,10 +585,11 @@ pub fn minor_jump_rebid(bands: &Bands) -> SuitedNode {
 // ---------------------------------------------------------------------------
 // Walsh: 1♣-1♦ may hide a four-card major (see `responses::walsh`)
 
-/// 1♣-1♦-1M: 12-14 with four or more in a major, up the line: before 1NT,
-/// a second suit or rebidding clubs
+/// 1♣-1♦-1M: 12-14 with four or more in a major, up the line: before a
+/// second suit or rebidding clubs, but not before 1NT when balanced
 ///
-/// Responder's 1♦ may hold a four-card major, so opener shows one first.
+/// Responder's 1♦ may hold a four-card major with game values, and bids it
+/// next if opener doesn't (2026-12-18: balanced hands rebid 1NT).
 /// 15-17 still jumps ([`minor_second_suit_jump`]).
 #[must_use]
 pub fn walsh_major(bands: &Bands) -> SuitedNode {
@@ -596,7 +597,7 @@ pub fn walsh_major(bands: &Bands) -> SuitedNode {
     GenericNode::new(WALSH_MAJOR)
         .stage(Stage::Continuation)
         .notes(format!(
-            "{} HCP with 4+ in the major, up the line: responder's 1♦ may hide a four-card major.",
+            "{} HCP with 4+ in the major, up the line, unless balanced (1NT): responder's game-forcing 1♦ may hide a four-card major.",
             bands.minimum()
         ))
         .available(after(Role::Opener, &[MINOR_ONE_OVER_ONE]).and(opening_bid("1C")))
@@ -761,11 +762,11 @@ pub fn discriminators() -> Vec<Discriminator> {
             _ => never(),
         }),
         Discriminator::prefer("a major before notrump", &NMF_ANSWERS, &[NMF_NO_MAJOR]),
-        Discriminator::prefer(
-            "Walsh: opener's four-card major first",
-            &[WALSH_MAJOR],
-            &[MINOR_NOTRUMP_REBID, MINOR_SECOND_SUIT, MINOR_REBID],
-        ),
+        // Balanced rebids 1NT over Walsh's 1♦, four-card major or not
+        // (agreed 2026-12-18): responder's 1♦ with a major is game forcing
+        // and bids it next.
+        Discriminator::prefer("Walsh: 1NT when balanced", &[MINOR_NOTRUMP_REBID], &[WALSH_MAJOR]),
+        Discriminator::prefer("Walsh: opener's four-card major first", &[WALSH_MAJOR], &[MINOR_SECOND_SUIT, MINOR_REBID]),
     ]
 }
 
