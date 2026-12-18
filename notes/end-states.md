@@ -14,6 +14,10 @@ Every bidding line ends in a generic end-state node:
 
 A hard-coded line should get partners to a state, such as fit agreed, game forced, or no fit found, and then hand over to the generic nodes. It shouldn't carry its own copy of the game or slam bids. Where an existing line can feed a generic node, it should.
 
+## Status, 2026-12-18
+
+Built: the shared development (`src/blocks/constructive/development.rs`), Walsh's game-forcing 2M, the FSF changes, 3♦ before 3♣ after 1♥-2♦, and cue bids over Drury. Not yet: opener's "3 of my suit = no stoppers" after a 2/1, responder's 2-level six-card rebid after a 2/1 (2M already exists as opener's), and the inverted-minor rework (kept as is: the user found it good).
+
 ## Drury: hand over once the fit is confirmed
 
 The Drury responses (`passed_hand.rs`) are hard-coded through to game. Once the fit is confirmed, both hands should reach the generic major game, and the cue-bid nodes once they exist.
