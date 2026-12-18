@@ -197,7 +197,10 @@ fn forcing_bids_without_continuations_are_caught_by_outcome() {
         "can stop in 2NT: 1♦ X P 2♦ P 2NT P P P",
         "can stop in 3♠: 1♣ P 2♦ X 3♣ P 3♦ 3♠ P P X P P P",
         "can stop in 3♠: 1♦ P 2♣ X 2♦ P 3♣ 3♠ P P X P P P",
+        // Overcalls to 17 (2026-12-18): the same cue-then-3♦ stop over a 2♣ overcall.
+        "can stop in 3♦: 1♠ 2♣ X P 3♣ P 3♦ P P P",
         "can stop in 3♦: 1♥ 1♠ X P 2♠ P 3♦ P P P",
+        "can stop in 3♦: 1♥ 2♣ X P 3♣ P 3♦ P P P",
         "nothing is authored for partner after 1♠ P 2♥ X 2♠ P 3♥, so partner passes",
         "nothing is authored for partner after 2♣ P 2♦ P 3♣ P 3♠ X 4♣ P 4♦, so partner passes",
         "nothing is authored for partner after 2♣ P 2♦ P 3♣ P 3♥ X 4♣ P 4♦, so partner passes",

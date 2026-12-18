@@ -128,13 +128,13 @@ pub struct Params {
 }
 
 impl Default for Params {
-    /// Leo's: 1NT 15-17, strong double 18+, jump 6-10, overcall 8-16, takeout 12-17
+    /// Leo's: 1NT 15-17, strong double 18+, jump 6-10, overcall 8-17, takeout 12-17
     fn default() -> Self {
         Self {
             notrump: Points::range(15, 17),
             strong_double: Points::from(18),
             jump: Points::range(6, 10),
-            overcall: Points::range(8, 16),
+            overcall: Points::range(8, 17),
             takeout: Points::range(12, 17),
         }
     }
