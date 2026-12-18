@@ -153,3 +153,11 @@ fn responder_accepts_the_invitation_with_the_top() {
     assert_eq!(choose("P P 1H P 2H P 3H P", "K32.Q32.Q432.J32"), "4♥"); // 8
     assert_eq!(choose("P P 1H P 2H P 3H P", "K32.Q32.J432.432"), "P"); // 6
 }
+
+/// Once Drury agrees the major, opener with slam values cue bids, like any
+/// agreed fit (2026-12-18); otherwise the generic major game
+#[test]
+fn opener_cue_bids_over_drury_with_slam_values() {
+    assert_eq!(choose("P P 1S P 2C P", "AKQ32.A32.KQ32.2"), "4♣"); // 20: club control
+    assert_eq!(choose("P P 1S P 2C P", "AKQ32.432.KQ32.2"), "4♠"); // 16: game
+}

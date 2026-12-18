@@ -203,7 +203,7 @@ pub fn show_stopper() -> SuitedNode {
         .notes("Game values, but 3NT not yet safe: a stopper in this major, which partner hasn't shown, and another major nobody covers. Partner bids 3NT with that one, else 4 of a minor.")
         // After my first bid, at the 2 level or higher, in a game-forcing
         // auction, so partner knows game is on (2026-12-14).
-        .available(game_forced().and(our_auction()).and(has_bid(Who::Me)).and(!interfered()).and(!competitive()).and(after_natural()).and(!contract_below("2C")).and(contract_below("3NT")))
+        .available(game_forced().and(our_auction()).and(has_bid(Who::Me)).and(!interfered()).and(!competitive()).and(after_natural()).and(!contract_below("2C")).and(contract_below("3NT")).and(!agreed_major()))
         .for_each_suit(SuitRole::Major)
         // Below 3NT: a 4-level major passes it.
         .within(SuitRole::CheapestAtMost(3))
@@ -228,7 +228,8 @@ pub fn no_stopper() -> SuitedNode {
     GenericNode::new(NOTRUMP_NO_STOPPER)
         .stage(Stage::Continuation)
         .notes("Game values, but 3NT not safe and no stopper to show: 4 of my longer minor. Partner bids 5 with a fit and 28.")
-        .available(our_auction().and(has_bid(Who::Me)).and(!interfered()).and(!competitive()).and(contract_below("4D")))
+        // Not with a major agreed: the stopper hunt is for no fit (2026-12-18).
+        .available(our_auction().and(has_bid(Who::Me)).and(!interfered()).and(!competitive()).and(contract_below("4D")).and(!agreed_major()))
         .for_each_suit(SuitRole::Minor)
         .bid(4, SUIT)
         .when_seen(|view, _, _| all(vec![game_values_or_stopper_shown(view), not(notrump_safe(view))]))

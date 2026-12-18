@@ -178,11 +178,19 @@ fn cueing() -> Available {
         .and(!competitive())
         .and(has_bid(Who::Me))
         .and(has_bid(Who::Partner))
-        .and((!last_bid_forcing()).or(last_bid_was_any(Who::Partner, &CUE_BIDS)))
+        .and((!last_bid_forcing()).or(last_bid_was_any(Who::Partner, &CUE_BIDS)).or(last_bid_was_any(Who::Partner, &FIT_RAISES)))
         .and(contract_below("4NT"))
         .and(agreed_major())
         .and(slam_possible(SLAM_HCP))
 }
+
+/// Forcing raises that agree the major rather than ask opener to describe:
+/// Drury's 2♣ and 2♦ (2026-12-18: opener with slam values cue bids over
+/// them, as over any agreed fit)
+const FIT_RAISES: [&str; 2] = [
+    crate::blocks::constructive::passed_hand::DRURY_TWO_CLUBS,
+    crate::blocks::constructive::passed_hand::DRURY_TWO_DIAMONDS,
+];
 
 /// Whether the contract is still below 4 of the major: once it's there
 /// (partner's sign-off), no more cue bids
