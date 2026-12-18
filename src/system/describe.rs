@@ -191,7 +191,13 @@ pub fn describe_position<'a>(node: &Position, universe: &Universe, proved: impl 
         let top = rules.iter().map(|(_, set)| universe.iter(set).map(HandState::points).max().unwrap_or(0)).max().unwrap_or(0);
         let described = describe_call(rule, hands, &others, universe, top);
         let union = described.lines.iter().fold(universe.none(), |so_far, line| so_far.or(&line.hands));
-        if union != *hands {
+        // Each line's text, read back as predicates, selects its hands.
+        let said = |line: &Line| {
+            let parts = [&line.cards, &line.other, &line.decided].into_iter().flatten().cloned().collect();
+            let taken = others.iter().filter(|(call, _)| line.not_bid.contains(call)).fold(universe.none(), |so_far, (_, set)| so_far.or(set));
+            all(parts).within(universe, &points(line.tp.0..=line.tp.1).set(universe)).minus(&taken)
+        };
+        if union != *hands || described.lines.iter().any(|line| said(line).and(hands) != line.hands) {
             inexact.push(rule.call);
         }
         calls.push(described);
@@ -336,7 +342,9 @@ fn lines_at(eligible: &Pred, band: &StateSet, hands: &StateSet, others: &[(Call,
         }
         let cards = cards.simplify(|candidate| exact(candidate, &other, &decided, &not_bid));
         let other = other.simplify(|candidate| exact(&cards, candidate, &decided, &not_bid));
-        let (cards, other, decided) = (tidy(cards), tidy(other), tidy(decided));
+        // Tidying is meant to keep the meaning: checked, and skipped if not.
+        let tidied = (tidy(cards.clone()), tidy(other.clone()), tidy(decided.clone()));
+        let (cards, other, decided) = if exact(&tidied.0, &tidied.1, &tidied.2, &not_bid) { tidied } else { (cards, other, decided) };
         terms.push(Line { tp: (0, 0), cards: present(cards), other: present(other), decided: present(decided), not_bid, hands: selected, open: false });
     }
     merge(terms)
@@ -355,7 +363,7 @@ fn tidy(pred: Pred) -> Pred {
         for part in parts.into_iter().map(tidy) {
             let merged = match &part {
                 Pred::Classes { abstraction, classes, .. } => out.iter_mut().find_map(|seen| match seen {
-                    Pred::Classes { abstraction: other, classes: existing, .. } if other.name == abstraction.name => {
+                    Pred::Classes { abstraction: other, classes: existing, label } if other.name == abstraction.name => {
                         if and {
                             existing.retain(|class| classes.contains(class));
                         } else {
@@ -366,6 +374,8 @@ fn tidy(pred: Pred) -> Pred {
                             }
                             existing.sort_unstable();
                         }
+                        // The label names the classes, so it changes with them.
+                        *label = render_classes(other, existing).unwrap_or_else(|| format!("{} {existing:?}", other.name));
                         Some(())
                     }
                     _ => None,

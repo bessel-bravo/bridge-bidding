@@ -371,6 +371,12 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
+        // 1♥-2♦-3♦ before 3♣ (agreed 2026-12-18): a new suit at the 3 level
+        // comes after raising partner's minor.
+        Discriminator::new("2/1: raise the minor before a 3-level new suit", &[TWO_ONE_RAISE_A_MINOR, TWO_ONE_SECOND_SUIT, TWO_ONE_FIVE_FIVE], |x, y| {
+            let three = matches!(y.call, contract_bridge::auction::Call::Bid(bid) if bid.level.get() == 3);
+            if x.node == TWO_ONE_RAISE_A_MINOR && y.node != TWO_ONE_RAISE_A_MINOR && three { crate::constraint::always() } else { crate::constraint::never() }
+        }),
         Discriminator::in_order(&[
             TWO_ONE_RAISE_A_MAJOR,
             TWO_ONE_REBID_THE_SUIT,
