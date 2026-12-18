@@ -57,6 +57,10 @@ fn after_two_over_one_opener_shows_shape() {
     assert_eq!(choose("1H P 2D P", "AJ32.AK5432.32.2"), "2♠"); // 6-4 majors: the four first
     assert_eq!(choose("1H P 2D P 2S P 2N P", "AJ32.AK5432.32.2"), "3♥"); // then the sixth
     assert_eq!(choose("1H P 2D P 2H P", "32.Q2.AKJ32.K432"), "3♥"); // two-card fit with six: confirmed at 3
+    // Over a minor opening the minor fit comes before six of mine; over a
+    // major, six of mine first (2026-12-18).
+    assert_eq!(choose("1C P 2D P", "2.32.KJ32.AKJ432"), "3♦");
+    assert_eq!(choose("1H P 2D P", "2.AKJ432.KJ32.32"), "2♥");
     // Raising the minor comes before a 3-level new suit (2026-12-18).
     assert_eq!(choose("1H P 2D P", ".AKJ32.KJ32.Q432"), "3♦");
 }

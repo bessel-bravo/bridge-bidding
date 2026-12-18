@@ -377,6 +377,12 @@ pub fn discriminators() -> Vec<Discriminator> {
             let three = matches!(y.call, contract_bridge::auction::Call::Bid(bid) if bid.level.get() == 3);
             if x.node == TWO_ONE_RAISE_A_MINOR && y.node != TWO_ONE_RAISE_A_MINOR && three { crate::constraint::always() } else { crate::constraint::never() }
         }),
+        // Over 1m-2m the fit before six of mine; over 1M-2m six of mine first
+        // (agreed 2026-12-18).
+        Discriminator::new("2/1: over a minor opening, the minor fit before six", &[TWO_ONE_RAISE_A_MINOR, TWO_ONE_REBID_THE_SUIT], |x, y| {
+            let minor = matches!(y.suit(), Some(Suit::Clubs | Suit::Diamonds));
+            if x.node == TWO_ONE_RAISE_A_MINOR && y.node == TWO_ONE_REBID_THE_SUIT && minor { crate::constraint::always() } else { crate::constraint::never() }
+        }),
         Discriminator::in_order(&[
             TWO_ONE_RAISE_A_MAJOR,
             TWO_ONE_REBID_THE_SUIT,

@@ -260,7 +260,7 @@ fn describe_call(rule: &Rule, hands: &StateSet, others: &[(Call, &StateSet)], un
         }
         let band = points(tp..=tp).set(universe);
         let beats_at: Vec<(Call, Pred, Pred)> = beats.iter().map(|(call, eligible, wins)| (*call, fix_points(eligible, tp), fix_points(wins, tp))).collect();
-        for line in lines_at(&fix_points(&eligible, tp), &band, hands, others, &beats_at, universe) {
+        for line in lines_at(&fix_points(&eligible, tp), &band, hands, others, &beats_at, universe, own_suit(rule.call)) {
             let text = line.to_string_without_tp();
             match by_text.iter_mut().find(|(seen, _, _)| *seen == text) {
                 Some((_, existing, values)) => {
@@ -296,7 +296,7 @@ impl Line {
 }
 
 /// The lines at one TP value
-fn lines_at(eligible: &Pred, band: &StateSet, hands: &StateSet, others: &[(Call, &StateSet)], beats: &[(Call, Pred, Pred)], universe: &Universe) -> Vec<Line> {
+fn lines_at(eligible: &Pred, band: &StateSet, hands: &StateSet, others: &[(Call, &StateSet)], beats: &[(Call, Pred, Pred)], universe: &Universe, own: Option<contract_bridge::Suit>) -> Vec<Line> {
     let mut terms: Vec<Line> = Vec::new();
     for [cards, other] in dnf(eligible) {
         let cards = conj(cards);
@@ -329,20 +329,28 @@ fn lines_at(eligible: &Pred, band: &StateSet, hands: &StateSet, others: &[(Call,
             }
         }
         not_bid.sort_by_key(call_order);
-        // Exact on the hands that can be here: those some call takes.
+        // Exact on every hand of the band where the line can be (so a bid's
+        // own suit stays said even where only it could reach), else on the
+        // hands that can be here: those some call takes.
         let reachable = others.iter().fold(hands.clone(), |so_far, (_, set)| so_far.or(set));
-        let exact = |cards: &Pred, other: &Pred, decided: &Pred, not_bid: &[Call]| {
+        let exact_on = |within: &StateSet, cards: &Pred, other: &Pred, decided: &Pred, not_bid: &[Call]| {
             let taken = others.iter().filter(|(call, _)| not_bid.contains(call)).fold(universe.none(), |so_far, (_, set)| so_far.or(set));
-            all(vec![cards.clone(), other.clone(), decided.clone()]).within(universe, band).minus(&taken).and(&reachable) == selected
+            all(vec![cards.clone(), other.clone(), decided.clone()]).within(universe, band).minus(&taken).and(within) == selected
         };
         let mut decided = conj(decided);
+        let whole = if exact_on(band, &cards, &other, &decided, &not_bid) { band.clone() } else { reachable };
+        let exact = |cards: &Pred, other: &Pred, decided: &Pred, not_bid: &[Call]| exact_on(&whole, cards, other, decided, not_bid);
         if !exact(&cards, &other, &decided, &not_bid) {
             // The discriminators don't account for it: name the calls instead.
             not_bid = others.iter().filter(|(_, taken)| !taken.and(&set).is_empty()).map(|(call, _)| *call).collect();
             not_bid.sort_by_key(call_order);
             decided = always();
         }
+        let original = cards.clone();
         let cards = cards.simplify(|candidate| exact(candidate, &other, &decided, &not_bid));
+        // The bid's own suit length stays said, even where only hands with
+        // it could get here: put back what simplifying dropped.
+        let cards = keep_own_length(original, cards, own);
         let other = other.simplify(|candidate| exact(&cards, candidate, &decided, &not_bid));
         // Tidying is meant to keep the meaning: checked, and skipped if not.
         let tidied = (tidy(cards.clone()), tidy(other.clone()), tidy(decided.clone()));
@@ -427,6 +435,44 @@ fn tidy(pred: Pred) -> Pred {
         Pred::Not(inner) => not(tidy(*inner)),
         other => other,
     }
+}
+
+/// The suit a bid names, if any
+fn own_suit(call: Call) -> Option<contract_bridge::Suit> {
+    match call {
+        Call::Bid(bid) => bid.strain.suit(),
+        _ => None,
+    }
+}
+
+/// Whether a leaf bounds this suit's length
+fn bounds_length(pred: &Pred, suit: contract_bridge::Suit) -> bool {
+    matches!(pred, Pred::Classes { abstraction, .. } if abstraction.name == format!("{suit} length"))
+}
+
+/// Put back the original term's bounds on the bid's own suit, if
+/// simplifying dropped them all: a conjunct of the exact original, so the
+/// line stays exact
+fn keep_own_length(original: Pred, simplified: Pred, own: Option<contract_bridge::Suit>) -> Pred {
+    let Some(suit) = own else { return simplified };
+    let leaves = |pred: &Pred| -> Vec<Pred> {
+        match pred {
+            Pred::All(parts) => parts.clone(),
+            Pred::Classes { .. } => vec![pred.clone()],
+            _ => Vec::new(),
+        }
+    };
+    if !matches!(simplified, Pred::All(_) | Pred::Classes { .. }) || leaves(&simplified).iter().any(|leaf| bounds_length(leaf, suit)) {
+        return simplified;
+    }
+    let mut kept = leaves(&simplified);
+    let dropped: Vec<Pred> = leaves(&original).into_iter().filter(|leaf| bounds_length(leaf, suit)).collect();
+    if dropped.is_empty() {
+        return simplified;
+    }
+    let mut parts = dropped;
+    parts.append(&mut kept);
+    conj(parts)
 }
 
 /// "not (♠ 5+)" as the classes left over, "♠ 0-4", so it can join others
