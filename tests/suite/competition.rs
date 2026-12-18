@@ -25,7 +25,9 @@ fn notrump_in_the_messy_auction() {
     assert!(!choose("1D 1H 1S 2H", ".T65.A96432.AKQ2").contains("NT"));
     // 1♣ (P) 1♦ (1♥) ?: 13 TP and a heart stopper expect 22+ opposite an
     // unlimited response, game not proven: 2NT.
-    assert_eq!(choose("1C P 1D 1H", "K32.K32.Q2.AJ432"), "2NT");
+    // 2026-12-18: partner's pass is read as shown (0-11 now strong hands
+    // have bids), so d* is lower and 13 expects 19-21: 1NT.
+    assert_eq!(choose("1C P 1D 1H", "K32.K32.Q2.AJ432"), "1NT");
 }
 
 #[test]
@@ -61,10 +63,11 @@ fn over_a_weak_two_the_takeout_answers_move_up_a_band() {
 
 #[test]
 fn the_advancer_over_an_overcall() {
-    assert_eq!(choose("1H 1S P", "K32.432.Q432.J32"), "P"); // d* 2026-12-17: opposite an 8-16 overcall everything is 3 dearer (raise 9)
-    assert_eq!(choose("1H 1S P", "Q432.432.K432.32"), "P"); // d*: the jump raise needs 7
-    assert_eq!(choose("1H 1S P", "K32.32.AQ432.K32"), "P"); // d*: the cue raise needs 13; 12 passes (TODO: review)
-    assert_eq!(choose("1H 1S P", "32.432.AKJ32.K32"), "P"); // d*: a new suit at two needs 14
+    // The advancer's own d* index (2026-12-18): the bands as written.
+    assert_eq!(choose("1H 1S P", "K32.432.Q432.J32"), "2♠"); // 6-9 with three spades
+    assert_eq!(choose("1H 1S P", "Q432.432.K432.32"), "3♠"); // 5-7 with four: a jump
+    assert_eq!(choose("1H 1S P", "K32.32.AQ432.K32"), "2♥"); // 10-15 with a fit: cue raise
+    assert_eq!(choose("1H 1S P", "32.432.AKJ32.K32"), "2♦"); // 11+ with five diamonds
     assert_eq!(choose("1H 1S P", "32.KJ3.AQ32.Q432"), "1NT"); // 12, hearts stopped
 }
 
@@ -86,10 +89,12 @@ fn over_a_cue_raise_decline_at_three_accept_at_four() {
 
 #[test]
 fn a_cue_raised_minor_with_game_values_and_no_stopper_bids_five() {
-    // Seed 85 deal 6 (P P 1S 2D P 2S P): since d* (2026-12-17) the passed
-    // advancer's cue raise needs 13, beyond a passed hand, so the line is
-    // gone.  TODO: find the overcaller's minor game another way.
-    assert!(!has_rules("P P 1S 2D P 2S P"));
+    // Seed 85 deal 6, a queen stronger: since 2026-12-18 the passed
+    // advancer's cue raise starts at 10, so game values need 15.  No spade
+    // stopper, 28 not proven: 5♦.
+    assert_eq!(choose("P P 1S 2D P 2S P", "62.T8.AQJ954.AKQ"), "5♦");
+    // With the stopper, 3NT.
+    assert_eq!(choose("P P 1S 2D P 2S P", "K2.T8.AQJ954.AKQ"), "3NT");
 }
 
 #[test]
@@ -195,7 +200,7 @@ fn every_double_is_answered_alike() {
     // Over a negative double, opener (12+): 12-14 cheapest, 15-17 a jump,
     // six of mine rebid, notrump with their suit stopped.
     assert_eq!(choose("1C 1H X P", "K432.32.AQ2.KJ32"), "1♠");
-    assert_eq!(choose("1C 1D X P", "AK32.32.AQ2.KJ32"), "2♦"); // d* 2026-12-17: the negative double is 8+ over 1♦ too, so 17 is game values: cue bid
+    assert_eq!(choose("1C 1D X P", "AK32.32.AQ2.KJ32"), "2♠"); // 2026-12-18: 3 cheaper over 1m again (a price), so 5+ opposite: 17 jumps
     assert_eq!(choose("1C 1H X P", "AK32.32.AQ2.KJ32"), "2♥"); // 17 opposite 8+ over 1♥: game values, cue bid
     assert_eq!(choose("1C 1H X P", "AK32.32.KJ2.KJ32"), "2♠"); // 15: a jump (16+ opposite 8+ cue-bids)
     assert_eq!(choose("1C 1H X P", "K2.32.A32.AKJ432"), "2♣"); // six clubs

@@ -430,6 +430,13 @@ impl<'a> AuctionView<'a> {
         self.history.get(self.last_bid[who.offset()]?)?.as_deref()
     }
 
+    /// A seat's latest call, pass included
+    #[must_use]
+    pub fn latest_call(&self, who: Who) -> Option<Call> {
+        let seat = (self.calls + who.offset()) % 4;
+        (0..self.auction.len()).rev().find(|index| index % 4 == seat).map(|index| self.auction[index])
+    }
+
     /// The generic node that made a seat's latest call other than pass
     /// (a double, say), if known
     #[must_use]

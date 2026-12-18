@@ -41,7 +41,8 @@ pub enum Cost {
     ///
     /// | Contract     | Levels |
     /// |--------------|--------|
-    /// | 1♣ .. 2♦     | 0      |
+    /// | 1♣, 1♦       | -1     |
+    /// | 1♥ .. 2♦     | 0      |
     /// | 2♥ .. 3♦     | 1      |
     /// | 3♥ .. 4♦     | 2      |
     /// | 4♥ .. 5♦     | 3      |
@@ -67,9 +68,9 @@ impl Cost {
                     Strain::Spades => 3,
                     Strain::Notrump => 4,
                 };
-                // 1♣ and 1♦ count as 1♥ (2026-12-17: d* prices the
-                // position, and a minor opening shows what a major does).
-                let rank = ((i16::from(contract.level.get()) - 1) * 5 + strain).max(2);
+                // 1♣ and 1♦ a level cheaper (2026-12-18: a price, not a
+                // position: over a minor, partner answers at the same level).
+                let rank = (i16::from(contract.level.get()) - 1) * 5 + strain;
                 i8::try_from((rank + 3).div_euclid(5) - 1).unwrap_or(i8::MAX)
             }),
             (Self::Advance, _) => {
@@ -177,7 +178,7 @@ impl fmt::Display for Strength {
             Cost::Above(1) => f.write_str(", more for each level above one"),
             Cost::Above(base) => write!(f, ", more for each level above {base}"),
             Cost::Advance => f.write_str(", more when partner must answer above two"),
-            Cost::Rank => f.write_str(" over 1♣ to 2♦: 3 more over 2♥ to 3♦, and so on"),
+            Cost::Rank => f.write_str(" over 1♥ to 2♦: 3 fewer over 1♣/1♦, 3 more over 2♥ to 3♦, and so on"),
         }
     }
 }
@@ -265,8 +266,8 @@ mod tests {
 
     #[test]
     fn a_double_costs_the_rank_of_what_it_doubles() {
-        assert_eq!(levels("1C", Cost::Rank, "X"), 0);
-        assert_eq!(levels("1D", Cost::Rank, "X"), 0);
+        assert_eq!(levels("1C", Cost::Rank, "X"), -1);
+        assert_eq!(levels("1D", Cost::Rank, "X"), -1);
         assert_eq!(levels("1H", Cost::Rank, "X"), 0);
         assert_eq!(levels("1S", Cost::Rank, "X"), 0);
         assert_eq!(levels("2D", Cost::Rank, "X"), 0);

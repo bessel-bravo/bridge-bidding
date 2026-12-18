@@ -251,11 +251,16 @@ impl Deal<'_> {
         called.then(|| proved(self.loaded, self.board.dealer, seat, calls).map_or((0, MAX_POINTS), |summary| summary.points))
     }
 
+    /// Whether a seat's latest call was a pass
+    fn passed_last(&self, seat: Seat, calls: &[Call]) -> bool {
+        (0..calls.len()).rev().find(|index| seat_of(self.board.dealer, *index) == seat).is_some_and(|index| calls[index] == Call::Pass)
+    }
+
     /// d* for South (partner's expected TP less 10) and, at South's turn
     /// in the overcalling and reopening stages, the LOTT discount
     fn dstar_line(&self, calls: &[Call], state: &HandState) -> String {
         let ranges = [Seat::South, Seat::West, Seat::North, Seat::East].map(|seat| self.seat_range(seat, calls));
-        let star = DStar::new(ranges);
+        let star = DStar::new(ranges).with_passes([Seat::South, Seat::West, Seat::North, Seat::East].map(|seat| self.passed_last(seat, calls)));
         let d_me = f32::from(state.points()) - dstar::EVEN;
         let mut line = format!("d* {:+.1} (partner ~{:.0} TP)", star.value(d_me), dstar::EVEN + star.value(d_me));
         let south_to_act = seat_of(self.board.dealer, calls.len()) == Seat::South && self.board.to_act().is_some();
@@ -286,7 +291,7 @@ impl Deal<'_> {
         let hcp = proved.as_ref().map_or((0, MAX_HCP), |summary| summary.hcp);
         let (points, hcp) = (range(points, MAX_POINTS), range(hcp, MAX_HCP));
         rows.push(row("TP|HCP", &format!("{points}/{hcp}")));
-        rows.push(row("d", &self.seat_range(seat, calls).map_or_else(|| "0".to_owned(), |range| format!("{:+.1}", dstar::d_of(range)))));
+        rows.push(row("d", &self.seat_range(seat, calls).map_or_else(|| "0".to_owned(), |range| format!("{:+.1}", dstar::d_read(range, !self.passed_last(seat, calls))))));
         for suit in SUITS {
             let length = proved.as_ref().map_or((0, 13), |summary| summary.length(suit));
             rows.push(row(&suit.to_string(), &range((length.0, length.1.min(10)), 10)));

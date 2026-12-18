@@ -342,8 +342,8 @@ pub fn forced_major_game() -> SuitedNode {
         .within(SuitRole::Major)
         .bid(4, SUIT)
         .when(fit)
-        // Equal fits in both majors never arise here since d* (2026-12-17).
-        .discriminate_suits(vec![SuitDiscriminator::longest()])
+        // Equal fits in both majors (six-six opposite 2-4, say): spades.
+        .discriminate_suits(vec![SuitDiscriminator::longest(), SuitDiscriminator::higher_ranking()])
         .to_play(Goal::MajorGame)
         .contested()
 }
@@ -372,7 +372,9 @@ pub fn forced_minor_fit() -> SuitedNode {
     GenericNode::new(GAME_FORCED_MINOR_FIT)
         .stage(Stage::Messy)
         .notes("A game-forcing auction they've bid into: our proven minor fit (8+ between us), cheapest; forcing below game.")
-        .available(forced_menu().and(!last_bid_was(Who::Partner, GAME_FORCED_MINOR_FIT)))
+        // Over 2♦ or higher (2026-12-18: with 3NT before it, a 2♦ fit bid
+        // is never made).
+        .available(forced_menu().and(!last_bid_was(Who::Partner, GAME_FORCED_MINOR_FIT)).and(!contract_below("2D")))
         .for_each_suit(SuitRole::Ours)
         .within(SuitRole::Minor)
         .within(SuitRole::CheapestBelow(5, Suit::Clubs))
@@ -586,8 +588,10 @@ pub fn discriminators() -> Vec<Discriminator> {
         Discriminator::in_order(&[
             GAME_FORCED_MAJOR_GAME,
             GAME_FORCED_OWN_SUIT,
-            GAME_FORCED_MINOR_FIT,
+            // 3NT with their suits stopped before our minor fit below game
+            // (2026-12-18: the game, then 4m as the fallback).
             GAME_FORCED_IN_COMPETITION_THREE_NT,
+            GAME_FORCED_MINOR_FIT,
             GAME_FORCED_PASS,
             GAME_FORCED_DOUBLE,
             GAME_FORCED_NOTRUMP_ANYWAY,
@@ -600,7 +604,7 @@ pub fn discriminators() -> Vec<Discriminator> {
             MESSY_ONE_NOTRUMP,
             MESSY_PASS,
         ])
-        .named("game forced: major game, my six-card suit, our minor fit, 3NT stopped, forcing pass; else compete to our limit (game first), else notrump, before the messy pass"),
+        .named("game forced: major game, my six-card suit, 3NT stopped, our minor fit, forcing pass; else compete to our limit (game first), else notrump, before the messy pass"),
     ]
 }
 

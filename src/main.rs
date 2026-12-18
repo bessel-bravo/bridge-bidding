@@ -775,7 +775,8 @@ fn dstar_at(loaded: &Loaded, calls: &[Call]) -> (DStar, u8, Vec<Option<bridge_bi
     });
     let shortest = |who: usize, suit: usize| summaries[who].as_ref().and_then(Option::as_ref).map_or(0, |summary| summary.lengths[suit].0);
     let fit = (0..4).map(|suit| shortest(1, suit) + shortest(3, suit)).max().unwrap_or(0);
-    (DStar::new(ranges), fit, summaries.into_iter().map(Option::flatten).collect())
+    let passed = core::array::from_fn(|who| (0..calls.len()).rev().find(|index| index % 4 == (actor + who) % 4).is_some_and(|index| calls[index] == Call::Pass));
+    (DStar::new(ranges).with_passes(passed), fit, summaries.into_iter().map(Option::flatten).collect())
 }
 
 fn print_minima(all: bool) -> Result<ExitCode, Box<dyn Error>> {
@@ -831,7 +832,7 @@ fn print_dstar(hand: Option<&str>, calls: &[&str]) -> Result<ExitCode, Box<dyn E
     if let Some(d_me) = d_me {
         println!("  with this hand: d_me = {d_me:+.0}, resid = {:+.2}, d* = {:+.2}, partner expected {:.1} TP", star.resid(d_me), star.value(d_me), dstar::EVEN + star.value(d_me));
     }
-    match dstar::index_for(stage) {
+    match dstar::index_for(stage, dstar::advancing(&calls)) {
         Some(index) => println!(
             "  index {} ? (d_me {:+.0}): d* {:+.2}; here at that d_me {:+.2}: requirements move {:+}",
             index.auction,

@@ -698,3 +698,23 @@ Partner's expected strength from what every seat has shown, replacing the hand-w
 - **Competing in our fit by d\*** (step 3): the combined TP we expect is my TP + 10 + d* (partner's expected TP kept within partner's shown range), replacing `share()` for strength (`partner_hcp`, `competes`, `competes_to_game`, `rebids_own_suit`, `expects_combined`); `share()` stays for suit lengths. Trumps are unchanged: mine plus partner's shown length, 8+ proven (or six of my own). The competitive game (22+ expected) and the messy notrumps (1NT 19-21, 2NT 22+ expected, 25 not proven) read the same expectation.
 - **Generalised** (step 4): opener's rebid (`reopening()`, stage Reopening) is also offered over their raise `1x (1y) P (2y) ?` and over their bid after partner's pass `1x (P) P (1y/2y) ?`, priced by d* against the reopening index; the balancing seat as before. Over two suits of theirs or after a double it waits (the reopening double's answers aren't written over two suits). The cue raise picks the cheaper cue when they hold two suits. Positions 66,431 to 70,560 (+6%). The responder over their takeout double (`1♥ (X) ?`) was already competitive support, so since step 2 it is priced by d* against the competitive-support index. **Deferred**: opener after our negative double (messy; its answers are bands relative to opener's own hand, which d* doesn't price), reopening over two suits of theirs or after a double, and the messy stage generally.
 - **Open questions** (2026-12-17): the wide-range rule (WIDEST 14); balancing over their single raise (`1♥ P 2♥ P P`) is gone (d* 0, LOTT -3 is not enough for a passed hand); the weak two no longer reopens and the advancer opposite an 8-16 overcall pays about +3 everywhere; the 1m takeout and negative doubles price as over 1♥.
+
+### Decisions, 2026-12-18
+
+- **Passes are read as shown.** Only a bid or double wider than 14 counts as min to min + 10. Strong hands shouldn't pass, so a pass's maximum is real.
+- **No strong passes over 1m (overcall).** 3 of opener's minor is game values, 3+ in the minor, and no stopper in their suit, forcing to game. It replaces the pre-emptive jump raise there. Opener then uses the game-forced menu, whose order is now: major game, six-card suit, 3NT with their suits stopped, our minor fit below game (4m, the fallback; from 2♦ up), forcing pass. Responder's pass in 1♦ (1♥) ? is now 0-11.
+- **Index values are the compiled ones:**
+
+  | Index | d* |
+  |---|---|
+  | overcall, 1♦ ? | −2.5 |
+  | competitive support, 1♦ (1♥) ? | 2.25 |
+  | opener's rebid at 12 TP, 1♦ (1♥) P (P) ? | −2.83 |
+  | **advancer**, 1♦ (1♥) P ? (its own index) | −0.67 |
+
+  The advancer's own index keeps its raises and new suits at the written bands.
+- **Doubles over 1♣/1♦ are 3 cheaper,** as a price (`Cost::Rank`): over a minor, partner answers at the same level.
+- **The overcall is 8-17.**
+- **The weak two doesn't reopen.**
+- **The reopened cue bid is gone.** Responder passed, so it can't hold game values.
+- **Equal major fits in the game-forced menu:** spades.

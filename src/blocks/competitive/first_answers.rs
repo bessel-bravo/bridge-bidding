@@ -43,7 +43,7 @@ use crate::system::view::Stage;
 use core::ops::RangeBounds;
 use crate::system::adjust::Cost;
 use crate::abstractions::knowledge::{PairFact, Status, fit, game_values};
-use crate::abstractions::vocabulary::{Points, at_least, longer, points};
+use crate::abstractions::vocabulary::{Points, at_least, longer, points, stopper};
 use crate::constraint::{Pred, all, always, any, never, not, partnership};
 use crate::system::author::{PassKind, 
     Bound, Discriminator, FixedNode, Forcing, GenericNode, MAJORS, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
@@ -51,7 +51,7 @@ use crate::system::author::{PassKind,
 };
 use crate::system::available::{
     Available, balancing, bid_count, competitive, complex, contract_at_most, contract_below, has_acted, has_bid, last_bid_was, line,
-    last_bid_was_any, last_call_was, natural_opening, opening_level, opening_was, partner_just_doubled, role,
+    last_bid_was_any, last_call_was, natural_opening, opening_bid, opening_level, opening_was, partner_just_doubled, role,
 };
 use crate::system::goal::Goal;
 use crate::system::view::{Role, Who};
@@ -87,10 +87,8 @@ pub const NEGATIVE_DOUBLE: &str = "negative double";
 pub const WEAK_TWO_PENALTY_DOUBLE: &str = "weak two: penalty double";
 /// The node 'negative: cue bid'
 pub const NEGATIVE_CUE_BID: &str = "negative: cue bid";
-/// The node 'reopened: cue bid'
-pub const REOPENED_CUE_BID: &str = "reopened: cue bid";
 /// The cue bids answering partner's double, game forcing
-pub const CUE_BIDS: [&str; 3] = [TAKEOUT_CUE_BID, NEGATIVE_CUE_BID, REOPENED_CUE_BID];
+pub const CUE_BIDS: [&str; 2] = [TAKEOUT_CUE_BID, NEGATIVE_CUE_BID];
 /// The node 'over the cue: major', the doubler's four-card unbid major
 pub const CUE_ANSWER_MAJOR: &str = "over the cue: major";
 /// The node 'over the cue: minor', a four-card unbid minor, minimum
@@ -119,6 +117,12 @@ pub const CUE_RAISE_DECLINE: &str = "cue raise: decline";
 pub const CUE_RAISE_ACCEPT: &str = "cue raise: accept";
 /// The node 'cue raise: minor game'
 pub const CUE_RAISE_MINOR_GAME: &str = "cue raise: minor game";
+/// The node 'competitive minor: no stopper'
+pub const COMPETITIVE_MINOR_NO_STOPPER: &str = "competitive minor: no stopper";
+/// The node 'no-stopper minor: 3NT'
+pub const NO_STOPPER_MINOR_NOTRUMP: &str = "no-stopper minor: 3NT";
+/// The node 'no-stopper minor: 5m'
+pub const NO_STOPPER_MINOR_GAME: &str = "no-stopper minor: 5m";
 /// The node 'reopening double'
 pub const REOPENING_DOUBLE: &str = "reopening double";
 /// The node 'reopening: own suit'
@@ -402,7 +406,6 @@ impl Answers {
         let moves = if self.cost == Cost::Free { "" } else { "; 3 more for each level above two partner answers at" };
         let mut nodes: Vec<GenericNode> = vec![
             self.penalty_pass(params).into(),
-            self.cue_bid().into(),
             self.suit("cheapest suit", &format!("0-{cheapest} HCP: the longest unbid suit, cheapest{moves}."), available.clone(), SuitRole::Any, 0, ..=cheapest)
                 .into(),
             self.suit(
@@ -436,6 +439,12 @@ impl Answers {
             )
             .into(),
         ];
+        // Not after opener's reopening double (2026-12-18): the responder
+        // passed before, and since passes are read as shown (0-11) can't
+        // hold game values.
+        if self.kind != REOPENED.kind {
+            nodes.push(self.cue_bid().into());
+        }
         if self.passed {
             nodes.retain(|node| node.name != self.name("major jump") && node.name != self.name("double jump"));
         }
@@ -538,6 +547,52 @@ pub fn cue_raise(params: &Params) -> SuitedNode<[Suit; 2]> {
         .contested()
 }
 
+/// Partner's minor at the three level: game values, no stopper in their
+/// suit, nothing else to bid (agreed 2026-12-18: strong hands shouldn't
+/// pass).  Forcing to game: partner bids 3NT with their suit stopped.
+#[must_use]
+pub fn competitive_minor_no_stopper() -> SuitedNode<[Suit; 2]> {
+    GenericNode::new(COMPETITIVE_MINOR_NO_STOPPER)
+        .stage(Stage::CompetitiveSupport)
+        .notes("Game values and three or more of partner's minor, but no stopper in their suit: 3 of the minor, forcing to game. Partner bids 3NT with a stopper.")
+        .available(responding().and(first_answer()).and(!partner_just_doubled()).and(contract_below("3C")))
+        .for_each_suit(SuitRole::PartnerLast)
+        .within(SuitRole::Minor)
+        .with_suit(SuitRole::Opponent)
+        .bid(3, SUIT)
+        .when(|[ours, theirs]| all(vec![game_values(), at_least(ours, 3), not(stopper(theirs))]))
+        .forcing(Forcing::Game)
+        .contested()
+}
+
+/// Over partner's no-stopper 3m: 3NT with every suit of theirs stopped
+#[must_use]
+pub fn no_stopper_minor_notrump() -> FixedNode {
+    GenericNode::new(NO_STOPPER_MINOR_NOTRUMP)
+        .stage(Stage::Messy)
+        .notes("Partner's 3 of my minor showed game values without their stopper: 3NT with it.")
+        .available(last_bid_was(Who::Partner, COMPETITIVE_MINOR_NO_STOPPER).and(contract_below("3NT")))
+        .bid(3, Strain::Notrump)
+        .when(always())
+        .stops_their_suits()
+        .to_play(Goal::NotrumpGame)
+        .contested()
+}
+
+/// Over partner's no-stopper 3m, without their stopper: 5 of my minor
+#[must_use]
+pub fn no_stopper_minor_game() -> SuitedNode {
+    GenericNode::new(NO_STOPPER_MINOR_GAME)
+        .stage(Stage::Messy)
+        .notes("Partner's 3 of my minor showed game values without their stopper; I haven't one either: 5 of the minor.")
+        .available(last_bid_was(Who::Partner, COMPETITIVE_MINOR_NO_STOPPER).and(contract_below("5C")))
+        .for_each_suit(SuitRole::PartnerLast)
+        .bid(5, SUIT)
+        .when(|_| always())
+        .to_play(Goal::AnyGame)
+        .contested()
+}
+
 /// Partner's suit, a jump: 5-7 with four or more, pre-emptive
 #[must_use]
 pub fn competitive_jump_raise(params: &Params) -> SuitedNode {
@@ -546,7 +601,9 @@ pub fn competitive_jump_raise(params: &Params) -> SuitedNode {
         .notes(format!("{} HCP with four or more of partner's suit: a jump, pre-emptive.", params.jump_raise))
         // Over a contract below 2♠ (2026-12-17: d* can lower the price
         // enough to offer a jump to the four level, which no hand makes).
-        .available(shared().and(contract_below("2S")))
+        // Not the responder's jump in opener's minor (2026-12-18): that's
+        // game values without a stopper ([`competitive_minor_no_stopper`]).
+        .available(shared().and(contract_below("2S")).and(!responding().and(opening_bid("1C").or(opening_bid("1D")))))
         .for_each_suit(SuitRole::PartnerLast)
         .bid_jump(1, SUIT)
         .when(|ours| all(vec![at_least(ours, 4), fit(ours)]))
@@ -1004,8 +1061,9 @@ fn reopening() -> Available {
         // answers aren't written over two suits.
         .and(balancing().and(bid_count(2)).and(!complex()).or(line("1x 1y P 2y")).or(line("1x P P 1y")).or(line("1x P P 2y")))
         .and(!has_acted(Who::Partner))
-        // Our weak two too (2♥ (2♠) P (P) ?), priced by d* like the rest.
-        .and(opening_level(1).or(weak_two()))
+        // Not our weak two (2026-12-18: no reopening there; its answers
+        // aren't written opposite a 6-11 hand).
+        .and(opening_level(1))
         .and(contract_at_most(2))
 }
 
@@ -1108,6 +1166,7 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
         cue_bidder_notrump().into(),
         cue_bidder_minor_game().into(),
         cue_bidder_my_major().into(),
+        competitive_minor_no_stopper().into(),
         reopening_double(params).into(),
         reopening_own_suit(params).into(),
         reopening_new_suit(params).into(),
@@ -1124,6 +1183,7 @@ pub fn discriminators() -> Vec<Discriminator> {
     let mut shared = vec![CUE_RAISE, COMPETITIVE_JUMP_RAISE, COMPETITIVE_RAISE, COMPETITIVE_NEW_SUIT, WEAK_TWO_PENALTY_DOUBLE];
     shared.extend(NOTRUMPS);
     shared.push(NEGATIVE_DOUBLE);
+    shared.push(COMPETITIVE_MINOR_NO_STOPPER);
 
     let mut discriminators = vec![
         Discriminator::in_order(&[REOPENING_OWN_SUIT, REOPENING_NEW_SUIT, REOPENING_DOUBLE, REOPENING_NOTRUMP])

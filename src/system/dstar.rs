@@ -4,8 +4,9 @@
 //! Each seat's **d** is how far its shown total points sit from an even
 //! share of the deck (10), read from its shown range [min, max]:
 //! d = (min + max + c) / 3 - 10, where c is whichever of min and max is
-//! closer to 10.  A range wider than 14 (1♦ P 1♥, 1♦ X) counts as min to
-//! min + 10.  A seat that hasn't had a turn has d = 0; a pass has had one
+//! closer to 10.  A bid or double whose range is wider than 14 (1♦ P 1♥,
+//! 1♦ X) counts as min to min + 10; a pass is always read as shown (strong
+//! hands shouldn't pass, so its maximum is real).  A seat that hasn't had a turn has d = 0; a pass has had one
 //! (a pass of 0-11 gives -2.67).
 //!
 //! My own d is exact and private: d_me = my TP - 10.  What's left for
@@ -33,10 +34,17 @@ pub const WIDEST: u8 = 14;
 /// What a wide range counts as above its minimum
 pub const WIDE_AS: u8 = 10;
 
-/// A seat's d from its shown total points range
+/// A seat's d from its shown total points range, after a bid or double
 #[must_use]
-pub fn d_of((min, max): (u8, u8)) -> f32 {
-    let max = if max.saturating_sub(min) > WIDEST { min + WIDE_AS } else { max };
+pub fn d_of(range: (u8, u8)) -> f32 {
+    d_read(range, true)
+}
+
+/// A seat's d: `cap` for a bid or double, whose wide range counts as min to
+/// min + [`WIDE_AS`]; a pass's range is read as shown
+#[must_use]
+pub fn d_read((min, max): (u8, u8), cap: bool) -> f32 {
+    let max = if cap && max.saturating_sub(min) > WIDEST { min + WIDE_AS } else { max };
     let (low, high) = (f32::from(min), f32::from(max));
     let closer = if (low - EVEN).abs() <= (high - EVEN).abs() { low } else { high };
     (low + high + closer) / 3.0 - EVEN
@@ -48,6 +56,8 @@ pub fn d_of((min, max): (u8, u8)) -> f32 {
 pub struct DStar {
     /// Shown TP ranges, by [`Who`] order; mine is ignored (d_me is private)
     pub ranges: [Option<(u8, u8)>; 4],
+    /// Whether each seat's latest call was a pass (read as shown, uncapped)
+    pub passed: [bool; 4],
 }
 
 /// Who order, as [`DStar::ranges`] holds the seats
@@ -57,19 +67,29 @@ impl DStar {
     /// From each seat's shown range, `None` for a seat yet to call
     #[must_use]
     pub const fn new(ranges: [Option<(u8, u8)>; 4]) -> Self {
-        Self { ranges }
+        Self { ranges, passed: [false; 4] }
+    }
+
+    /// Marks which seats' latest call was a pass (their ranges read as shown)
+    #[must_use]
+    pub const fn with_passes(mut self, passed: [bool; 4]) -> Self {
+        self.passed = passed;
+        self
     }
 
     /// From what the auction has shown
     #[must_use]
     pub fn of(view: &AuctionView<'_>) -> Self {
-        Self::new(SEATS.map(|who| if view.has_called(who) { Some(view.ranges(who).map_or((0, 0), |(points, _)| points)) } else { None }))
+        Self {
+            passed: SEATS.map(|who| view.latest_call(who) == Some(contract_bridge::auction::Call::Pass)),
+            ..Self::new(SEATS.map(|who| if view.has_called(who) { Some(view.ranges(who).map_or((0, 0), |(points, _)| points)) } else { None }))
+        }
     }
 
     /// A seat's d: 0 before its first turn
     #[must_use]
     pub fn d(&self, who: Who) -> f32 {
-        self.ranges[index(who)].map_or(0.0, d_of)
+        self.ranges[index(who)].map_or(0.0, |range| d_read(range, !self.passed[index(who)]))
     }
 
     /// Whether partner has had a turn (bid or pass)
@@ -139,24 +159,50 @@ pub const INDEXES: [Index; 3] = [
 /// d* at the overcalling index, 1♦ ?
 pub const OVERCALL_INDEX: f32 = -2.5;
 /// d* at the competitive support index, 1♦ (1♥) ?: the compiled overcall
-/// shows 8-16 (d +0.67), not the 11-17 (+3) of the design notes' 1.75
-pub const SUPPORT_INDEX: f32 = 2.33;
+/// shows 8-17 (d +1), not the 11-17 (+3) of the design notes' 1.75
+pub const SUPPORT_INDEX: f32 = 2.25;
 /// d* at the opener's rebid index, 1♦ (1♥) P (P) ?, for a 12 TP opener:
-/// compiled, partner's pass shows 0-29 and RHO's 0-15 (both wide, -3.33),
-/// so -1.33 rather than the design notes' -3.5
-pub const REOPENING_INDEX: f32 = -1.33;
+/// compiled, the overcall shows 8-17 (+1, not 11-17's +3), partner's pass
+/// 0-11 and RHO's 0-15 (0, not 0-14's -0.67), so -2.83 rather than the
+/// design notes' -3.5
+pub const REOPENING_INDEX: f32 = -2.83;
 
-/// The index hand for a stage, if d* prices it
+/// The advancer's own index (agreed 2026-12-18): competitive support
+/// opposite an overcall, 1♦ (1♥) P ?, so the advancer's raises and new
+/// suits cost what they're written at there, not 3 more than the responder's
+pub const ADVANCER: Index = Index { stage: Stage::CompetitiveSupport, auction: "1D 1H P", d_me: 0.0, value: ADVANCER_INDEX };
+
+/// d* at the advancer's index, 1♦ (1♥) P ?: opener 12-21 (+5), the
+/// overcall 8-17 (+1), responder's pass 0-11 (-2.67)
+pub const ADVANCER_INDEX: f32 = -0.67;
+
+/// The index hand for a stage, if d* prices it; the advancer has its own
 #[must_use]
-pub fn index_for(stage: Stage) -> Option<&'static Index> {
+pub fn index_for(stage: Stage, advancer: bool) -> Option<&'static Index> {
+    if advancer && stage == Stage::CompetitiveSupport {
+        return Some(&ADVANCER);
+    }
     INDEXES.iter().find(|index| index.stage == stage)
+}
+
+/// Whether the seat about to call is the advancer: the other side called
+/// first, and partner made our side's first call
+#[must_use]
+pub fn advancing(auction: &[contract_bridge::auction::Call]) -> bool {
+    let actor = auction.len() % 4;
+    let mut calls = auction.iter().enumerate().filter(|(_, call)| **call != contract_bridge::auction::Call::Pass).map(|(index, _)| index % 4);
+    let Some(first) = calls.next() else { return false };
+    if first == actor || first == (actor + 2) % 4 {
+        return false;
+    }
+    core::iter::once(first).chain(calls).find(|seat| *seat == actor || *seat == (actor + 2) % 4) == Some((actor + 2) % 4)
 }
 
 /// How far a requirement moves here against its stage's index hand: minus
 /// the change in d* at the index's reference d_me, rounded (one for one)
 #[must_use]
 pub fn threshold_shift(view: &AuctionView<'_>) -> i16 {
-    let Some(index) = index_for(view.stage()) else { return 0 };
+    let Some(index) = index_for(view.stage(), view.role == super::view::Role::Advancer) else { return 0 };
     shift_against(&DStar::of(view), index)
 }
 
