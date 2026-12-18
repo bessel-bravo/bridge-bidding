@@ -197,6 +197,8 @@ fn game_forced_without_a_fit_shows_stoppers() {
     assert_eq!(choose("1D P 1H P 2NT P", "32.AKJ432.32.432"), "3♥");
     assert_eq!(choose("1D P 1H P 2NT P", "32.KJ32.Q32.K432"), "3♦");
     assert_eq!(choose("1D P 1H P 2NT P", "A2.KJ32.Q32.5432"), "3NT");
+    // After a 2/1, five of a new minor and five of mine: the new minor.
+    assert_eq!(choose("1H P 2D P 2NT P", "2.32.AKJ32.KQJ32"), "3♣");
     // After a failed new minor: the same.
     assert_eq!(choose("1C P 1H P 1NT P 2D P 2NT P", "2.AKJ32.AQ3.5432"), "3♣"); // singleton spade
 }

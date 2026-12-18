@@ -6,7 +6,8 @@
 //! - 1m-1y-2NT (18+);
 //! - the semi-balanced 2NT over fourth suit forcing;
 //! - the 2NT answering new minor forcing;
-//! - opener's new suit at the 2 level after a 2/1.
+//! - opener's new suit at the 2 level after a 2/1;
+//! - opener's 2NT over Walsh's game-forcing 2M.
 //!
 //! Responder then, the first that applies:
 //!
@@ -14,12 +15,14 @@
 //!    minor forcing at the 3 level where it's on.
 //! 2. Six of my major: 3 of it. Opener raises with a fit, bids 3NT with the
 //!    other suits covered, and otherwise 4 of my major.
-//! 3. A suspect major stopped, with another not: show the stopper (the
+//! 3. After a 2/1, five of a new suit and five of my first: the new suit at
+//!    the 3 level.
+//! 4. A suspect major stopped, with another not: show the stopper (the
 //!    generic `notrump game: show a stopper`).
-//! 4. No stopper: 3 of opener's minor, or of my minor when opener opened a
+//! 5. No stopper: 3 of opener's minor, or of my minor when opener opened a
 //!    major. Opener bids 3NT with a stopper, otherwise 4m (the generic
 //!    games).
-//! 5. 3NT (the generic notrump game).
+//! 6. 3NT (the generic notrump game).
 //!
 //! "Control" in the agreement means a stopper: a singleton or void is bad
 //! for 3NT. A suit bid with four or more counts as stopped.
@@ -32,7 +35,7 @@ use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::shape;
 use contract_bridge::Strain;
 use crate::blocks::constructive::notrump_games::FSF_NOTRUMP;
-use crate::blocks::constructive::two_over_one::{TWO_ONE_CONFIRM_THE_FIT, TWO_ONE_SECOND_SUIT, TWO_ONE_TWO_NT};
+use crate::blocks::constructive::two_over_one::{TWO_ONE_CONFIRM_THE_FIT, TWO_ONE_SECOND_SUIT, TWO_ONE_TWO_NT, TWO_ONE_WAITING_TWO_NT};
 use crate::blocks::games::notrump_safe;
 use crate::abstractions::vocabulary::stopper;
 use crate::constraint::{Pred, all, never, not};
@@ -47,6 +50,8 @@ pub const DEVELOP_SIX_CARD_MAJOR: &str = "game forced: six-card major";
 pub const DEVELOP_NO_STOPPER: &str = "game forced: no stopper";
 /// The node 'no stopper: 4m'
 pub const DEVELOP_NO_STOPPER_FOUR_M: &str = "game forced: no stopper either, 4m";
+/// The node 'game forced: five-five'
+pub const DEVELOP_FIVE_FIVE: &str = "game forced: five-five";
 /// The node 'six-card major: no fit, no stopper'
 pub const DEVELOP_SIX_NO_FIT: &str = "six-card major: no fit, no stopper";
 
@@ -82,6 +87,27 @@ pub fn six_card_major() -> SuitedNode {
         .bid(3, SUIT)
         // My first suit: a later one may be artificial (the fourth suit).
         .when_seen(|view, suit, _| if view.own_suits.first() == Some(&suit) { at_least(suit, 6) } else { never() })
+        .forcing(Forcing::Game)
+}
+
+/// A new suit at the 3 level: five of it and five of my first suit
+#[must_use]
+pub fn five_five() -> SuitedNode {
+    GenericNode::new(DEVELOP_FIVE_FIVE)
+        .stage(Stage::Continuation)
+        .notes("Game forced, no fit yet: five of a new suit as well as five of my first, at the 3 level.")
+        // After a 2/1 only: over 1m-1M-2NT the 3-level minor is new minor
+        // forcing, and after the fourth suit nothing is new.
+        .available(after(Role::Responder, &[TWO_ONE_TWO_NT, TWO_ONE_SECOND_SUIT]).and(game_forced()))
+        .for_each_suit(SuitRole::Unbid)
+        // A minor: a 2/1 responder with five spades bid 1♠ first.
+        .within(SuitRole::Minor)
+        .within(SuitRole::CheapestAt(3))
+        .bid_cheapest(SUIT)
+        .when_seen(|view, suit, _| match view.own_suits.first() {
+            Some(first) => all(vec![at_least(suit, 5), at_least(*first, 5)]),
+            None => never(),
+        })
         .forcing(Forcing::Game)
 }
 
@@ -244,6 +270,7 @@ pub fn nodes() -> Vec<GenericNode> {
         six_no_fit().into(),
         no_stopper().into(),
         no_stopper_four_m().into(),
+        five_five().into(),
         walsh_game_force().into(),
         walsh_fit().into(),
         walsh_other_major().into(),
@@ -257,8 +284,9 @@ pub fn nodes() -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::in_order(&[TWO_ONE_CONFIRM_THE_FIT, NEW_MINOR_FORCING, DEVELOP_SIX_CARD_MAJOR, DEVELOP_NO_STOPPER])
+        Discriminator::in_order(&[TWO_ONE_CONFIRM_THE_FIT, NEW_MINOR_FORCING, DEVELOP_SIX_CARD_MAJOR, DEVELOP_FIVE_FIVE, DEVELOP_NO_STOPPER])
             .named("game forced: a fit, new minor, six cards, then stoppers"),
+        Discriminator::prefer("2/1: five-five before waiting", &[DEVELOP_FIVE_FIVE], &[TWO_ONE_WAITING_TWO_NT]),
         Discriminator::in_order(&[WALSH_FIT, WALSH_OTHER_MAJOR, WALSH_NOTRUMP, WALSH_DIAMONDS, WALSH_NO_STOPPER])
             .named("Walsh GF: a fit, the other major, balanced, diamonds, then no stopper"),
     ]
