@@ -75,8 +75,6 @@ pub const NO_STOPPER_FOUR_M: &str = "no stopper: 4m";
 pub const ONE_M_ONE_Y_ONE_NT_TWO_NT: &str = "1m-1y-1NT: 2NT";
 /// The node 'fourth suit forcing'
 pub const FOURTH_SUIT_FORCING: &str = "fourth suit forcing";
-/// The node 'FSF: three-card support'
-pub const FSF_THREE_CARD_SUPPORT: &str = "FSF: three-card support";
 /// The node 'FSF: notrump'
 pub const FSF_NOTRUMP: &str = "FSF: notrump";
 /// The node 'FSF: rebid the minor'
@@ -362,18 +360,6 @@ fn after_fourth_suit() -> Available {
     after(Role::Opener, &[FOURTH_SUIT_FORCING])
 }
 
-/// Over the fourth suit: three of partner's major, cheapest
-#[must_use]
-pub fn fourth_suit_support() -> SuitedNode {
-    GenericNode::new(FSF_THREE_CARD_SUPPORT)
-        .stage(Stage::Continuation)
-        .notes("Three cards in partner's major.")
-        .available(after_fourth_suit())
-        .for_each_suit(SuitRole::PartnerFirst)
-        .bid_cheapest(SUIT)
-        .when(|suit| at_least(suit, 3))
-}
-
 /// Over the fourth suit: 2NT, a semi-balanced minimum without support
 ///
 /// A minimum (2026-12-12), and semi-balanced as before 2026-12-12: a
@@ -395,16 +381,21 @@ pub fn fourth_suit_notrump(bands: &Bands) -> FixedNode {
         .artificial()
 }
 
-/// Over the fourth suit: neither, so rebid the opening minor
+/// Over the fourth suit: no stopper in it, so rebid the opening minor
+///
+/// With a stopper and not a semi-balanced minimum, 3NT (the generic notrump
+/// game).  Three cards in partner's major are no longer shown here
+/// (2026-12-18: a 4-3 fit is a poor game).
 #[must_use]
-pub fn fourth_suit_minor() -> SuitedNode {
+pub fn fourth_suit_minor() -> SuitedNode<[Suit; 2]> {
     GenericNode::new(FSF_REBID_THE_MINOR)
         .stage(Stage::Continuation)
-        .notes("Neither support nor a stopper.")
+        .notes("No stopper in the fourth suit: 3 of the opened minor. With one, 3NT.")
         .available(after_fourth_suit())
         .for_each_suit(SuitRole::OpeningSuit)
+        .with_suit(SuitRole::PartnerLast)
         .bid_cheapest(SUIT)
-        .when(|_| always())
+        .when(|[_, fourth]| not(stopper(fourth)))
 }
 
 /// 2NT over opener's minimum rebid: 11-12 without a known fit, inviting
@@ -571,7 +562,6 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         no_stopper_escape().into(),
         notrump_invite(&bands).into(),
         fourth_suit_forcing(&bands).into(),
-        fourth_suit_support().into(),
         fourth_suit_notrump(&bands).into(),
         fourth_suit_minor().into(),
         preference(&bands).into(),
@@ -607,8 +597,7 @@ pub fn discriminators() -> Vec<Discriminator> {
             ONE_M_ONE_Y_ONE_NT_TWO_NT,
         ])
         .named("1m-1y-1NT invitations: the major, then the minor, then the 2NT catch-all"),
-        Discriminator::in_order(&[FSF_THREE_CARD_SUPPORT, FSF_NOTRUMP, FSF_REBID_THE_MINOR])
-            .named("FSF: support, then a semi-balanced minimum, then the minor"),
+        Discriminator::prefer("FSF: a semi-balanced minimum before the minor", &[FSF_NOTRUMP], &[FSF_REBID_THE_MINOR]),
         Discriminator::prefer("11-12 over a minimum rebid: the fit first", &[INVITE_IN_A_FIT], &[ONE_M_ONE_Y_REBID_TWO_NT]),
         Discriminator::in_order(&[
             INVITE_IN_A_FIT,

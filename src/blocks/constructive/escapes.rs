@@ -73,6 +73,9 @@ pub fn escape_to_six() -> SuitedNode<[Suit; 2]> {
         .available(after_a_part_score().and(!our_suits_at_least(3)).and(!partner_escaped()))
         .for_each_suit(SuitRole::Unbid)
         .within(SuitRole::CheapestAtMost(2))
+        // Not spades: a weak hand with six bids 1♠ first (since Walsh's 1♦
+        // became game forcing, 2026-12-18, no weak hand hides them).
+        .within(SuitRole::Except(Suit::Spades))
         .with_suit(SuitRole::PartnerLast)
         .bid_cheapest(SUIT)
         .discriminate_suits(vec![SuitDiscriminator::cheapest()])

@@ -41,7 +41,10 @@ fn after_one_notrump_responder_invites_by_shape() {
 fn fourth_suit_forcing_is_game_forcing() {
     assert_eq!(choose("1D P 1H P 2C P", "K32.AJ32.K2.Q432"), "2♠");
     assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.K3.Q8432.A432"), "2NT"); // 13, a minimum
-    assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.3.KQ832.AJ432"), "3♦"); // better: the minor
+    // Changed 2026-12-18: the minor denies a stopper in the fourth suit;
+    // with one, 3NT.
+    assert_eq!(choose("1D P 1H P 2C P 2S P", "A2.3.KQ832.AJ432"), "3NT"); // ♠A
+    assert_eq!(choose("1D P 1H P 2C P 2S P", "32.A.KQ832.AJ432"), "3♦"); // no ♠ stopper
 }
 
 /// The 2-over-1 rebids: a major fit, six cards, 5-5, a 5-4, then 2NT
@@ -174,4 +177,38 @@ fn book_three_notrumps_are_marked() {
     expected.sort_unstable();
     assert_eq!(book, expected);
     assert!(!book.contains(&NOTRUMP_GAME));
+}
+
+/// Game forced with no fit, the shared development (agreed 2026-12-18): a
+/// fit, a six-card major, then 3NT with the suspect major stopped, or 3 of
+/// the minor (opener's, or mine when opener opened a major) without
+#[test]
+fn game_forced_without_a_fit_shows_stoppers() {
+    // 1♥-2♣-2NT: 3♣ without a spade stopper, 3NT with one, 3♥ with a fit.
+    assert_eq!(choose("1H P 2C P 2NT P", "32.K2.AQ3.KQJ432"), "3♣");
+    assert_eq!(choose("1H P 2C P 2NT P", "A2.32.K32.KQJ432"), "3NT");
+    assert_eq!(choose("1H P 2C P 2NT P", "32.K32.AQ.KQJ432"), "3♥");
+    // Opener over 3♣: 3NT with the stopper, else back to clubs.
+    assert_eq!(choose("1H P 2C P 2NT P 3C P", "A32.KQ432.Q32.32"), "3NT");
+    assert_eq!(choose("1H P 2C P 2NT P 3C P", "432.AKJ32.Q32.Q2"), "4♣");
+    // 1♦-1♥-2NT: six hearts, then opener's minor without a spade stopper.
+    assert_eq!(choose("1D P 1H P 2NT P", "32.AKJ432.32.432"), "3♥");
+    assert_eq!(choose("1D P 1H P 2NT P", "32.KJ32.Q32.K432"), "3♦");
+    assert_eq!(choose("1D P 1H P 2NT P", "A2.KJ32.Q32.5432"), "3NT");
+    // After a failed new minor: the same.
+    assert_eq!(choose("1C P 1H P 1NT P 2D P 2NT P", "2.AKJ32.AQ3.5432"), "3♣"); // singleton spade
+}
+
+/// Walsh: after 1♣-1♦ (game values with a major) and opener's 1NT or 2♣,
+/// responder's 2M is game forcing; opener shows a fit, the other major, 2NT
+/// balanced, four diamonds, or 3♣ without a stopper (agreed 2026-12-18)
+#[test]
+fn walsh_game_forcing_major() {
+    assert_eq!(choose("1C P 1D P 1NT P", "32.AQ32.KQ32.K32"), "2♥");
+    assert_eq!(choose("1C P 1D P 1NT P 2H P", "K32.KJ32.Q2.A432"), "3♥"); // four hearts
+    assert_eq!(choose("1C P 1D P 1NT P 2H P", "KJ32.K32.Q2.A432"), "2♠"); // four spades
+    assert_eq!(choose("1C P 1D P 1NT P 2H P", "K32.K32.Q32.AJ32"), "2NT");
+    assert_eq!(choose("1C P 1D P 2C P 2S P", "2.A32.Q2.KQJ5432"), "3NT"); // hearts stopped
+    assert_eq!(choose("1C P 1D P 2C P 2S P", "2.432.Q2.AKQJ432"), "3♣"); // no heart stopper
+    assert_eq!(choose("1C P 1D P 2C P 2S P", "2.32.KQ32.AQJ432"), "3♦"); // four diamonds
 }

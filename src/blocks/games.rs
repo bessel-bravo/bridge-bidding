@@ -205,9 +205,12 @@ pub fn show_stopper() -> SuitedNode {
         // auction, so partner knows game is on (2026-12-14).
         .available(game_forced().and(our_auction()).and(has_bid(Who::Me)).and(!interfered()).and(!competitive()).and(after_natural()).and(!contract_below("2C")).and(contract_below("3NT")))
         .for_each_suit(SuitRole::Major)
+        // Below 3NT: a 4-level major passes it.
+        .within(SuitRole::CheapestAtMost(3))
         .bid_cheapest(SUIT)
         .when_seen(|view, suit, _| {
-            if view.proves(Who::Partner, &stopper(suit)) {
+            // Not a suit partner stops, nor one I've bid (4+: covered).
+            if view.proves(Who::Partner, &stopper(suit)) || view.own_suits.contains(&suit) {
                 return crate::constraint::never();
             }
             all(vec![game_values(), stopper(suit), not(notrump_safe(view))])
