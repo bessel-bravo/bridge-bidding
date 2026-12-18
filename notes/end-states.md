@@ -10,7 +10,7 @@ Every bidding line ends in a generic end-state node:
 - **notrump game**: 3NT, including the "show a stopper" bid and the 4m fallback;
 - **minor game**: 5m;
 - **slams**: the slam nodes, quantitative 4NT and 5NT, and key cards;
-- **cue bids**: control bids, which don't exist yet.
+- **cue bids**: 4-level control bids with a major agreed and 28+ proven (`slam.rs`).
 
 A hard-coded line should get partners to a state, such as fit agreed, game forced, or no fit found, and then hand over to the generic nodes. It shouldn't carry its own copy of the game or slam bids. Where an existing line can feed a generic node, it should.
 
@@ -20,7 +20,7 @@ Built: the shared development (`src/blocks/constructive/development.rs`), Walsh'
 
 ## Drury: hand over once the fit is confirmed
 
-The Drury responses (`passed_hand.rs`) are hard-coded through to game. Once the fit is confirmed, both hands should reach the generic major game, and the cue-bid nodes once they exist.
+The Drury responses (`passed_hand.rs`) set the level, then the generic major game takes over. Cue bids weren't offered over Drury 2♣/2♦, since they're forcing; they are now (2026-12-18).
 
 - Example: South held 19 HCP, could prove 29+ and wanted to cue bid, but the Drury lines offered no way to do it.
 
