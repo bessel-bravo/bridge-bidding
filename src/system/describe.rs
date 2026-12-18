@@ -329,9 +329,11 @@ fn lines_at(eligible: &Pred, band: &StateSet, hands: &StateSet, others: &[(Call,
             }
         }
         not_bid.sort_by_key(call_order);
+        // Exact on the hands that can be here: those some call takes.
+        let reachable = others.iter().fold(hands.clone(), |so_far, (_, set)| so_far.or(set));
         let exact = |cards: &Pred, other: &Pred, decided: &Pred, not_bid: &[Call]| {
             let taken = others.iter().filter(|(call, _)| not_bid.contains(call)).fold(universe.none(), |so_far, (_, set)| so_far.or(set));
-            all(vec![cards.clone(), other.clone(), decided.clone()]).within(universe, band).minus(&taken) == selected
+            all(vec![cards.clone(), other.clone(), decided.clone()]).within(universe, band).minus(&taken).and(&reachable) == selected
         };
         let mut decided = conj(decided);
         if !exact(&cards, &other, &decided, &not_bid) {
@@ -360,7 +362,7 @@ fn present(pred: Pred) -> Option<Pred> {
 fn tidy(pred: Pred) -> Pred {
     let join = |parts: Vec<Pred>, and: bool| {
         let mut out: Vec<Pred> = Vec::new();
-        for part in parts.into_iter().map(tidy) {
+        for part in parts.into_iter().map(tidy).map(complement_leaf) {
             let merged = match &part {
                 Pred::Classes { abstraction, classes, .. } => out.iter_mut().find_map(|seen| match seen {
                     Pred::Classes { abstraction: other, classes: existing, label } if other.name == abstraction.name => {
@@ -423,6 +425,21 @@ fn tidy(pred: Pred) -> Pred {
             if parts.len() == 1 { parts.into_iter().next().unwrap_or_else(always) } else { any(parts) }
         }
         Pred::Not(inner) => not(tidy(*inner)),
+        other => other,
+    }
+}
+
+/// "not (♠ 5+)" as the classes left over, "♠ 0-4", so it can join others
+fn complement_leaf(pred: Pred) -> Pred {
+    match pred {
+        Pred::Not(inner) => match *inner {
+            Pred::Classes { abstraction, classes, .. } => {
+                let rest: Vec<usize> = (0..abstraction.classes.len()).filter(|class| !classes.contains(class)).collect();
+                let label = render_classes(&abstraction, &rest).unwrap_or_else(|| format!("{} {rest:?}", abstraction.name));
+                Pred::Classes { abstraction, classes: rest, label }
+            }
+            inner => not(inner),
+        },
         other => other,
     }
 }
