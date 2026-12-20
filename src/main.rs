@@ -28,6 +28,7 @@ use std::error::Error;
 use std::process::ExitCode;
 use bridge_bidding::system::compile::UNAUTHORED_PASS;
 
+mod double_dummy;
 mod practice;
 
 const USAGE: &str = "\

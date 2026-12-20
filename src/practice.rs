@@ -2,10 +2,11 @@
 //!
 //! The screen shows, top to bottom: the deal's header, my hand (or all four
 //! once the bidding is over), a table per player of what their calls have
-//! proved publicly, the auction, what was said about the latest call, and
-//! the prompt.  Every call redraws it, so the prompt stays in one place.
+//! proved publicly, the auction, what was said about the latest call, the
+//! result once the bidding is over (the contract's score and what makes
+//! double dummy), and the prompt.  Every call redraws it, so the prompt stays in one place.
 
-use crate::{Loaded, auction_table, outcome, parse_typed_call};
+use crate::{Loaded, auction_table, double_dummy, parse_typed_call};
 use bridge_bidding::abstractions::state::{HandState, MAX_HCP, MAX_POINTS, Summary};
 use bridge_bidding::board::Board;
 use bridge_bidding::system::compile::UNAUTHORED_PASS;
@@ -47,6 +48,8 @@ struct Deal<'a> {
     revealed: bool,
     /// What was said about the latest call
     feedback: Vec<String>,
+    /// Once the bidding is over: the contract's score and what makes
+    result: Vec<String>,
 }
 
 /// Bid as South against the system: North follows it, and East and West do
@@ -66,7 +69,7 @@ pub fn practice(seed: Option<&str>, silent: bool) -> Result<ExitCode, Box<dyn Er
         let dealer = Seat::ALL[(number - 1) % 4];
         let board = Board::new(dealer, AbsoluteVulnerability::NONE, full_deal(&mut rng));
         let header = format!("Practice as South (seed {seed}): partner bids the system; {opponents}.  Deal {number}, {dealer} deals.");
-        let mut deal = Deal { loaded: &loaded, header, board, shown: 0, revealed: false, feedback: vec!["help lists the commands".to_owned()] };
+        let mut deal = Deal { loaded: &loaded, header, board, shown: 0, revealed: false, feedback: vec!["help lists the commands".to_owned()], result: Vec::new() };
         let state = HandState::of(deal.board.deal[Seat::South])?;
 
         while let Some(seat) = deal.board.to_act() {
@@ -120,7 +123,7 @@ pub fn practice(seed: Option<&str>, silent: bool) -> Result<ExitCode, Box<dyn Er
         // The bidding is over: reveal, then the next deal or a walk through.
         deal.revealed = true;
         deal.shown = deal.board.auction.len();
-        deal.feedback.push(outcome(&deal.board));
+        deal.result = double_dummy::result(&deal.board);
         loop {
             deal.draw("Enter for the next deal, explain to walk through the bidding, q to quit: ")?;
             let Some(line) = input.next().transpose()? else { return Ok(summary(asked, matched)) };
@@ -171,7 +174,7 @@ impl Deal<'_> {
             }
         }
         self.shown = calls.len();
-        self.feedback = vec![outcome(&self.board)];
+        self.feedback.clear();
         Ok(true)
     }
 
@@ -234,9 +237,17 @@ impl Deal<'_> {
         for line in auction.lines() {
             out.push_str(&format!("  {line}\n"));
         }
-        out.push('\n');
-        for line in &self.feedback {
-            out.push_str(&format!("  {line}\n"));
+        // The result waits for the whole auction, so a walk through it isn't
+        // crowded.
+        let over = self.shown == self.board.auction.len();
+        for lines in [&self.feedback, &self.result].into_iter().take(if over { 2 } else { 1 }) {
+            if !lines.is_empty() {
+                out.push('\n');
+            }
+            for line in lines {
+                out.push_str(format!("  {line}").trim_end());
+                out.push('\n');
+            }
         }
         out.push('\n');
         out.push_str(prompt);

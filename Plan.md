@@ -83,7 +83,7 @@ Rationale: pons is a strong, research-grade bot (about 116k lines of Rust, about
 
 - `Auction` carries no dealer and no vulnerability. We need a `Board` (or similar) wrapper: dealer + vulnerability + deal + auction. Seat-to-act is derived from dealer + `auction.len()`.
 - No PBN file or LIN parser, only PBN deal and hand strings. A minimal PBN tag-pair reader (`[Dealer "N"]`, `[Vulnerable "NS"]`, `[Deal "..."]`, `[Auction "N"]` + calls) is an early task. LIN (BBO) can come later.
-- Double dummy is not in this crate. Options when needed: `ddss` / `dds-bridge` (FFI to C++ DDS, needs a C++ toolchain) or `pons-dds` (pure-Rust port, slower).
+- Double dummy is not in this crate. We use `pons-dds` (a pure-Rust port of DDS, no C++ toolchain) to show what makes at the end of a practice deal (`src/double_dummy.rs`). For bulk solving, `ddss` (FFI to C++ DDS) is faster.
 
 ## 4. Lessons from pons worth stealing (ideas, not code)
 

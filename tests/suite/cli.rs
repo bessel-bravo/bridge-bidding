@@ -214,6 +214,8 @@ fn practice_marks_misses_and_shows_proofs() {
     assert!(text.contains("explain"), "{text}"); // help, and the end-of-deal prompt
     assert!(text.contains("✓ 2♠"), "{text}");
     assert!(text.contains("Contract: 2♠ by S"), "{text}");
+    assert!(text.contains("Makes double dummy, by declarer:"), "{text}");
+    assert!(text.contains("IMPs vs par"), "{text}");
     assert!(text.contains("Call 1 of 10: N P"), "{text}");
     assert!(text.contains("Enter for the next deal, explain to walk through the bidding, q to quit"), "{text}");
     assert!(text.contains("1 of 2 calls matched the system."), "{text}");

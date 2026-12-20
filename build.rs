@@ -3,14 +3,14 @@
 //!
 //! A system is mostly code (availability tests, bindings, discriminators are
 //! closures), so no data hash of it sees every change: the library's source
-//! does.  The CLI (`main.rs`, `practice.rs`) and the tests are left out, so
+//! does.  The CLI (`main.rs`, `practice.rs`, `double_dummy.rs`) and the tests are left out, so
 //! editing them keeps the cache.
 
 use std::hash::{DefaultHasher, Hasher};
 use std::path::{Path, PathBuf};
 
 /// Files the cache doesn't depend on
-const LEFT_OUT: [&str; 2] = ["src/main.rs", "src/practice.rs"];
+const LEFT_OUT: [&str; 3] = ["src/main.rs", "src/practice.rs", "src/double_dummy.rs"];
 
 fn files(dir: &Path, found: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
