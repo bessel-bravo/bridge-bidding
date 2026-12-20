@@ -21,7 +21,7 @@ use std::io::{BufReader, BufWriter, Write};
 use std::path::PathBuf;
 
 /// Bumped whenever what's stored changes shape
-const SCHEMA: u32 = 4;
+const SCHEMA: u32 = 5;
 
 /// Whether the cache is on: `BRIDGE_NO_CACHE` set to anything but 0 turns it off
 fn enabled() -> bool {
@@ -76,6 +76,10 @@ pub fn compiled_and_checked(name: &str, authored: &Authored, universe: &Universe
     // A cache that can't be written only costs the next run time.
     if write(&path, &key, &made).is_ok() {
         prune(&path, &prefix);
+        // Read back, equal sets and predicates are one: much smaller.
+        if let Some(found) = read(&path, &key) {
+            return found;
+        }
     }
     made
 }
@@ -98,7 +102,7 @@ fn read(path: &PathBuf, key: &str) -> Option<(Compiled, Analysis)> {
     if stored != key {
         return None;
     }
-    let stored: pool::Stored = bincode::deserialize_from(&mut reader).ok()?;
+    let stored = pool::Stored::read_from(&mut reader).ok()?;
     pool::read(stored).ok()
 }
 
@@ -110,7 +114,7 @@ fn write(path: &PathBuf, key: &str, made: &(Compiled, Analysis)) -> Result<(), B
     let partial = directory.join(format!(".{}.{}", std::process::id(), path.file_name().ok_or("no name")?.to_string_lossy()));
     let mut writer = BufWriter::with_capacity(1 << 20, std::fs::File::create(&partial)?);
     bincode::serialize_into(&mut writer, key)?;
-    bincode::serialize_into(&mut writer, &stored)?;
+    stored.write_to(&mut writer)?;
     writer.flush()?;
     drop(writer);
     std::fs::rename(&partial, path)?;
@@ -125,11 +129,13 @@ fn write(path: &PathBuf, key: &str, made: &(Compiled, Analysis)) -> Result<(), B
 /// their place in the pool; while reading, from it.
 pub(crate) mod pool {
     use crate::abstractions::state::StateSet;
-    use crate::abstractions::state::pool::Stored as StoredSet;
+    use crate::abstractions::state::pool::Packed;
     use crate::constraint::{Node, Pred};
     use bincode::Options as _;
     use std::cell::RefCell;
     use std::collections::HashMap;
+    use std::io::{Read, Write};
+    use std::sync::Arc;
 
     /// Variable-length integers: small numbers take a byte
     fn options() -> impl bincode::Options {
@@ -138,8 +144,11 @@ pub(crate) mod pool {
 
     #[derive(Default)]
     struct Writing {
-        sets: HashMap<StateSet, u32>,
-        set_pool: Vec<StoredSet>,
+        /// Each set, by its bytes
+        sets: HashMap<(u32, Vec<u8>), u32>,
+        set_bytes: Vec<u8>,
+        /// Each set's words and the length of its bytes, in pool order
+        set_sizes: Vec<(u32, u32)>,
         /// Each predicate node, by its bytes
         preds: HashMap<Vec<u8>, u32>,
         pred_pool: Vec<Vec<u8>>,
@@ -157,24 +166,61 @@ pub(crate) mod pool {
     }
 
     /// A value and the pools it refers to
-    #[derive(serde::Serialize, serde::Deserialize)]
+    ///
+    /// Written as plain runs of bytes: byte by byte through serde is slow
+    /// for hundreds of megabytes.
     pub(crate) struct Stored {
         sets: Vec<u8>,
+        set_sizes: Vec<(u32, u32)>,
         preds: Vec<Vec<u8>>,
         body: Vec<u8>,
+    }
+
+    impl Stored {
+        pub(crate) fn write_to(&self, writer: &mut impl Write) -> Result<(), Box<dyn std::error::Error>> {
+            for part in [&self.sets, &options().serialize(&(&self.set_sizes, &self.preds))?, &self.body] {
+                writer.write_all(&(part.len() as u64).to_le_bytes())?;
+                writer.write_all(part)?;
+            }
+            Ok(())
+        }
+
+        pub(crate) fn read_from(reader: &mut impl Read) -> Result<Self, Box<dyn std::error::Error>> {
+            let mut part = || -> std::io::Result<Vec<u8>> {
+                let mut len = [0; 8];
+                reader.read_exact(&mut len)?;
+                let len = u64::from_le_bytes(len);
+                let mut bytes = Vec::new();
+                reader.by_ref().take(len).read_to_end(&mut bytes)?;
+                if bytes.len() as u64 == len { Ok(bytes) } else { Err(std::io::ErrorKind::UnexpectedEof.into()) }
+            };
+            let (sets, rest, body) = (part()?, part()?, part()?);
+            let (set_sizes, preds) = options().deserialize(&rest)?;
+            Ok(Self { sets, set_sizes, preds, body })
+        }
     }
 
     pub(crate) fn write<T: serde::Serialize>(value: &T) -> bincode::Result<Stored> {
         WRITING.with(|cell| *cell.borrow_mut() = Some(Writing::default()));
         let body = options().serialize(value);
         let writing = WRITING.with(|cell| cell.borrow_mut().take()).unwrap_or_default();
-        Ok(Stored { sets: options().serialize(&writing.set_pool)?, preds: writing.pred_pool, body: body? })
+        Ok(Stored { sets: writing.set_bytes, set_sizes: writing.set_sizes, preds: writing.pred_pool, body: body? })
     }
 
     pub(crate) fn read<T: serde::de::DeserializeOwned>(stored: Stored) -> bincode::Result<T> {
-        let sets: Vec<StoredSet> = options().deserialize(&stored.sets)?;
+        let buffer = Arc::new(stored.sets);
+        let mut start = 0;
+        let mut sets = Vec::with_capacity(stored.set_sizes.len());
+        for (words, len) in stored.set_sizes {
+            let len = len as usize;
+            if start + len > buffer.len() {
+                return Err(bincode::ErrorKind::Custom("a set's bytes are missing".to_owned()).into());
+            }
+            sets.push(StateSet::from_packed(words, Packed::slice(buffer.clone(), start, len)));
+            start += len;
+        }
         READING.with(|cell| {
-            *cell.borrow_mut() = Some(Reading { sets: sets.into_iter().map(StoredSet::set).collect(), preds: Vec::new() });
+            *cell.borrow_mut() = Some(Reading { sets, preds: Vec::new() });
         });
         let value = (|| {
             // Parts come before what they're part of.
@@ -193,12 +239,15 @@ pub(crate) mod pool {
         WRITING.with(|cell| {
             let mut cell = cell.borrow_mut();
             let writing = cell.as_mut().ok_or("sets are written through the cache's pool")?;
-            if let Some(&at) = writing.sets.get(set) {
+            let bytes = set.pack().bytes();
+            let key = (set.words(), bytes.to_vec());
+            if let Some(&at) = writing.sets.get(&key) {
                 return Ok(at);
             }
-            let at = u32::try_from(writing.set_pool.len()).map_err(|_| "too many sets")?;
-            writing.set_pool.push(StoredSet::of(set));
-            writing.sets.insert(set.clone(), at);
+            let at = u32::try_from(writing.set_sizes.len()).map_err(|_| "too many sets")?;
+            writing.set_sizes.push((set.words(), u32::try_from(bytes.len()).map_err(|_| "too large a set")?));
+            writing.set_bytes.extend_from_slice(bytes);
+            writing.sets.insert(key, at);
             Ok(at)
         })
     }

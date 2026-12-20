@@ -16,7 +16,8 @@
 //! really lost to another call.  Every position is checked: the lines of a
 //! call select exactly the hands the call proves.
 
-use super::{Position, Rule};
+use std::sync::Arc;
+use super::{System, Position, Rule};
 use crate::abstractions::state::{HandState, MAX_POINTS, StateSet, Universe};
 use crate::abstractions::vocabulary::points;
 use crate::check::{Analysis, node_name};
@@ -165,10 +166,10 @@ impl fmt::Display for DescribedPosition {
 
 /// Describe one position, or `None` if nothing is authored there
 #[must_use]
-pub fn describe_at(positions: &[Position], analysis: &Analysis, universe: &Universe, auction: &[Call]) -> Option<DescribedPosition> {
-    let node = positions.iter().find(|node| node.auction == auction)?;
+pub fn describe_at(system: &System, analysis: &Analysis, universe: &Universe, auction: &[Call]) -> Option<DescribedPosition> {
+    let node = system.position(auction)?;
     describe_position(node, universe, |call| {
-        analysis.proofs.iter().find(|proof| proof.auction == node.auction && proof.call == call).map(|proof| &proof.hands)
+        analysis.proof(&node.auction, call).map(|proof| &proof.hands)
     })
 }
 
@@ -403,19 +404,19 @@ fn tidy(pred: Pred) -> Pred {
         parts
             .into_iter()
             .flat_map(|part| match part {
-                Pred::All(inner) if and => inner,
-                Pred::Any(inner) if !and => inner,
+                Pred::All(inner) if and => Arc::unwrap_or_clone(inner),
+                Pred::Any(inner) if !and => Arc::unwrap_or_clone(inner),
                 part => vec![part],
             })
             .collect()
     };
     match pred {
         Pred::All(parts) => {
-            let parts = join(flatten(parts, true), true);
+            let parts = join(flatten(Arc::unwrap_or_clone(parts), true), true);
             if parts.len() == 1 { parts.into_iter().next().unwrap_or_else(always) } else { all(parts) }
         }
         Pred::Any(parts) => {
-            let mut parts = join(flatten(parts, false), false);
+            let mut parts = join(flatten(Arc::unwrap_or_clone(parts), false), false);
             // "(A, B) or A" is "A".
             let texts: Vec<String> = parts.iter().map(ToString::to_string).collect();
             let absorbed: Vec<bool> = parts
@@ -432,7 +433,7 @@ fn tidy(pred: Pred) -> Pred {
             });
             if parts.len() == 1 { parts.into_iter().next().unwrap_or_else(always) } else { any(parts) }
         }
-        Pred::Not(inner) => not(tidy(*inner)),
+        Pred::Not(inner) => not(tidy(Arc::unwrap_or_clone(inner))),
         other => other,
     }
 }
@@ -457,7 +458,7 @@ fn keep_own_length(original: Pred, simplified: Pred, own: Option<contract_bridge
     let Some(suit) = own else { return simplified };
     let leaves = |pred: &Pred| -> Vec<Pred> {
         match pred {
-            Pred::All(parts) => parts.clone(),
+            Pred::All(parts) => parts.to_vec(),
             Pred::Classes { .. } => vec![pred.clone()],
             _ => Vec::new(),
         }
@@ -478,7 +479,7 @@ fn keep_own_length(original: Pred, simplified: Pred, own: Option<contract_bridge
 /// "not (♠ 5+)" as the classes left over, "♠ 0-4", so it can join others
 fn complement_leaf(pred: Pred) -> Pred {
     match pred {
-        Pred::Not(inner) => match *inner {
+        Pred::Not(inner) => match Arc::unwrap_or_clone(inner) {
             Pred::Classes { abstraction, classes, .. } => {
                 let rest: Vec<usize> = (0..abstraction.classes.len()).filter(|class| !classes.contains(class)).collect();
                 let label = render_classes(&abstraction, &rest).unwrap_or_else(|| format!("{} {rest:?}", abstraction.name));
@@ -575,7 +576,7 @@ fn expand_dnf(pred: &Pred, negated: bool) -> Option<Vec<[Vec<Pred>; 2]>> {
         (Pred::Named { definition, .. }, _) => expand_dnf(definition, negated),
         (Pred::All(parts), false) | (Pred::Any(parts), true) => {
             let mut terms: Vec<[Vec<Pred>; 2]> = vec![[Vec::new(), Vec::new()]];
-            for part in parts {
+            for part in parts.iter() {
                 let sub = expand_dnf(part, negated)?;
                 let mut next = Vec::new();
                 for term in &terms {
@@ -595,7 +596,7 @@ fn expand_dnf(pred: &Pred, negated: bool) -> Option<Vec<[Vec<Pred>; 2]>> {
         }
         (Pred::Any(parts), false) | (Pred::All(parts), true) => {
             let mut terms = Vec::new();
-            for part in parts {
+            for part in parts.iter() {
                 terms.extend(expand_dnf(part, negated)?);
                 if terms.len() > MAX_TERMS {
                     return None;
@@ -630,7 +631,7 @@ fn render(pred: &Pred) -> String {
         Pred::All(parts) => parts.iter().map(render).collect::<Vec<_>>().join(", "),
         Pred::Any(parts) => {
             let mut seen: Vec<String> = Vec::new();
-            for part in parts {
+            for part in parts.iter() {
                 let text = if matches!(part, Pred::All(inner) if inner.len() > 1) { format!("({})", render(part)) } else { render(part) };
                 if !seen.contains(&text) {
                     seen.push(text);

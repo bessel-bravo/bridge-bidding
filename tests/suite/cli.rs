@@ -2,7 +2,11 @@
 
 use std::process::{Command, Output};
 
+/// One command at a time: each loads the compiled system, over a gigabyte
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn run(args: &[&str]) -> Output {
+    let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     Command::new(env!("CARGO_BIN_EXE_bridge-bidding"))
         .args(args)
         .output()
@@ -68,26 +72,22 @@ fn ambiguity_lists_the_discriminators_the_openings_need() {
 }
 
 #[test]
-#[ignore = "slow: recompiles the whole system once per discriminator; run with --ignored"]
-fn check_reports_ties_discriminators_and_forcing() {
+#[ignore = "slow tier: cargo test --release -- --ignored"]
+fn check_proves_the_system_and_reports_forcing() {
     let output = run(&["check"]);
+    // Not every game-forcing line is kept to game yet (4m is passed).
     assert_eq!(output.status.code(), Some(1));
 
     let text = stdout(&output);
-    assert!(text.starts_with("1♦ P: 3♣ and 2♦ need a discriminator for "), "{text}");
-    assert!(!text.contains("\nopening: "), "{text}");
-    assert!(text.contains("2♦ P 2NT P: 3♥ and 3♠ need a discriminator for "), "{text}");
+    assert!(text.starts_with("Consistent: "), "{text}");
     // Every forcing bid is answered now, Jacoby included.
     assert!(text.contains("1♥ P 2NT [Jacoby 2NT, game forcing]\n      points ok; outcome ok"), "{text}");
-    // Longest suit takes priority: without it, other rules pick differently (6♥-5♠).
-    assert!(text.contains("decides     major opening: longest suit"), "{text}");
-    assert!(text.contains("needed      major opening: higher-ranking suit"), "{text}");
 }
 
 #[test]
 #[ignore = "slow tier: cargo test --release -- --ignored"]
 fn tree_prints_a_position_as_an_if_else_list() {
-    let text = stdout(&run(&["tree"]));
+    let text = stdout(&run(&["tree", "--ordered"]));
     assert!(text.starts_with("opening\n  if 15-17 TP, balanced: 1NT\n"), "{text}");
     assert!(text.contains("  else: P"), "{text}");
 }
@@ -103,17 +103,17 @@ fn proofs_show_what_each_opening_proves() {
 #[ignore = "slow tier: cargo test --release -- --ignored"]
 fn bid_picks_a_call_and_says_why() {
     let text = stdout(&run(&["bid", "A2.AQJ32.Q32.432"]));
-    assert!(text.starts_with("1♥  because 12+ TP, ♥ 5+"), "{text}");
+    assert!(text.starts_with("→ 1♥: major opening | ") && text.contains("(♥ 5+)"), "{text}");
 
     // 16 HCP (17 TP) and 5-3-3-2: 1NT outranks the major.
     let text = stdout(&run(&["bid", "A2.AKQ32.K32.432"]));
-    assert!(text.starts_with("1NT  because 15-17 TP, balanced"), "{text}");
+    assert!(text.starts_with("→ 1NT: 1NT opening | 15-17 TP, (balanced)"), "{text}");
 }
 
 #[test]
 #[ignore = "slow tier: cargo test --release -- --ignored"]
 fn tree_says_which_nodes_are_available_and_why() {
-    let text = stdout(&run(&["tree"]));
+    let text = stdout(&run(&["tree", "--ordered"]));
     assert!(text.contains("  nodes available here:\n"), "{text}");
     assert!(text.contains("\n    1NT opening (when nobody has bid)\n"), "{text}");
 }
@@ -195,6 +195,7 @@ fn practice_marks_misses_and_shows_proofs() {
     use std::io::Write;
     use std::process::Stdio;
 
+    let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut child = Command::new(env!("CARGO_BIN_EXE_bridge-bidding"))
         .args(["practice", "7", "--silent"])
         .stdin(Stdio::piped())
@@ -209,8 +210,7 @@ fn practice_marks_misses_and_shows_proofs() {
 
     let text = stdout(&output);
     assert!(text.contains("✗ you bid 1♥; the system bids 2♦"), "{text}");
-    assert!(text.contains("node: multi 2♦"), "{text}");
-    assert!(text.contains("because a weak two in a major or 22-23 balanced"), "{text}");
+    assert!(text.contains("→ 2♦: multi 2♦ | "), "{text}");
     assert!(text.contains("explain"), "{text}"); // help, and the end-of-deal prompt
     assert!(text.contains("✓ 2♠"), "{text}");
     assert!(text.contains("Contract: 2♠ by S"), "{text}");

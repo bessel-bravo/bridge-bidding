@@ -113,7 +113,7 @@ pub fn flatten(system: &System, analysis: &Analysis, universe: &Universe) -> Vec
 /// Flatten one position, or `None` if nothing is authored there
 #[must_use]
 pub fn flatten_at(system: &System, analysis: &Analysis, universe: &Universe, auction: &[Call]) -> Option<FlatPosition> {
-    let node = system.positions.iter().find(|node| node.auction == auction)?;
+    let node = system.position(auction)?;
     flatten_node_of(node, analysis, universe)
 }
 
@@ -122,10 +122,7 @@ fn flatten_node_of(node: &Position, analysis: &Analysis, universe: &Universe) ->
         .rules
         .iter()
         .filter_map(|rule| {
-            let proof = analysis
-                .proofs
-                .iter()
-                .find(|proof| proof.auction == node.auction && proof.call == rule.call)?;
+            let proof = analysis.proof(&node.auction, rule.call)?;
             Some((rule, proof.hands.clone()))
         })
         .collect();

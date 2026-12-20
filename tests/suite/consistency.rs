@@ -24,8 +24,7 @@ fn system() -> System {
     let five = |suit| at_least(suit, 5);
     let no_major = || not(any(vec![five(Suit::Spades), five(Suit::Hearts)]));
 
-    System {
-        positions: vec![
+    System::from(vec![
             Position {
                 layer: bridge_bidding::abstractions::state::Layer::Base,
             leads_into: Vec::new(),
@@ -48,8 +47,7 @@ fn system() -> System {
                     Rule::otherwise(call("P")),
                 ],
             },
-        ],
-    }
+    ])
 }
 
 fn analyze(universe: &Universe, system: &System) -> Analysis {

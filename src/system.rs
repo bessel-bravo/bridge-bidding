@@ -188,15 +188,34 @@ pub fn origin_includes(origin: &str, node: &str) -> bool {
 pub struct System {
     /// Every point in the auction with rules
     pub positions: Vec<Position>,
+    /// Where each auction's position is, built on first use
+    #[serde(skip)]
+    index: std::sync::OnceLock<std::collections::HashMap<Vec<Call>, usize>>,
+}
+
+impl From<Vec<Position>> for System {
+    fn from(positions: Vec<Position>) -> Self {
+        Self { positions, index: std::sync::OnceLock::new() }
+    }
 }
 
 impl System {
+    /// The position after these calls, if it has rules
+    #[must_use]
+    pub fn position(&self, auction: &[Call]) -> Option<&Position> {
+        let index = self.index.get_or_init(|| {
+            // Reversed: the first, where two share an auction.
+            self.positions.iter().enumerate().rev().map(|(at, position)| (position.auction.clone(), at)).collect()
+        });
+        index.get(auction).map(|&at| &self.positions[at])
+    }
+
     /// The generic node that made each call of an auction, where known
     #[must_use]
     pub fn history(&self, auction: &[Call]) -> Vec<Option<String>> {
         (0..auction.len())
             .map(|index| {
-                let position = self.positions.iter().find(|position| position.auction == auction[..index])?;
+                let position = self.position(&auction[..index])?;
                 let rule = position.rules.iter().find(|rule| rule.call == auction[index])?;
                 rule.origin.clone()
             })
@@ -206,7 +225,7 @@ impl System {
     /// The rule a hand follows after these calls, or `None` if unauthored
     #[must_use]
     pub fn choose(&self, auction: &[Call], state: &HandState) -> Option<&Rule> {
-        let rules = &self.positions.iter().find(|node| node.auction == auction)?.rules;
+        let rules = &self.position(auction)?.rules;
         let matches = |rule: &&Rule| matches!(&rule.when, When::Pred(pred) if pred.holds(state));
         let otherwise = |rule: &&Rule| matches!(rule.when, When::Otherwise);
 

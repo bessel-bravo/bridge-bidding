@@ -637,7 +637,7 @@ impl Universe {
     /// The fewest and most HCP in a non-empty set: the first and last
     /// states', as states sort by HCP first
     fn hcp_span(&self, hands: &StateSet) -> (u8, u8) {
-        let Repr::Dense(dense) = &hands.repr else { unreachable!("dense") };
+        let Repr::Dense(dense) = hands.repr() else { unreachable!("dense") };
         let first = dense.iter().position(|&word| word != 0).expect("not empty");
         let last = dense.iter().rposition(|&word| word != 0).expect("not empty");
         let low = first * 64 + dense[first].trailing_zeros() as usize;
@@ -751,7 +751,7 @@ impl Universe {
             few.dedup();
             return StateSet::from_sorted(self.words(), few).expanded();
         }
-        let Repr::Dense(dense) = &set.repr else { unreachable!("not sparse") };
+        let Repr::Dense(dense) = set.repr() else { unreachable!("not sparse") };
         let mut words = vec![0u64; self.len().div_ceil(64)];
         // A base state is in once any of its refinements is: skip the rest.
         let mut from = 0;
@@ -953,8 +953,8 @@ impl Universe {
 
     /// The HCP and length ranges of a set, in one pass, kept with the set
     fn bounds(&self, hands: &StateSet) -> Option<Bounds> {
-        *hands.memo.bounds.get_or_init(|| {
-            if let Repr::Sparse(few) = &hands.repr {
+        *hands.data.memo.bounds.get_or_init(|| {
+            if let Repr::Sparse(few) = hands.repr() {
                 return self.values_of(few).map(|values| Bounds { hcp: values.hcp, lengths: values.lengths });
             }
             if hands.is_empty() {
@@ -973,7 +973,7 @@ impl Universe {
     #[must_use]
     pub fn ranges(&self, hands: &StateSet) -> Option<Ranges> {
         let bounds = self.bounds(hands)?;
-        let points = *hands.memo.points.get_or_init(|| match &hands.repr {
+        let points = *hands.data.memo.points.get_or_init(|| match hands.repr() {
             Repr::Sparse(few) => self.values_of(few).map_or((0, 0), |values| values.points),
             Repr::Dense(_) => span(hands, &self.points_at_most),
         });
@@ -990,8 +990,8 @@ impl Universe {
     /// The fewest and most aces in a set's states, or `None` if it's empty
     #[allow(clippy::cast_possible_truncation, reason = "at most four aces")]
     fn ace_span(&self, hands: &StateSet, counts: &[StateSet; 5]) -> Option<(u8, u8)> {
-        *hands.memo.aces.get_or_init(|| {
-            if let Repr::Sparse(few) = &hands.repr {
+        *hands.data.memo.aces.get_or_init(|| {
+            if let Repr::Sparse(few) = hands.repr() {
                 return self.values_of(few).map(|values| values.aces);
             }
             let low = (0..5).find(|n| hands.intersects(&counts[*n]))?;
@@ -1003,8 +1003,8 @@ impl Universe {
     /// The honours (bits in [`honour_sets`](Self::honour_sets) order) every
     /// state of a set holds and some state holds, or `None` if it's empty
     fn honours(&self, hands: &StateSet, cards: &[StateSet]) -> Option<(u32, u32)> {
-        *hands.memo.honours.get_or_init(|| {
-            if let Repr::Sparse(few) = &hands.repr {
+        *hands.data.memo.honours.get_or_init(|| {
+            if let Repr::Sparse(few) = hands.repr() {
                 return self.values_of(few).map(|values| (u32::from(values.every), u32::from(values.some)));
             }
             if hands.is_empty() {
@@ -1129,11 +1129,29 @@ struct Bounds {
 /// set of few states (a deep position in the slam layer holds only the
 /// hands consistent with its auction), their sorted positions.  Equality
 /// and hashing follow the states, not the storage.
+///
+/// The storage is shared, so a clone costs a pointer: a slam-layer bitset is
+/// 150 KB, and a compiled system holds the same few sets at tens of
+/// thousands of positions.
 #[derive(Clone)]
 pub struct StateSet {
     /// Words a bitset over the universe takes
     words: u32,
-    repr: Repr,
+    data: std::sync::Arc<Data>,
+}
+
+/// What a [`StateSet`] shares with its clones
+///
+/// A set read from the cache, or kept in an analysis, starts out packed as
+/// its bytes on disk and is unpacked when first looked into: a compiled
+/// system holds 200,000 distinct sets, 4 GB unpacked, and a command looks
+/// into a few hundred of them.
+#[derive(Clone)]
+struct Data {
+    /// The states, once anything has looked
+    repr: std::sync::OnceLock<Repr>,
+    /// The set's bytes, if it has been packed: at least one of the two is set
+    packed: std::sync::OnceLock<pool::Packed>,
     /// What the universe has read off this set, kept for the next reader
     memo: Memo,
 }
@@ -1168,7 +1186,13 @@ impl PartialEq for StateSet {
         if self.words != other.words {
             return false;
         }
-        match (&self.repr, &other.repr) {
+        if std::sync::Arc::ptr_eq(&self.data, &other.data) {
+            return true;
+        }
+        if let (Some(a), Some(b)) = (self.data.packed.get(), other.data.packed.get()) {
+            return a.bytes() == b.bytes();
+        }
+        match (self.repr(), other.repr()) {
             (Repr::Dense(a), Repr::Dense(b)) => a == b,
             (Repr::Sparse(a), Repr::Sparse(b)) => a == b,
             (Repr::Sparse(few), Repr::Dense(_)) => few.len() == other.count() && self.is_subset(other),
@@ -1183,7 +1207,7 @@ impl core::hash::Hash for StateSet {
     fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
         // The nonzero words with their positions, however stored
         self.words.hash(state);
-        match &self.repr {
+        match self.repr() {
             Repr::Dense(dense) => {
                 for (at, &word) in dense.iter().enumerate().filter(|(_, word)| **word != 0) {
                     state.write_usize(at);
@@ -1217,7 +1241,37 @@ impl core::hash::Hash for StateSet {
 /// How a set is stored on disk, pooled by [`crate::cache`]: each set once,
 /// whichever way is smallest
 pub(crate) mod pool {
-    use super::StateSet;
+    use super::{Repr, StateSet};
+    use bincode::Options as _;
+    use std::sync::Arc;
+
+    /// A set's bytes, a slice of a buffer that may hold many sets'
+    #[derive(Clone)]
+    pub(crate) struct Packed {
+        buffer: Arc<Vec<u8>>,
+        start: usize,
+        len: usize,
+    }
+
+    impl Packed {
+        pub(crate) const fn slice(buffer: Arc<Vec<u8>>, start: usize, len: usize) -> Self {
+            Self { buffer, start, len }
+        }
+
+        pub(super) fn of(set: &StateSet) -> Self {
+            let bytes = bincode::DefaultOptions::new().serialize(&Stored::of(set)).expect("a set always serializes");
+            Self { start: 0, len: bytes.len(), buffer: Arc::new(bytes) }
+        }
+
+        pub(crate) fn bytes(&self) -> &[u8] {
+            &self.buffer[self.start..self.start + self.len]
+        }
+
+        pub(super) fn unpack(&self) -> Repr {
+            let stored: Stored = bincode::DefaultOptions::new().deserialize(self.bytes()).expect("a set's bytes are as they were packed");
+            stored.set().repr().clone()
+        }
+    }
 
     /// One pooled set, whichever way is smaller
     #[derive(serde::Serialize, serde::Deserialize)]
@@ -1325,15 +1379,45 @@ fn holds(few: &[u32], index: u32) -> bool {
 }
 
 impl StateSet {
+    fn stored(words: u32, repr: Repr) -> Self {
+        Self { words, data: std::sync::Arc::new(Data { repr: repr.into(), packed: std::sync::OnceLock::new(), memo: Memo::default() }) }
+    }
+
+    /// The set with these bytes, unpacked when first looked into
+    pub(crate) fn from_packed(words: u32, packed: pool::Packed) -> Self {
+        Self { words, data: std::sync::Arc::new(Data { repr: std::sync::OnceLock::new(), packed: packed.into(), memo: Memo::default() }) }
+    }
+
+    /// The set's bytes: the same for equal sets
+    pub(crate) fn pack(&self) -> &pool::Packed {
+        self.data.packed.get_or_init(|| pool::Packed::of(self))
+    }
+
+    /// The same set holding only its bytes, to keep for long
+    #[must_use]
+    pub(crate) fn packed(&self) -> Self {
+        let packed = self.pack().clone();
+        Self { words: self.words, data: std::sync::Arc::new(Data { repr: std::sync::OnceLock::new(), packed: packed.into(), memo: self.data.memo.clone() }) }
+    }
+
+    /// Words a bitset over this set's universe takes
+    pub(crate) const fn words(&self) -> u32 {
+        self.words
+    }
+
+    fn repr(&self) -> &Repr {
+        self.data.repr.get_or_init(|| self.data.packed.get().expect("a set is packed or unpacked").unpack())
+    }
+
     /// A bitset, stored sparsely if it has few states
     fn from_words(words: Vec<u64>) -> Self {
         let count = u32::try_from(words.len()).expect("fewer than 2^32 words");
-        Self { words: count, repr: Repr::Dense(words), memo: Memo::default() }.compacted()
+        Self::stored(count, Repr::Dense(words)).compacted()
     }
 
     /// Sorted positions in a universe of this many words
     fn from_sorted(words: u32, few: Vec<u32>) -> Self {
-        Self { words, repr: Repr::Sparse(few), memo: Memo::default() }
+        Self::stored(words, Repr::Sparse(few))
     }
 
     /// The empty set over this many words
@@ -1343,8 +1427,8 @@ impl StateSet {
 
     /// The same set, stored sparsely if it has few states
     fn compacted(self) -> Self {
-        match self.repr {
-            Repr::Dense(ref dense) if self.count() * SPARSE_PER_WORD <= dense.len() => {
+        match self.repr() {
+            Repr::Dense(dense) if self.count() * SPARSE_PER_WORD <= dense.len() => {
                 let few = self.indices().map(|index| index as u32).collect();
                 Self::from_sorted(self.words, few)
             }
@@ -1354,9 +1438,9 @@ impl StateSet {
 
     /// The same set, stored densely if it has many states
     fn expanded(self) -> Self {
-        match &self.repr {
+        match self.repr() {
             Repr::Sparse(few) if few.len() * SPARSE_PER_WORD > self.words as usize => {
-                Self { words: self.words, repr: Repr::Dense(self.dense_words().into_owned()), memo: Memo::default() }
+                Self::stored(self.words, Repr::Dense(self.dense_words().into_owned()))
             }
             _ => self,
         }
@@ -1364,7 +1448,7 @@ impl StateSet {
 
     /// The set as a bitset
     fn dense_words(&self) -> std::borrow::Cow<'_, [u64]> {
-        match &self.repr {
+        match self.repr() {
             Repr::Dense(dense) => std::borrow::Cow::Borrowed(dense),
             Repr::Sparse(few) => {
                 let mut dense = vec![0; self.words as usize];
@@ -1379,7 +1463,7 @@ impl StateSet {
     /// The states in both sets
     #[must_use]
     pub fn and(&self, other: &Self) -> Self {
-        match (&self.repr, &other.repr) {
+        match (self.repr(), other.repr()) {
             (Repr::Dense(a), Repr::Dense(b)) => Self::from_words(a.iter().zip(b).map(|(a, b)| a & b).collect()),
             (Repr::Sparse(few), _) => Self::from_sorted(self.words, few.iter().copied().filter(|&i| other.has(i)).collect()),
             (_, Repr::Sparse(few)) => Self::from_sorted(self.words, few.iter().copied().filter(|&i| self.has(i)).collect()),
@@ -1389,7 +1473,7 @@ impl StateSet {
     /// Whether the sets share a state
     #[must_use]
     pub fn intersects(&self, other: &Self) -> bool {
-        match (&self.repr, &other.repr) {
+        match (self.repr(), other.repr()) {
             (Repr::Dense(a), Repr::Dense(b)) => a.iter().zip(b).any(|(a, b)| a & b != 0),
             (Repr::Sparse(few), _) => few.iter().any(|&i| other.has(i)),
             (_, Repr::Sparse(few)) => few.iter().any(|&i| self.has(i)),
@@ -1399,7 +1483,7 @@ impl StateSet {
     /// Whether every state here is also in the other set
     #[must_use]
     pub fn is_subset(&self, other: &Self) -> bool {
-        match (&self.repr, &other.repr) {
+        match (self.repr(), other.repr()) {
             (Repr::Dense(a), Repr::Dense(b)) => a.iter().zip(b).all(|(a, b)| a & !b == 0),
             (Repr::Sparse(few), _) => few.iter().all(|&i| other.has(i)),
             // Few states can't hold many.
@@ -1410,7 +1494,7 @@ impl StateSet {
     /// The states in either set
     #[must_use]
     pub fn or(&self, other: &Self) -> Self {
-        match (&self.repr, &other.repr) {
+        match (self.repr(), other.repr()) {
             (Repr::Dense(a), Repr::Dense(b)) => Self::from_words(a.iter().zip(b).map(|(a, b)| a | b).collect()),
             (Repr::Sparse(a), Repr::Sparse(b)) => {
                 let mut merged = Vec::with_capacity(a.len() + b.len());
@@ -1441,7 +1525,7 @@ impl StateSet {
                 for &index in few {
                     dense[index as usize / 64] |= 1 << (index % 64);
                 }
-                Self { words: self.words, repr: Repr::Dense(dense), memo: Memo::default() }
+                Self::stored(self.words, Repr::Dense(dense))
             }
         }
     }
@@ -1449,7 +1533,7 @@ impl StateSet {
     /// The states in this set but not the other
     #[must_use]
     pub fn minus(&self, other: &Self) -> Self {
-        match (&self.repr, &other.repr) {
+        match (self.repr(), other.repr()) {
             (Repr::Dense(a), Repr::Dense(b)) => Self::from_words(a.iter().zip(b).map(|(a, b)| a & !b).collect()),
             (Repr::Sparse(few), _) => Self::from_sorted(self.words, few.iter().copied().filter(|&i| !other.has(i)).collect()),
             (Repr::Dense(dense), Repr::Sparse(few)) => {
@@ -1464,8 +1548,11 @@ impl StateSet {
 
     /// Remove the state at this position
     pub fn remove(&mut self, index: usize) {
-        self.memo = Memo::default();
-        match &mut self.repr {
+        self.repr();
+        let data = std::sync::Arc::make_mut(&mut self.data);
+        data.packed = std::sync::OnceLock::new();
+        data.memo = Memo::default();
+        match data.repr.get_mut().expect("unpacked above") {
             Repr::Dense(dense) => dense[index / 64] &= !(1 << (index % 64)),
             Repr::Sparse(few) => {
                 if let Ok(at) = few.binary_search(&(index as u32)) {
@@ -1478,7 +1565,7 @@ impl StateSet {
     /// Whether the set has no states
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        match &self.repr {
+        match self.repr() {
             Repr::Dense(dense) => dense.iter().all(|&word| word == 0),
             Repr::Sparse(few) => few.is_empty(),
         }
@@ -1487,14 +1574,14 @@ impl StateSet {
     /// Number of states
     #[must_use]
     pub fn count(&self) -> usize {
-        match &self.repr {
+        match self.repr() {
             Repr::Dense(dense) => dense.iter().map(|word| word.count_ones() as usize).sum(),
             Repr::Sparse(few) => few.len(),
         }
     }
 
     fn has(&self, index: u32) -> bool {
-        match &self.repr {
+        match self.repr() {
             Repr::Dense(dense) => dense[index as usize / 64] >> (index % 64) & 1 == 1,
             Repr::Sparse(few) => holds(few, index),
         }
@@ -1509,7 +1596,7 @@ impl StateSet {
     /// The states here passing a test of their positions
     #[must_use]
     pub fn filtered(&self, keep: impl Fn(usize) -> bool) -> Self {
-        match &self.repr {
+        match self.repr() {
             Repr::Sparse(few) => Self::from_sorted(self.words, few.iter().copied().filter(|&index| keep(index as usize)).collect()),
             Repr::Dense(_) => {
                 let mut words = vec![0u64; self.words as usize];
@@ -1522,13 +1609,13 @@ impl StateSet {
     }
 
     /// Whether few states are listed rather than a bitset kept
-    pub const fn is_sparse(&self) -> bool {
-        matches!(self.repr, Repr::Sparse(_))
+    pub fn is_sparse(&self) -> bool {
+        matches!(self.repr(), Repr::Sparse(_))
     }
 
     /// Positions of the states in the set
     pub fn indices(&self) -> impl Iterator<Item = usize> + '_ {
-        let (dense, few): (&[u64], &[u32]) = match &self.repr {
+        let (dense, few): (&[u64], &[u32]) = match self.repr() {
             Repr::Dense(dense) => (dense, &[]),
             Repr::Sparse(few) => (&[], few),
         };

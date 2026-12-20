@@ -283,7 +283,11 @@ impl Analysis {
     #[must_use]
     pub fn in_base(&self, universe: &Universe) -> Self {
         use rayon::prelude::*;
-        let down = |set: &StateSet, layer: Layer| universe.convert(set, layer, Layer::Base);
+        let down = |set: &StateSet, layer: Layer| match layer {
+            Layer::Base => set.clone(),
+            // From a copy, so the analysis's own set stays packed.
+            Layer::Slam => universe.convert(&set.packed(), layer, Layer::Base).packed(),
+        };
         Self {
             findings: self.findings.clone(),
             proofs: self
@@ -430,7 +434,7 @@ impl<'a> Walker<'a> {
             moved
         };
         let universe = self.universe.layer(layer);
-        out.analysis.positions.push((auction.to_vec(), knowledge.clone(), layer));
+        out.analysis.positions.push((auction.to_vec(), knowledge.each_ref().map(StateSet::packed), layer));
 
         let position = auction.len() % 4;
         let reach = &knowledge[position];
@@ -458,8 +462,9 @@ impl<'a> Walker<'a> {
             out.analysis.proofs.push(Proof {
                 auction: auction.to_vec(),
                 call: rule.call,
-                hands: hands.clone(),
-                partner: partner.clone(),
+                // Kept packed: there are hundreds of thousands.
+                hands: hands.packed(),
+                partner: partner.packed(),
                 layer,
             });
             live.push((rule.call, hands, node.layer_after(rule_index)));
@@ -474,7 +479,7 @@ impl<'a> Walker<'a> {
 
             let mut next = auction.to_vec();
             next.push(call);
-            out.analysis.positions.push((next.clone(), after.clone(), next_layer));
+            out.analysis.positions.push((next.clone(), after.each_ref().map(StateSet::packed), next_layer));
             if self.node_at(&next).is_none() {
                 next.push(Call::Pass);
             }

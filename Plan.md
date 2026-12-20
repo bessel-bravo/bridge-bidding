@@ -175,6 +175,13 @@ Suits are interchangeable except through named distinguishers (for example, whic
 
 **What the checker proves**, at every node: overlaps, holes, dead rules (including rules contradicting a player's earlier proofs), unsound claims (like 4♥ claiming 25+ when the hands reaching it can't guarantee that), illegal calls, duplicate rules, unreachable nodes, and malformed abstractions. It proves the rules consistent, not that they're good bridge.
 
+### Cost (measured 2026-12-20)
+
+- A `StateSet` and the parts of a `Pred` are shared: a clone costs a pointer. Sets kept in an `Analysis`, or read from the cache, stay packed until looked into. Before this a command took 47 GB; now 1.2 GB, and 6 GB to compile afresh.
+- Hold sets for long only through `StateSet::packed`, find positions and proofs through `System::position` and `Analysis::proof`, and give provers a `Context` from the cache rather than compiling again.
+- Compile time is set arithmetic on the slam layer (1.2M hands against the base's 52,000).
+- 341 nodes compile to 66,724 positions with 8,209 distinct rule lists; 200,000 random deals reach 24,123 of them.
+
 ### Authoring layers
 
 Systems are authored generically, then compiled to the literal tree that gets proved.

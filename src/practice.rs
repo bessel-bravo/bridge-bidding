@@ -77,7 +77,8 @@ pub fn practice(seed: Option<&str>, silent: bool) -> Result<ExitCode, Box<dyn Er
             let call = match seat {
                 Seat::East | Seat::West if silent => Call::Pass,
                 Seat::North | Seat::East | Seat::West => {
-                    advise(&loaded, &calls, &HandState::of(deal.board.deal[seat])?).call
+                    let state = HandState::of(deal.board.deal[seat])?;
+                    loaded.system.choose(&calls, &state).map_or(Call::Pass, |rule| rule.call)
                 }
                 Seat::South => {
                     let advice = advise(&loaded, &calls, &state);
@@ -337,7 +338,7 @@ fn seat_of(dealer: Seat, index: usize) -> Seat {
 /// nothing if none
 fn proved(loaded: &Loaded, dealer: Seat, seat: Seat, calls: &[Call]) -> Option<Summary> {
     (0..calls.len()).rev().filter(|index| seat_of(dealer, *index) == seat).find_map(|index| {
-        let proof = loaded.analysis.proofs.iter().find(|proof| proof.auction == calls[..index] && proof.call == calls[index])?;
+        let proof = loaded.analysis.proof(&calls[..index], calls[index])?;
         loaded.universe.layer(proof.layer).summary(&proof.hands)
     })
 }
@@ -413,9 +414,7 @@ fn advise(loaded: &Loaded, calls: &[Call], state: &HandState) -> Advice {
             })
             .collect()
     };
-    let position = loaded.flat_at(calls);
-    let branch = position.as_ref().and_then(|position| position.choose(state));
-    let Some(branch) = branch else {
+    let Some(rule) = loaded.system.choose(calls, state) else {
         // No compiled position: nothing was on offer, and the pass is
         // named where it was recorded.
         let origin = loaded.passes.get(calls).map_or_else(|| UNAUTHORED_PASS.to_owned(), |record| record.origin.clone());
@@ -428,28 +427,22 @@ fn advise(loaded: &Loaded, calls: &[Call], state: &HandState) -> Advice {
             menu: Vec::new(),
         };
     };
-    let rule = loaded
-        .system
-        .positions
-        .iter()
-        .find(|position| position.auction == calls)
-        .and_then(|position| position.rules.iter().find(|rule| rule.call == branch.call));
-    let reason = rule.map_or_else(|| "no bid on offer suits this hand".to_owned(), |rule| reason(rule, state));
-    let node = rule.and_then(|rule| rule.origin.clone());
-    let described = bridge_bidding::system::describe::describe_at(&loaded.system.positions, &loaded.analysis, &loaded.universe, calls);
-    let layer = loaded.system.positions.iter().find(|node| node.auction == calls).map(|node| node.layer);
+    let reason = reason(rule, state);
+    let node = rule.origin.clone();
+    let described = bridge_bidding::system::describe::describe_at(&loaded.system, &loaded.analysis, &loaded.universe, calls);
+    let layer = loaded.system.position(calls).map(|node| node.layer);
     let (line, menu) = match (&described, layer) {
         (Some(position), Some(layer)) => {
             let universe = loaded.universe.layer(layer);
             let line = position
                 .find(universe, state)
-                .and_then(|(described, line)| (described.call == branch.call).then(|| format!("→ {} | {line}", described.header())));
+                .and_then(|(described, line)| (described.call == rule.call).then(|| format!("→ {} | {line}", described.header())));
             let menu = if line.is_some() { position.marked(universe, state) } else { Vec::new() };
             (line, menu)
         }
         _ => (None, Vec::new()),
     };
-    Advice { call: branch.call, notes: node.as_deref().map(notes_of).unwrap_or_default(), node, reason, line, menu }
+    Advice { call: rule.call, notes: node.as_deref().map(notes_of).unwrap_or_default(), node, reason, line, menu }
 }
 
 /// Why this hand makes this rule's call: the condition of the node that

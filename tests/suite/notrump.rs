@@ -2,7 +2,9 @@
 
 use crate::common::*;
 use bridge_bidding::abstractions::state::HandState;
+use bridge_bidding::blocks::constructive::openings::ONE_NOTRUMP;
 use bridge_bidding::system::calls;
+use bridge_bidding::system::view::Stage;
 use bridge_bidding::systems::leo_standard as mine;
 use bridge_bidding::blocks::constructive::major_games::BETTER_MINOR;
 use bridge_bidding::blocks::constructive::major_responses::JACOBY;
@@ -156,11 +158,16 @@ fn opener_always_answers_stayman_and_transfers() {
     let found = falls_back_to_pass_in(&CONTEXT, &answers);
     assert!(found.is_empty(), "{:?}", found.iter().map(|(auction, hands)| (auction, hands.count())).collect::<Vec<_>>());
 
-    // Without the reply for no major, those hands would pass.
+    // Without the reply for no major, those hands would pass.  Only the 1NT
+    // opening and silent opponents are kept, so this compiles a small tree.
     let mut without = mine::authored();
     // (and without the generic 4m, which a 17 opposite Stayman's 8 would bid)
     without.nodes.retain(|node| {
-        node.name != STAYMAN_NO_MAJOR && node.name != bridge_bidding::blocks::games::NOTRUMP_NO_STOPPER
+        let opens = node.declared_stage() == Some(Stage::Opening);
+        (!opens || node.name == ONE_NOTRUMP)
+            && node.declared_stage() != Some(Stage::Overcalling)
+            && node.name != STAYMAN_NO_MAJOR
+            && node.name != bridge_bidding::blocks::games::NOTRUMP_NO_STOPPER
     });
     let found = falls_back_to_pass(&without, &UNIVERSE, &answers);
     assert!(found.iter().any(|(auction, _)| *auction == calls("1N P 2C P")));

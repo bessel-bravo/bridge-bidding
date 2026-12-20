@@ -65,10 +65,10 @@ impl Node {
     pub(crate) fn pred(self, pool: &impl Fn(u32) -> Option<Pred>) -> Option<Pred> {
         Some(match self {
             Self::Classes { abstraction, classes, label } => Pred::Classes { abstraction, classes, label },
-            Self::All(parts) => Pred::All(parts.into_iter().map(pool).collect::<Option<_>>()?),
-            Self::Any(parts) => Pred::Any(parts.into_iter().map(pool).collect::<Option<_>>()?),
-            Self::Not(part) => Pred::Not(Box::new(pool(part)?)),
-            Self::Named { name, definition } => Pred::Named { name, definition: Box::new(pool(definition)?) },
+            Self::All(parts) => all(parts.into_iter().map(pool).collect::<Option<_>>()?),
+            Self::Any(parts) => any(parts.into_iter().map(pool).collect::<Option<_>>()?),
+            Self::Not(part) => not(pool(part)?),
+            Self::Named { name, definition } => named(name, pool(definition)?),
             Self::Partnership { fact, status } => Pred::Partnership { fact, status },
         })
     }
@@ -87,6 +87,9 @@ impl<'de> serde::Deserialize<'de> for Pred {
 }
 
 /// A statement about a hand
+///
+/// Parts are shared, so a clone costs a pointer: a rule names every rival's
+/// condition, and compiling combines the same conditions at every position.
 #[derive(Debug, Clone)]
 pub enum Pred {
     /// The hand falls in one of these classes of an abstraction
@@ -99,11 +102,11 @@ pub enum Pred {
         label: String,
     },
     /// Every part holds
-    All(Vec<Self>),
+    All(Arc<Vec<Self>>),
     /// Some part holds
-    Any(Vec<Self>),
+    Any(Arc<Vec<Self>>),
     /// The part does not hold
-    Not(Box<Self>),
+    Not(Arc<Self>),
     /// A derived abstraction: a name for a definition in other abstractions
     ///
     /// It evaluates through its definition, so it adds nothing to prove.
@@ -111,7 +114,7 @@ pub enum Pred {
         /// How to print this predicate
         name: String,
         /// What it means
-        definition: Box<Self>,
+        definition: Arc<Self>,
     },
     /// A partnership fact has this status, given this hand and what partner
     /// has shown
@@ -185,10 +188,14 @@ impl Pred {
 
     /// Resolve against partner's summary, worked out once
     fn resolve_with(&self, partner: Option<&crate::abstractions::state::Summary>) -> Self {
+        // What doesn't mention partner stays shared.
+        if !self.mentions_partner() {
+            return self.clone();
+        }
         match self {
             Self::Classes { .. } => self.clone(),
-            Self::All(parts) => Self::All(parts.iter().map(|part| part.resolve_with(partner)).collect()),
-            Self::Any(parts) => Self::Any(parts.iter().map(|part| part.resolve_with(partner)).collect()),
+            Self::All(parts) => all(parts.iter().map(|part| part.resolve_with(partner)).collect()),
+            Self::Any(parts) => any(parts.iter().map(|part| part.resolve_with(partner)).collect()),
             Self::Not(part) => not(part.resolve_with(partner)),
             Self::Named { name, definition } => named(name.clone(), definition.resolve_with(partner)),
             Self::Partnership { fact, status } => match partner {
@@ -204,8 +211,8 @@ impl Pred {
         use crate::abstractions::knowledge::PairFact;
         match self {
             Self::Classes { .. } => self.clone(),
-            Self::All(parts) => Self::All(parts.iter().map(|part| part.with_game_bar(bar)).collect()),
-            Self::Any(parts) => Self::Any(parts.iter().map(|part| part.with_game_bar(bar)).collect()),
+            Self::All(parts) => all(parts.iter().map(|part| part.with_game_bar(bar)).collect()),
+            Self::Any(parts) => any(parts.iter().map(|part| part.with_game_bar(bar)).collect()),
             Self::Not(part) => not(part.with_game_bar(bar)),
             Self::Named { name, definition } => named(name.clone(), definition.with_game_bar(bar)),
             Self::Partnership { fact: PairFact::GameValues, status: Status::Proven } => game_values_at(bar),
@@ -263,7 +270,7 @@ impl Pred {
             }
             Self::All(parts) => {
                 let mut kept = hands.clone();
-                for part in parts {
+                for part in parts.iter() {
                     if kept.is_empty() {
                         break;
                     }
@@ -285,8 +292,8 @@ impl Pred {
     pub fn expand(&self) -> Self {
         match self {
             Self::Classes { .. } => self.clone(),
-            Self::All(parts) => Self::All(parts.iter().map(Self::expand).collect()),
-            Self::Any(parts) => Self::Any(parts.iter().map(Self::expand).collect()),
+            Self::All(parts) => all(parts.iter().map(Self::expand).collect()),
+            Self::Any(parts) => any(parts.iter().map(Self::expand).collect()),
             Self::Not(part) => not(part.expand()),
             Self::Named { definition, .. } => definition.expand(),
             Self::Partnership { .. } => self.clone(),
@@ -304,33 +311,33 @@ impl Pred {
     /// Push negations inward, flatten nesting, and drop constants and repeats
     fn normalize(self) -> Self {
         match self {
-            Self::Not(part) => match *part {
-                Self::Not(inner) => inner.normalize(),
-                Self::All(parts) => Self::Any(parts.into_iter().map(not).collect()).normalize(),
-                Self::Any(parts) => Self::All(parts.into_iter().map(not).collect()).normalize(),
+            Self::Not(part) => match Arc::unwrap_or_clone(part) {
+                Self::Not(inner) => Arc::unwrap_or_clone(inner).normalize(),
+                Self::All(parts) => any(Arc::unwrap_or_clone(parts).into_iter().map(not).collect()).normalize(),
+                Self::Any(parts) => all(Arc::unwrap_or_clone(parts).into_iter().map(not).collect()).normalize(),
                 leaf => not(leaf),
             },
             Self::All(parts) => {
                 let mut flat = Vec::new();
-                for part in parts.into_iter().map(Self::normalize) {
+                for part in Arc::unwrap_or_clone(parts).into_iter().map(Self::normalize) {
                     match part {
-                        Self::All(inner) => flat.extend(inner),
+                        Self::All(inner) => flat.extend(Arc::unwrap_or_clone(inner)),
                         part if part.is_never() => return never(),
                         part => flat.push(part),
                     }
                 }
-                collapse(flat, Self::All)
+                collapse(flat, all)
             }
             Self::Any(parts) => {
                 let mut flat = Vec::new();
-                for part in parts.into_iter().map(Self::normalize) {
+                for part in Arc::unwrap_or_clone(parts).into_iter().map(Self::normalize) {
                     match part {
-                        Self::Any(inner) => flat.extend(inner),
+                        Self::Any(inner) => flat.extend(Arc::unwrap_or_clone(inner)),
                         part if part.is_always() => return always(),
                         part => flat.push(part),
                     }
                 }
-                collapse(flat, Self::Any)
+                collapse(flat, any)
             }
             leaf => leaf,
         }
@@ -339,8 +346,8 @@ impl Pred {
     /// This predicate with one part removed, for each part at any depth
     fn variants(&self) -> Vec<Self> {
         match self {
-            Self::All(parts) => variants_of(parts, Self::All),
-            Self::Any(parts) => variants_of(parts, Self::Any),
+            Self::All(parts) => variants_of(parts, all),
+            Self::Any(parts) => variants_of(parts, any),
             Self::Not(part) => part.variants().into_iter().map(not).collect(),
             Self::Classes { .. }
             | Self::Named { .. }
@@ -405,32 +412,32 @@ fn variants_of(parts: &[Pred], wrap: fn(Vec<Pred>) -> Pred) -> Vec<Pred> {
 
 /// Every part holds
 #[must_use]
-pub const fn all(parts: Vec<Pred>) -> Pred {
-    Pred::All(parts)
+pub fn all(parts: Vec<Pred>) -> Pred {
+    Pred::All(Arc::new(parts))
 }
 
 /// Some part holds
 #[must_use]
-pub const fn any(parts: Vec<Pred>) -> Pred {
-    Pred::Any(parts)
+pub fn any(parts: Vec<Pred>) -> Pred {
+    Pred::Any(Arc::new(parts))
 }
 
 /// The part does not hold
 #[must_use]
 pub fn not(part: Pred) -> Pred {
-    Pred::Not(Box::new(part))
+    Pred::Not(Arc::new(part))
 }
 
 /// Every hand
 #[must_use]
-pub const fn always() -> Pred {
-    Pred::All(Vec::new())
+pub fn always() -> Pred {
+    all(Vec::new())
 }
 
 /// No hand
 #[must_use]
-pub const fn never() -> Pred {
-    Pred::Any(Vec::new())
+pub fn never() -> Pred {
+    any(Vec::new())
 }
 
 /// Game values under this bar, as facts about combined HCP
@@ -455,7 +462,7 @@ pub const fn partnership(fact: PairFact, status: Status) -> Pred {
 pub fn named(name: impl Into<String>, definition: Pred) -> Pred {
     Pred::Named {
         name: name.into(),
-        definition: Box::new(definition),
+        definition: Arc::new(definition),
     }
 }
 
@@ -501,9 +508,9 @@ mod tests {
         let preds = [
             points(12..=14),
             not(shape(ShapeClass::Balanced)),
-            Pred::Any(vec![at_least(Suit::Spades, 5), all(vec![points(..=9), stopper(Suit::Hearts)])]),
+            any(vec![at_least(Suit::Spades, 5), all(vec![points(..=9), stopper(Suit::Hearts)])]),
             all(vec![]),
-            Pred::Any(vec![]),
+            any(vec![]),
             named("five spades", at_least(Suit::Spades, 5)),
         ];
         for pred in preds {

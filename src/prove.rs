@@ -76,11 +76,7 @@ pub fn prove(assertions: &[Assertion], analysis: &Analysis, universe: &Universe)
     assertions
         .iter()
         .map(|assertion| {
-            let Some(proof) = analysis
-                .proofs
-                .iter()
-                .find(|proof| proof.auction == assertion.auction && proof.call == assertion.call)
-            else {
+            let Some(proof) = analysis.proof(&assertion.auction, assertion.call) else {
                 return Outcome::Unreachable;
             };
 
@@ -228,7 +224,7 @@ fn changed(before: &System, analysis: &Analysis, after: &System, universe: &Univ
     let mut changes = 0;
 
     for (auction, knowledge, layer) in &analysis.positions {
-        if !counted.insert(auction.clone()) || !before.positions.iter().any(|node| node.auction == *auction) {
+        if !counted.insert(auction.clone()) || before.position(auction).is_none() {
             continue;
         }
         for state in universe.layer(*layer).iter(&knowledge[auction.len() % 4]) {
@@ -259,13 +255,20 @@ fn decides(authored: &Authored, name: &str, a: &str, b: &str) -> bool {
 /// elsewhere in the system don't make it look needed.
 #[must_use]
 pub fn necessity(authored: &Authored, universe: &Universe) -> Vec<Necessity> {
+    necessity_of(authored, universe, &authored.discriminator_names())
+}
+
+/// [`necessity`] for these discriminators only: each costs a whole compile and a
+/// comparison of every hand's call, minutes on the full system
+#[must_use]
+pub fn necessity_of(authored: &Authored, universe: &Universe, names: &[String]) -> Vec<Necessity> {
     let before = compile(authored, universe).system;
     let analysis = check(&before, &vocabulary::all(), universe);
     let positions = before.positions.len();
 
-    authored
-        .discriminator_names()
-        .into_iter()
+    names
+        .iter()
+        .cloned()
         .map(|name| {
             let dropped = compile(&authored.without_discriminator(&name), universe);
             let ties = dropped
@@ -374,7 +377,7 @@ pub fn check_forcing(authored: &Authored, universe: &Universe) -> Vec<ForcingChe
 /// [`check_forcing`] over a system already compiled
 #[must_use]
 pub fn check_forcing_in(context: &Context<'_>) -> Vec<ForcingCheck> {
-    let (authored, universe, system, analysis) = (context.authored, context.universe, &context.compiled.system, &context.base);
+    let (authored, universe, analysis) = (context.authored, context.universe, &context.base);
     let mut checks = Vec::new();
 
     for proof in &analysis.proofs {
@@ -385,16 +388,7 @@ pub fn check_forcing_in(context: &Context<'_>) -> Vec<ForcingCheck> {
         // Game needs 25, less the system's margin, as when bidding a goal,
         // or the lower bar the system sets here (22 after a strong 2♣).
         let anything = core::array::from_fn(|_| universe.all());
-        let history = (0..proof.auction.len())
-            .map(|index| {
-                system
-                    .positions
-                    .iter()
-                    .find(|position| position.auction == proof.auction[..index])
-                    .and_then(|position| position.rules.iter().find(|rule| rule.call == proof.auction[index]))
-                    .and_then(|rule| rule.origin.clone())
-            })
-            .collect();
+        let history = context.history(&proof.auction);
         let view = crate::system::view::AuctionView::new(&proof.auction, universe, &anything).with_history(history);
         let game = authored.margin.to_bid(Goal::MajorGame).min(authored.margin.game_bar(&view, false).lowest());
         let points = match forcing {
@@ -597,10 +591,7 @@ pub fn falls_back_to_pass_in(context: &Context<'_>, nodes: &[&str]) -> Vec<(Vec<
         .filter(|position| position.rules.iter().any(|rule| nodes.contains(&origin(rule).as_str())))
         .filter(|position| position.rules.iter().any(|rule| rule.call == Call::Pass && crate::system::origin_includes(&origin(rule), UNAUTHORED_PASS)))
         .filter_map(|position| {
-            let passes = analysis
-                .proofs
-                .iter()
-                .find(|proof| proof.auction == position.auction && proof.call == Call::Pass)?;
+            let passes = analysis.proof(&position.auction, Call::Pass)?;
             (!passes.hands.is_empty()).then(|| (position.auction.clone(), passes.hands.clone()))
         })
         .collect()
