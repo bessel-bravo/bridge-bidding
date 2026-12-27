@@ -189,26 +189,22 @@ fn forcing_bids_without_continuations_are_caught_by_outcome() {
     // 2026-12-18 (passes read as shown, 1m doubles 3 cheaper again): the
     // cue-bidder's 2NT over 1♣/1♦ goes, except after 1♣ (1♦); the
     // negative double's 3♥ stops come in.
+    // 2026-12-26 (interrupted doubles): the opponents' double that we bid
+    // over reads as a pass, so the doubler's partner overcalls again; the
+    // forcing-pass lines ending in our penalty double move with it.  The
+    // checkback 2NT line is new: their 3♦ over our forcing 3♣ is passed out.
     let known: BTreeSet<String> = [
-        "can stop in 2NT: 1♠ P P X P 2♠ P 2NT P P P",
-        "can stop in 2NT: 1♠ X P 2♠ P 2NT P P P",
-        "can stop in 2NT: 1♣ 1♦ X P 2♦ P 2NT P P P",
-        "can stop in 2NT: 1♥ P P X P 2♥ P 2NT P P P",
-        "can stop in 2NT: 1♥ X P 2♥ P 2NT P P P",
-        "can stop in 3♠: 1♣ P 2♦ X 3♣ P 3♦ 3♠ P P X P P P",
-        "can stop in 3♠: 1♦ P 2♣ X 2♦ P 3♣ 3♠ P P X P P P",
-        "can stop in 3♥: 1♠ P 2♣ X 2♠ P 3♣ 3♥ P P X P P P",
-        "can stop in 3♥: 1♠ P 2♦ X 2♠ P 3♦ 3♥ P P X P P P",
-        "can stop in 3♦: 1♠ 2♣ X P 3♣ P 3♦ P P P",
+        "can stop in 2♠: 1♣ P 2♦ 2♠ P P X P P P",
+        "can stop in 3♠: 1♥ P 2♣ 2♠ 3♥ 3♠ P P X P P P",
+        "can stop in 3♠: 1♥ P 2♦ 2♠ 3♥ 3♠ P P X P P P",
+        "can stop in 3♠: 1♦ P 2♣ 2♠ P P X P 3♣ 3♠ P P P",
+        "can stop in 3♥: 1♠ P 2♣ 2♥ 2♠ 3♥ P P X P P P",
+        "can stop in 3♥: 1♠ P 2♦ 2♥ 2♠ 3♥ P P X P P P",
         // The no-stopper 3m (2026-12-18): their 3♦, a forcing pass, then
         // our penalty double, as in the other forcing-pass lines.
         "can stop in 3♦: 1♣ 1♦ 3♣ 3♦ P P X P P P",
-        "can stop in 3♦: 1♥ 1♠ X P 2♠ P 3♦ P P P",
-        "can stop in 3♦: 1♥ 2♣ X P 3♣ P 3♦ P P P",
+        "can stop in 3♦: 1♥ P 1♠ P 1NT P 2♣ P 2NT X 3♣ 3♦ P P P",
         "nothing is authored for partner after 1♠ P 2♥ X 2♠ P 3♥, so partner passes",
-        "nothing is authored for partner after 2♣ P 2♦ P 3♣ P 3♠ X 4♣ P 4♦, so partner passes",
-        "nothing is authored for partner after 2♣ P 2♦ P 3♣ P 3♥ X 4♣ P 4♦, so partner passes",
-        "nothing is authored for partner after 2♣ P 2♦ P 3♣ X 3♦ P 4♣, so partner passes",
     ]
     .map(str::to_owned)
     .into();

@@ -4,9 +4,7 @@
 use crate::common::*;
 use bridge_bidding::system::calls;
 use bridge_bidding::systems::leo_standard as mine;
-use bridge_bidding::blocks::competitive::part_scores::MULTI_TWO_DIAMONDS_WAIT;
-use bridge_bidding::blocks::competitive::part_scores::NO_DEFENCE_TO_NOTRUMP_YET;
-use bridge_bidding::blocks::competitive::part_scores::NO_DEFENCE_YET;
+use bridge_bidding::blocks::competitive::part_scores::{ARTIFICIAL_OVERCALLS_TODO, NOTRUMP_OVERCALLS_TODO};
 
 
 
@@ -33,11 +31,15 @@ fn over_one_heart_in_the_direct_seat() {
 
 #[test]
 fn the_balancing_seat_takes_three_off() {
-    assert_eq!(choose("1S P P", "K32.QJ3.K432.K32"), "1NT"); // 2026-12-18: partner's pass read as shown, 12 balances with 1NT
-    // 2♥ is a two-level overcall: 8, +3 for the level, -3 for the seat.
-    assert_eq!(choose("1S P P", "32.KJ932.A32.432"), "2♥"); // 2026-12-18: 2♥ needs 8
+    // 2026-12-22: partner declined to overcall, read as 0-11 (d -2.67, was
+    // +1.33), so d* is 2 lower and 12 with takeout shape doubles.
+    assert_eq!(choose("1S P P", "K32.QJ3.K432.K32"), "X");
+    // 2♥ is a two-level overcall: 2026-12-22, partner's declined overcall
+    // read as 0-11, it needs 9 (was 8) and the takeout double 10.
+    assert_eq!(choose("1S P P", "32.KJ932.A32.432"), "P"); // 8
+    assert_eq!(choose("1S P P", "32.KJ932.A32.J32"), "2♥"); // 9
     assert_eq!(choose("1S P P", "32.KJ932.Q32.432"), "P"); // 6
-    assert_eq!(choose("1S P P", "2.K432.A432.Q432"), "X"); // 9, takeout shape
+    assert_eq!(choose("1S P P", "2.K432.A432.K432"), "X"); // 10, takeout shape
     assert_eq!(choose("1S P P", "2.AK32.A432.KQ32"), "X"); // 16: takeout (the strong double stays 18+)
 }
 
@@ -50,15 +52,38 @@ fn over_a_weak_two_the_price_and_the_situation_cancel() {
 }
 
 #[test]
-fn over_strong_and_notrump_openings_no_defence_yet() {
-    assert!(only_passes("2C", NO_DEFENCE_YET)); // strong
-    assert!(only_passes("1N", NO_DEFENCE_TO_NOTRUMP_YET));
-    assert!(only_passes("1N P 2C", NO_DEFENCE_TO_NOTRUMP_YET)); // Stayman
+fn the_overcall_menus_pass_deliberately_where_nothing_is_written() {
+    // The notrump menu (2026-12-26): their bids show no suit.  TODO: DONT.
+    for auction in ["1N", "1N P P", "2N", "2C", "2C P 2D", "2C P 2D P 2N", "2D P 2N", "2D P 2H P 2N"] {
+        assert!(only_passes(auction, NOTRUMP_OVERCALLS_TODO), "{auction}");
+    }
+    // The artificial menu: their opening or latest bid artificial.
+    for auction in ["2D", "1N P 2C", "1N P 2D", "2H P 2N"] {
+        assert!(only_passes(auction, ARTIFICIAL_OVERCALLS_TODO), "{auction}");
+    }
+}
+
+#[test]
+fn an_interrupted_double_puts_partner_back_in_the_overcall_menu() {
+    // 1♦ X (2♦) ?: read as 1♦ P 2♦ ?, with the doubler's 12-22 in d*.
+    assert_eq!(choose("1D X 2D", "KJ932.32.Q32.K32"), "2♠");
+    assert_eq!(chosen_node("1D X 2D", "KJ932.32.Q32.K32"), "overcall");
+    // Opener after the negative double and their raise: reopening.
+    assert!(chosen_node("1C 1S X 2S", "32.AK3.K2.AQ5432").contains("reopening: own suit"));
+}
+
+#[test]
+fn a_passed_hand_too_weak_for_every_overcall_still_has_a_position() {
+    // Over 1♦-1♠ every overcall needs 12+: the menu's too-weak pass takes all.
+    for auction in ["P 1D P 1S", "P P P 1D P 1S"] {
+        assert!(has_rules(auction), "{auction}");
+        assert!(chosen_node(auction, "32.KJ932.A32.432").contains("too weak"), "{auction}");
+    }
 }
 
 #[test]
 fn directly_over_the_multi_wait() {
-    assert!(only_passes("2D", MULTI_TWO_DIAMONDS_WAIT));
+    assert!(only_passes("2D", ARTIFICIAL_OVERCALLS_TODO));
 }
 
 #[test]
@@ -77,7 +102,7 @@ fn once_the_multi_shows_its_major_it_is_a_weak_two() {
     // After the correction, spades are theirs.
     assert_eq!(choose("2D P 2H P 2S", "2.AQ32.KJ32.Q432"), "X"); // 2026-12-18: 14 with a singleton spade, takeout
     // After the 2NT ask nothing is read yet.
-    assert!(only_passes("2D P 2N", NO_DEFENCE_YET));
+    assert!(only_passes("2D P 2N", NOTRUMP_OVERCALLS_TODO));
 }
 
 #[test]
@@ -112,15 +137,18 @@ fn the_overcaller_comes_in_wherever_only_they_have_bid() {
     assert_eq!(choose("1C P 1H", "AQJ32.32.Q32.432"), "1♠"); // d*: 9 overcalls
     assert_eq!(choose("1C P 1H", "AQJ32.32.K32.432"), "1♠"); // 10
     // 1x P 1y P 1NT P P: -1, so an overcall at two from 10.
-    assert_eq!(choose("1D P 1S P 1N P P", "32.KQ932.32.KJ32"), "2♥"); // 2026-12-18: 9 reaches it
-    assert_eq!(choose("1D P 1S P 1N P P", "32.KQ932.32.AJ32"), "2♥"); // 10
-    // Any 1NT rebid: five diamonds and 10 passed 1♣ P 1♥ (2♦ needed 13).
-    assert_eq!(choose("1C P 1H P 1N P P", "32.32.KQ932.AJ32"), "2♦");
-    // Their 2NT ask over a weak two: no defence yet.
-    assert!(only_passes("2H P 2N", NO_DEFENCE_YET));
+    assert_eq!(choose("1D P 1S P 1N P P", "32.KQ932.32.KJ32"), "P"); // 2026-12-22: partner declined to overcall (read as 0-11): 10 TP no longer reaches it
+    assert_eq!(choose("1D P 1S P 1N P P", "32.KQ932.32.AJ32"), "2♥"); // 11 TP: 2026-12-22, 11 needed
+    // Any 1NT rebid: five diamonds passed 1♣ P 1♥ (2♦ needed 13); since
+    // 2026-12-22 (partner's declined overcall read as 0-11) it takes 11.
+    assert_eq!(choose("1C P 1H P 1N P P", "32.32.KQ932.AJ32"), "2♦"); // 11 TP
+    // Their 2NT ask over a weak two: the artificial menu.
+    assert!(only_passes("2H P 2N", ARTIFICIAL_OVERCALLS_TODO));
     // Any other line of theirs costs +2: 1♠ P 2♣ (2/1), an overcall at two 13.
     assert_eq!(choose("1S P 2C", "32.AQ932.K32.432"), "P"); // 9
-    assert_eq!(choose("1S P 2C", "32.AQ932.KQ2.K32"), "2♥"); // 2026-12-18: 12 overcalls at two
+    // 2026-12-22: partner's declined overcall read as 0-11 (Δd* -4.5): 16.
+    assert_eq!(choose("1S P 2C", "32.AQ932.KQ2.K32"), "P"); // 14
+    assert_eq!(choose("1S P 2C", "32.AQ932.KQ2.KQ2"), "2♥"); // 16
 }
 
 #[test]

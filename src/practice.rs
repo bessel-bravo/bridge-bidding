@@ -11,7 +11,7 @@ use bridge_bidding::abstractions::state::{HandState, MAX_HCP, MAX_POINTS, Summar
 use bridge_bidding::board::Board;
 use bridge_bidding::system::compile::UNAUTHORED_PASS;
 use bridge_bidding::system::dstar::{self, DStar};
-use bridge_bidding::system::view::Stage;
+use bridge_bidding::system::view::{Stage, Who};
 use contract_bridge::auction::Call;
 use contract_bridge::deck::full_deal;
 use contract_bridge::{AbsoluteVulnerability, Hand, Seat, Suit};
@@ -272,10 +272,17 @@ impl Deal<'_> {
     /// in the overcalling and reopening stages, the LOTT discount
     fn dstar_line(&self, calls: &[Call], state: &HandState) -> String {
         let ranges = [Seat::South, Seat::West, Seat::North, Seat::East].map(|seat| self.seat_range(seat, calls));
-        let star = DStar::new(ranges).with_passes([Seat::South, Seat::West, Seat::North, Seat::East].map(|seat| self.passed_last(seat, calls)));
+        let south = (0..4).find(|index| seat_of(self.board.dealer, *index) == Seat::South).unwrap_or(0);
+        let star = DStar::new(ranges)
+            .with_passes([Seat::South, Seat::West, Seat::North, Seat::East].map(|seat| self.passed_last(seat, calls)))
+            .with_declined(dstar::declined_overcalls(calls, south));
         let d_me = f32::from(state.points()) - dstar::EVEN;
         let mut line = format!("d* {:+.1} (partner ~{:.0} TP)", star.value(d_me), dstar::EVEN + star.value(d_me));
         let south_to_act = seat_of(self.board.dealer, calls.len()) == Seat::South && self.board.to_act().is_some();
+        // Against the index hand's d*, where the stage is priced by one.
+        if south_to_act && let Some(index) = dstar::index_for(Stage::after(calls), dstar::advancing(calls)) {
+            line.push_str(&format!("  Δd* {:+.1} vs {}", dstar::delta(&star, index), index.auction.replace('D', "♦").replace('H', "♥")));
+        }
         if south_to_act && matches!(Stage::after(calls), Stage::Overcalling | Stage::Reopening) {
             let shortest = |seat: Seat, suit: Suit| proved(self.loaded, self.board.dealer, seat, calls).map_or(0, |summary| summary.length(suit).0);
             let fit = SUITS.iter().map(|suit| shortest(Seat::East, *suit) + shortest(Seat::West, *suit)).max().unwrap_or(0);
@@ -303,7 +310,11 @@ impl Deal<'_> {
         let hcp = proved.as_ref().map_or((0, MAX_HCP), |summary| summary.hcp);
         let (points, hcp) = (range(points, MAX_POINTS), range(hcp, MAX_HCP));
         rows.push(row("TP|HCP", &format!("{points}/{hcp}")));
-        rows.push(row("d", &self.seat_range(seat, calls).map_or_else(|| "0".to_owned(), |range| format!("{:+.1}", dstar::d_read(range, !self.passed_last(seat, calls))))));
+        let at = (0..4).find(|index| seat_of(self.board.dealer, *index) == seat).unwrap_or(0);
+        let star = DStar::new([self.seat_range(seat, calls), None, None, None])
+            .with_passes([self.passed_last(seat, calls), false, false, false])
+            .with_declined(dstar::declined_overcalls(calls, at));
+        rows.push(row("d", &self.seat_range(seat, calls).map_or_else(|| "0".to_owned(), |_| format!("{:+.1}", star.d(Who::Me)))));
         for suit in SUITS {
             let length = proved.as_ref().map_or((0, 13), |summary| summary.length(suit));
             rows.push(row(&suit.to_string(), &range((length.0, length.1.min(10)), 10)));

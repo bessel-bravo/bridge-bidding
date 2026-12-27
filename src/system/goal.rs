@@ -139,6 +139,9 @@ pub struct Margin {
     /// Lower proven bars for bidding game, where some test of the auction
     /// holds: game values there need only this many combined total points proven
     pub wider_for_bidding: Vec<(Available, u8)>,
+    /// Where 24 proven isn't game however much more is possible: only the
+    /// proven bar counts
+    pub without_room: Vec<Available>,
 }
 
 impl Default for Margin {
@@ -147,6 +150,7 @@ impl Default for Margin {
             hcp: 1,
             wider_for_passing: Vec::new(),
             wider_for_bidding: Vec::new(),
+            without_room: Vec::new(),
         }
     }
 }
@@ -166,12 +170,23 @@ impl Margin {
         self
     }
 
+    /// Wherever this holds, game needs the proven bar: no game on 24 because
+    /// 27 is still possible
+    #[must_use]
+    pub fn without_room(mut self, at: Available) -> Self {
+        self.without_room.push(at);
+        self
+    }
+
     /// What game values need at this point in the auction: the mandatory bar,
     /// or the accepting one when partner's last bid invited, lowered where
     /// the system says so
     #[must_use]
     pub fn game_bar(&self, view: &AuctionView<'_>, invited: bool) -> GameBar {
-        let base = if invited { GameBar::ACCEPT } else { GameBar::MANDATORY };
+        let mut base = if invited { GameBar::ACCEPT } else { GameBar::MANDATORY };
+        if self.without_room.iter().any(|at| at.holds(view)) {
+            base.with_room = None;
+        }
         self.wider_for_bidding
             .iter()
             .filter(|(at, _)| at.holds(view))

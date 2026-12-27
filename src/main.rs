@@ -9,7 +9,7 @@ use bridge_bidding::cache;
 use bridge_bidding::check::{Analysis, Finding, Proof, node_name};
 use bridge_bidding::io::pbn::{self, PbnBoard};
 use bridge_bidding::prove::goals::{GoalCheck, Verdict, check_goals_in};
-use bridge_bidding::prove::{check_artificial_in, check_forcing_in, check_pass_or_correct_in, is_game, necessity};
+use bridge_bidding::prove::{check_artificial_in, check_forcing_in, check_pass_or_correct_in, is_game, necessity_in};
 use bridge_bidding::system::goal::Goal;
 use bridge_bidding::system::flatten::{Branch, FlatPosition, flatten_at};
 use bridge_bidding::system::compile::ambiguity;
@@ -24,6 +24,7 @@ use contract_bridge::deck::full_deal;
 use contract_bridge::{AbsoluteVulnerability, FullDeal, Hand, Seat, Suit};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
+use std::collections::HashSet;
 use std::error::Error;
 use std::process::ExitCode;
 use bridge_bidding::system::compile::UNAUTHORED_PASS;
@@ -39,9 +40,8 @@ Usage: bridge-bidding [--system NAME] <COMMAND>
   bridge-bidding deal <DEAL>      Print facts about each hand of a PBN deal string
   bridge-bidding replay <FILE>    Replay every board in a PBN file
   bridge-bidding ambiguity        Show which discriminators the openings need
-  bridge-bidding check [--necessity]
-                                  Prove the system consistent and its forcing bids forced; with
-                                  --necessity, also test each discriminator (minutes each: many hours)
+  bridge-bidding check            Prove the system consistent, its forcing bids forced, and each
+                                  discriminator needed
   bridge-bidding findings         Prove the system consistent: the fast part of check
   bridge-bidding passes           Report what names each pass, and where a pass is unauthored
   bridge-bidding tree [CALL...]   Print a position call by call: TP bands, cards, other, not bid
@@ -91,8 +91,7 @@ fn main() -> ExitCode {
         ["hand", hand] => print_hand(hand),
         ["deal", deal] => print_deal(deal),
         ["replay", path] => replay_file(path),
-        ["check"] => print_check(false),
-        ["check", "--necessity"] => print_check(true),
+        ["check"] => print_check(),
         ["proofs", ref calls @ ..] => print_proofs(calls),
         ["tree", "--ordered", ref calls @ ..] => print_tree(calls),
         ["tree", "--check"] => check_described(),
@@ -331,7 +330,7 @@ fn print_passes() -> Result<ExitCode, Box<dyn Error>> {
     Ok(if total == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
-fn print_check(each_discriminator: bool) -> Result<ExitCode, Box<dyn Error>> {
+fn print_check() -> Result<ExitCode, Box<dyn Error>> {
     let loaded = Loaded::checking_stages();
     let mut passed = true;
 
@@ -353,15 +352,9 @@ fn print_check(each_discriminator: bool) -> Result<ExitCode, Box<dyn Error>> {
         }
     }
 
-    // Each one means compiling the whole system without it and comparing every
-    // hand's call: minutes each, and there are nearly 200.
-    let needed = if each_discriminator {
-        println!("\nDiscriminators (states summed over every position they apply to)");
-        necessity(&loaded.authored, &loaded.universe)
-    } else {
-        Vec::new()
-    };
-    for necessity in needed {
+    let context = loaded.context();
+    println!("\nDiscriminators (states summed over every position they apply to)");
+    for necessity in necessity_in(&context) {
         if necessity.is_needed() {
             println!("  needed      {}: dropping it leaves {} tied states", necessity.name, necessity.ties);
         } else if necessity.changes > 0 {
@@ -375,7 +368,6 @@ fn print_check(each_discriminator: bool) -> Result<ExitCode, Box<dyn Error>> {
     }
 
     println!("\nForcing bids (opponents silent; first seat only)");
-    let context = loaded.context();
     for check in check_forcing_in(&context) {
         if check.auction.first() == Some(&Call::Pass) {
             continue;
@@ -412,9 +404,15 @@ fn print_check(each_discriminator: bool) -> Result<ExitCode, Box<dyn Error>> {
         println!("  {} {} [{}]: {verdict}", node_name(&check.auction), check.call, check.node);
     }
 
-    let artificial: Vec<_> = check_artificial_in(&context)
+    // An artificial bid may hold its suit by luck somewhere (a key-card
+    // answer, say): the declaration is wrong only if it always does.
+    let bids = check_artificial_in(&context);
+    let ever_artificial: HashSet<String> =
+        bids.iter().filter(|check| !check.natural).map(|check| check.node.clone()).collect();
+    let artificial: Vec<_> = bids
         .into_iter()
-        .filter(|check| check.auction.first() != Some(&Call::Pass) && (check.is_wrong() || check.is_undeclared()))
+        .filter(|check| check.auction.first() != Some(&Call::Pass))
+        .filter(|check| check.is_undeclared() || (check.is_wrong() && !ever_artificial.contains(&check.node)))
         .collect();
     if !artificial.is_empty() {
         println!("\nArtificial bids (a suit bid without 3+ cards, notrump without balanced; first seat only)");
@@ -559,7 +557,27 @@ fn print_described(calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
         return Err(format!("no rules after {}", node_name(&calls)).into());
     };
     print!("{position}");
+    print_unaffordable(&loaded, &calls);
     Ok(if position.inexact.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+/// Where every hand passes although bids are on offer (a menu every hand
+/// here is too weak for), name the bids on offer
+fn print_unaffordable(loaded: &Loaded, calls: &[Call]) {
+    let only_pass = loaded.system.position(calls).is_some_and(|position| position.rules.iter().all(|rule| rule.call == Call::Pass));
+    let Some(shown) = loaded.analysis.knowledge_at(calls).filter(|_| only_pass) else { return };
+    let universe = loaded.universe.layer(loaded.system.position(calls).map_or_else(Default::default, |position| position.layer));
+    let view = AuctionView::new(calls, universe, shown).with_history(loaded.system.history(calls));
+    let offered: Vec<&str> = loaded
+        .authored
+        .nodes
+        .iter()
+        .filter(|node| node.pass_kind().is_none() && node.is_available(&view))
+        .map(|node| node.name.as_str())
+        .collect();
+    if !offered.is_empty() {
+        println!("  on offer, but no hand here can afford it: {}", offered.join(", "));
+    }
 }
 
 fn print_tree(calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
@@ -567,9 +585,11 @@ fn print_tree(calls: &[&str]) -> Result<ExitCode, Box<dyn Error>> {
     let loaded = Loaded::mine();
 
     print!("{}", loaded.flat_node(&calls)?);
+    print_unaffordable(&loaded, &calls);
 
     if let Some(shown) = loaded.analysis.knowledge_at(&calls) {
-        let view = AuctionView::new(&calls, &loaded.universe, shown).with_history(loaded.system.history(&calls));
+        let universe = loaded.universe.layer(loaded.system.position(&calls).map_or_else(Default::default, |position| position.layer));
+        let view = AuctionView::new(&calls, universe, shown).with_history(loaded.system.history(&calls));
         println!("  nodes available here:");
         for node in loaded.authored.nodes.iter().filter(|node| node.is_available(&view)) {
             println!("    {} (when {})", node.name, node.availability());
@@ -840,7 +860,7 @@ fn dstar_at(loaded: &Loaded, calls: &[Call]) -> (DStar, u8, Vec<Option<bridge_bi
     let shortest = |who: usize, suit: usize| summaries[who].as_ref().and_then(Option::as_ref).map_or(0, |summary| summary.lengths[suit].0);
     let fit = (0..4).map(|suit| shortest(1, suit) + shortest(3, suit)).max().unwrap_or(0);
     let passed = core::array::from_fn(|who| (0..calls.len()).rev().find(|index| index % 4 == (actor + who) % 4).is_some_and(|index| calls[index] == Call::Pass));
-    (DStar::new(ranges).with_passes(passed), fit, summaries.into_iter().map(Option::flatten).collect())
+    (DStar::new(ranges).with_passes(passed).with_declined(dstar::declined_overcalls(calls, calls.len())), fit, summaries.into_iter().map(Option::flatten).collect())
 }
 
 fn print_minima(all: bool) -> Result<ExitCode, Box<dyn Error>> {
@@ -873,7 +893,11 @@ fn print_dstar(hand: Option<&str>, calls: &[&str]) -> Result<ExitCode, Box<dyn E
     println!("{} ?   stage: {stage:?}", node_name(&calls));
     for (who, name) in dstar::SEATS.iter().zip(["me", "LHO", "partner", "RHO"]).skip(1) {
         match star.ranges[[Who::Me, Who::Lho, Who::Partner, Who::Rho].iter().position(|w| w == who).unwrap_or(0)] {
-            Some((low, high)) => println!("  {name:<8} {low:>2}-{high:<2} TP   d = {:+.2}", star.d(*who)),
+            Some((low, high)) => {
+                let declined = star.reads_declined(*who);
+                let read = if declined { format!(" (declined to overcall: read as {low}-{})", high.min(dstar::DECLINED_MAX)) } else { String::new() };
+                println!("  {name:<8} {low:>2}-{high:<2} TP   d = {:+.2}{read}", star.d(*who));
+            }
             None => println!("  {name:<8} no turn yet   d = 0"),
         }
     }
@@ -898,11 +922,12 @@ fn print_dstar(hand: Option<&str>, calls: &[&str]) -> Result<ExitCode, Box<dyn E
     }
     match dstar::index_for(stage, dstar::advancing(&calls)) {
         Some(index) => println!(
-            "  index {} ? (d_me {:+.0}): d* {:+.2}; here at that d_me {:+.2}: requirements move {:+}",
+            "  index {} ? (d_me {:+.0}): d* {:+.2}; here at that d_me {:+.2}: Δd* {:+.2}, requirements move {:+}",
             index.auction,
             index.d_me,
             index.value,
             star.value(index.d_me),
+            dstar::delta(&star, index),
             dstar::shift_against(&star, index)
         ),
         None => println!("  no index hand prices this stage"),

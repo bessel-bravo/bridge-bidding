@@ -1718,6 +1718,7 @@ impl Authored {
         self.discriminators.extend(other.discriminators);
         self.margin.wider_for_passing.extend(other.margin.wider_for_passing);
         self.margin.wider_for_bidding.extend(other.margin.wider_for_bidding);
+        self.margin.without_room.extend(other.margin.without_room);
         self
     }
 

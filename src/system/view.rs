@@ -49,7 +49,8 @@ impl Role {
 ///
 /// Every position has exactly one stage, and every generic node declares
 /// the one stage it's written for.  A double or redouble counts as having
-/// bid; passes don't.  The definitions are applied strictly; competitive
+/// bid, until the opponents bid over our double ([`read_interrupted`]);
+/// passes don't.  The definitions are applied strictly; competitive
 /// support is checked before the catch-all messy stage, so the advancer's
 /// (1♥) 1♠ (2♥) ? is competitive support although three players have bid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -85,8 +86,12 @@ impl Stage {
 
     /// The stage of the seat about to call after these calls, read plainly
     /// (without the defenders' reading of the multi, which never moves a stage)
+    ///
+    /// Our side's interrupted doubles are read as passes
+    /// ([`read_interrupted`]).
     #[must_use]
     pub fn after(auction: &[Call]) -> Self {
+        let auction = &read_interrupted(auction);
         let actor = auction.len() % 4;
         let mut acted = [0; 4];
         let mut opener = None;
@@ -119,6 +124,33 @@ impl Stage {
             _ => Self::Messy,
         }
     }
+}
+
+/// The calls as the seat about to call reads them: each of our side's
+/// doubles an opponent has since bid over, before our side bid again, as a
+/// pass (agreed 2026-12-26)
+///
+/// A double counts as our side's action until it's interrupted: 1♥ X P ?
+/// answers it, but 1♥ X 2♥ ? reads as 1♥ P 2♥ ?, so the doubler's partner
+/// is back in the overcall menu, and 1♣ 1♠ X 2♠ ? as 1♣ 1♠ P 2♠ ?, opener
+/// reopening.  What the double showed stays shown: d* reads it.  Only a bid
+/// interrupts (redoubles: later).
+#[must_use]
+pub fn read_interrupted(auction: &[Call]) -> Vec<Call> {
+    let ours = auction.len() % 2;
+    let mut read = auction.to_vec();
+    for (index, call) in auction.iter().enumerate() {
+        if *call != Call::Double || index % 2 != ours {
+            continue;
+        }
+        let next_bid = auction[index + 1..].iter().enumerate().find(|(_, call)| matches!(call, Call::Bid(_)));
+        if let Some((offset, _)) = next_bid
+            && (index + 1 + offset) % 2 != ours
+        {
+            read[index] = Call::Pass;
+        }
+    }
+    read
 }
 
 /// A seat, relative to the player about to call
@@ -198,6 +230,10 @@ pub struct AuctionView<'a> {
     /// The calls, as read: the multi's calls before its weak two may be
     /// read as passes
     auction: Vec<Call>,
+    /// The calls with our side's interrupted doubles read as passes
+    /// ([`read_interrupted`]): what the stage, the roles, who has acted
+    /// and the lines read
+    read: Vec<Call>,
     /// The opening is a weak two by agreement: the multi's 2♥ or 2♠
     weak_two_by_agreement: bool,
     /// Our side has made a game-forcing bid, and nobody has bid game since
@@ -220,6 +256,7 @@ impl<'a> AuctionView<'a> {
     #[must_use]
     pub fn new(auction: &[Call], universe: &'a Universe, shown: &'a [StateSet; 4]) -> Self {
         let actor = auction.len() % 4;
+        let read = read_interrupted(auction);
         let mut view = Self {
             calls: auction.len(),
             role: Role::Unopened,
@@ -234,12 +271,13 @@ impl<'a> AuctionView<'a> {
             bids: [0; 4],
             acted: [0; 4],
             interfered: false,
-            trailing_passes: auction.iter().rev().take_while(|call| **call == Call::Pass).count(),
+            trailing_passes: read.iter().rev().take_while(|call| **call == Call::Pass).count(),
             last_bid: [None; 4],
             history: Vec::new(),
             universe,
             shown,
             auction: auction.to_vec(),
+            read: read.clone(),
             weak_two_by_agreement: false,
             game_forced: false,
             last_bid_artificial: false,
@@ -250,7 +288,7 @@ impl<'a> AuctionView<'a> {
 
         // Which side has acted first, from the caller's: our side or theirs
         let mut ours_acted = false;
-        for (index, call) in auction.iter().enumerate() {
+        for (index, call) in read.iter().enumerate() {
             if *call == Call::Pass {
                 continue;
             }
@@ -453,6 +491,13 @@ impl<'a> AuctionView<'a> {
         matches!(self.auction.as_slice(), [.., Call::Double, Call::Pass])
     }
 
+    /// Whether a seat has doubled, interrupted doubles included
+    #[must_use]
+    pub fn doubled(&self, who: Who) -> bool {
+        let seat = (self.calls + who.offset()) % 4;
+        self.auction.iter().enumerate().any(|(index, call)| index % 4 == seat && *call == Call::Double)
+    }
+
     /// How many bids a seat has made
     #[must_use]
     pub const fn bids_by(&self, who: Who) -> usize {
@@ -493,6 +538,12 @@ impl<'a> AuctionView<'a> {
     #[must_use]
     pub const fn stage(&self) -> Stage {
         self.stage
+    }
+
+    /// The calls so far
+    #[must_use]
+    pub fn auction(&self) -> &[Call] {
+        &self.auction
     }
 
     /// Whether players from both sides have acted (bid or doubled)
@@ -557,10 +608,11 @@ impl<'a> AuctionView<'a> {
     }
 
     /// The calls from the opening bid on, as read (the multi's weak two
-    /// read as the opening), or none before anyone bids
+    /// read as the opening, our interrupted doubles as passes), or none
+    /// before anyone bids
     #[must_use]
     pub fn from_opening(&self) -> &[Call] {
-        self.opening_index.map_or(&[], |index| &self.auction[index..])
+        self.opening_index.map_or(&[], |index| &self.read[index..])
     }
 
     /// Whether the contract is our 3NT, bid as a game: ours, exactly 3NT, and

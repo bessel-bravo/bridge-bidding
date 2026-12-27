@@ -92,6 +92,16 @@ pub enum Available {
     PartnerInvited,
     /// The latest call other than pass was the opponents'
     TheyCalledLast,
+    /// The bids so far, by anyone (passes and doubles left out), are one of
+    /// these sequences
+    BidsWere(Vec<Vec<Bid>>),
+    /// The latest call was RHO's double of partner's bid: (1♣) 1♦ (X) ?
+    RhoDoubledPartner,
+    /// The opening is the multi's weak two, read by the defenders
+    WeakTwoByAgreement,
+    /// A seat has doubled, even a double since interrupted (read as a pass
+    /// for the stage: see [`read_interrupted`](super::view::read_interrupted))
+    HasDoubled(Who),
     /// A seat's calls give this status to a fact about its hand
     Shows {
         /// The seat
@@ -351,6 +361,38 @@ pub const fn game_forced() -> Available {
     Available::GameForced
 }
 
+/// The bids so far, by anyone (passes and doubles left out), are one of
+/// these, each written as bids separated by spaces (`2C 2D 2NT`)
+///
+/// # Panics
+///
+/// If a bid is malformed: these are written in the system.
+#[must_use]
+pub fn bids_were(sequences: &[&str]) -> Available {
+    let parse = |sequence: &str| -> Vec<Bid> {
+        sequence.split_whitespace().map(|bid| bid.parse().expect("bids are well formed")).collect()
+    };
+    Available::BidsWere(sequences.iter().map(|sequence| parse(sequence)).collect())
+}
+
+/// The latest call was RHO's double of partner's bid: (1♣) 1♦ (X) ?
+#[must_use]
+pub const fn rho_doubled_partner() -> Available {
+    Available::RhoDoubledPartner
+}
+
+/// A seat has doubled, even a double the opponents have since bid over
+#[must_use]
+pub const fn has_doubled(who: Who) -> Available {
+    Available::HasDoubled(who)
+}
+
+/// The opening is the multi's weak two, read by the defenders (2♦-P-2♥-?)
+#[must_use]
+pub const fn weak_two_by_agreement() -> Available {
+    Available::WeakTwoByAgreement
+}
+
 /// The latest bid was declared artificial: not a contract to play
 #[must_use]
 pub const fn last_bid_artificial() -> Available {
@@ -449,6 +491,19 @@ impl Available {
             Self::PartnerBidLast => matches!(view.last_call(), Some((Who::Partner, Call::Bid(_)))),
             Self::PartnerInvited => view.partner_invited(),
             Self::TheyCalledLast => matches!(view.last_call(), Some((Who::Lho | Who::Rho, _))),
+            Self::BidsWere(sequences) => {
+                let bids: Vec<Bid> =
+                    view.auction().iter().filter_map(|call| if let Call::Bid(bid) = call { Some(*bid) } else { None }).collect();
+                sequences.contains(&bids)
+            }
+            Self::WeakTwoByAgreement => view.weak_two_by_agreement(),
+            Self::HasDoubled(who) => view.doubled(*who),
+            Self::RhoDoubledPartner => {
+                let auction = view.auction();
+                auction.len() >= 2
+                    && auction[auction.len() - 1] == Call::Double
+                    && matches!(auction[auction.len() - 2], Call::Bid(_))
+            }
             Self::Shows { who, fact, status } => view.status(*who, fact) == *status,
             Self::All(parts) => parts.iter().all(|part| part.holds(view)),
             Self::Any(parts) => parts.iter().any(|part| part.holds(view)),
@@ -584,6 +639,16 @@ impl fmt::Display for Available {
             Self::PartnerBidLast => f.write_str("partner bid last"),
             Self::PartnerInvited => f.write_str("partner invited"),
             Self::TheyCalledLast => f.write_str("the opponents called last"),
+            Self::BidsWere(sequences) => {
+                let text: Vec<String> = sequences
+                    .iter()
+                    .map(|bids| bids.iter().map(ToString::to_string).collect::<Vec<_>>().join("-"))
+                    .collect();
+                write!(f, "the bids were {}", text.join(" or "))
+            }
+            Self::RhoDoubledPartner => f.write_str("RHO doubled partner's bid"),
+            Self::WeakTwoByAgreement => f.write_str("the multi's weak two, read as an opening"),
+            Self::HasDoubled(who) => write!(f, "{who} has doubled"),
             Self::Shows { who, fact, status: Status::Proven } => write!(f, "{who} showed {fact}"),
             Self::Shows { who, fact, status } => write!(f, "{who}'s {fact} is {status}"),
             Self::All(parts) => join(f, parts, " and "),

@@ -3,9 +3,9 @@
 //! Two kinds of node live here (agreed 2026-11-13):
 //!
 //! - **Passes made on purpose**, each a named placeholder with a TODO, so a
-//!   pass says why it's a pass: waiting over the multi, no defence yet to
-//!   their notrump or conventions, the messy auction, and not escaping a
-//!   poor notrump part score yet.
+//!   pass says why it's a pass: the notrump and artificial overcall menus
+//!   (2026-12-26: their bids show no suit, or are artificial), the messy
+//!   auction, and not escaping a poor notrump part score yet.
 //! - **Competing by expectation** ([`part_score`]): once the opponents are in,
 //!   proof gives way to what the auction suggests partner holds.  Compete in
 //!   our fit to the level our trumps and the strength we expect reach.
@@ -35,10 +35,10 @@ use crate::system::goal::Goal;
 use contract_bridge::Suit;
 use crate::abstractions::knowledge::{PairFact, Status};
 use crate::constraint::{Pred, all, not, partnership};
-use crate::system::view::{MULTI, Role, Who};
+use crate::system::view::{Role, Who};
 use contract_bridge::auction::Call;
 use contract_bridge::Strain;
-use crate::blocks::constructive::openings::{ONE_NOTRUMP, TWO_NOTRUMP};
+use crate::blocks::constructive::openings::ONE_NOTRUMP;
 use crate::blocks::constructive::major_games::MINOR_NOTRUMP_REBID;
 
 /// The node 'messy notrump: 1NT', by expectation
@@ -73,12 +73,10 @@ pub const MESSY_PASS_REOPENING: &str = "messy: pass (reopening)";
 /// The node 'messy: pass', in competitive support
 pub const MESSY_PASS_COMPETITIVE: &str = "messy: pass (competitive support)";
 
-/// The node 'multi 2♦: wait'
-pub const MULTI_TWO_DIAMONDS_WAIT: &str = "multi 2♦: wait";
-/// The node 'no defence to notrump yet'
-pub const NO_DEFENCE_TO_NOTRUMP_YET: &str = "no defence to notrump yet";
-/// The node 'no defence yet'
-pub const NO_DEFENCE_YET: &str = "no defence yet";
+/// The notrump overcall menu's pass, where their bids show no suit
+pub const NOTRUMP_OVERCALLS_TODO: &str = "notrump overcalls: TODO (DONT)";
+/// The artificial overcall menu's pass, over their artificial bids
+pub const ARTIFICIAL_OVERCALLS_TODO: &str = "artificial overcalls: TODO";
 /// The node 'messy: pass'
 pub const MESSY_PASS: &str = "messy: pass";
 /// The node 'game forced in competition: 3NT', their suits stopped
@@ -109,56 +107,34 @@ fn silent_defender() -> Available {
     role(Role::Overcaller).and(!has_acted(Who::Me)).and(!has_acted(Who::Partner))
 }
 
-/// Their notrump openings
-fn over_their_notrump() -> Available {
-    opening_was(ONE_NOTRUMP).or(opening_was(TWO_NOTRUMP))
-}
-
-/// Directly over the multi, before their major shows
-fn over_the_multi() -> Available {
-    opening_was(MULTI).and(crate::system::available::bid_count(1))
-}
-
-/// Over the multi 2♦: wait for their major (2♦-P-2♥-? reads as a weak two)
+/// The notrump overcall menu: their bids show no suit (1NT, 2NT, strong
+/// 2♣ and its 2♦ and 2NT, the multi's 2NT)
 ///
-/// TODO: a direct defence (Dixon) over 2♦.
+/// TODO: DONT.
 #[must_use]
-pub fn wait_over_the_multi() -> FixedNode {
-    GenericNode::new(MULTI_TWO_DIAMONDS_WAIT)
+pub fn notrump_overcalls_todo() -> FixedNode {
+    GenericNode::new(NOTRUMP_OVERCALLS_TODO)
         .stage(Stage::Overcalling)
-        .notes("Pass over the multi and wait: once their major shows, it's a weak two. TODO: a direct defence.")
-        .available(silent_defender().and(over_the_multi()))
+        .notes("Their bids show no suit (1NT, 2NT, strong 2♣, 2♣-2♦, 2♣-2♦-2NT, 2♦-2NT, 2♦-2♥-2NT): pass. TODO: DONT.")
+        .available(silent_defender().and(overcalls::over_no_suit_shown()))
         .pass(PassKind::Authored)
         .when(always())
 }
 
-/// Over their 1NT or 2NT, and its Stayman and transfers: pass
+/// The artificial overcall menu: their opening or latest bid is
+/// artificial (the multi 2♦, Stayman, a transfer, an ask), below 3NT
 ///
-/// TODO: a defence to notrump.
+/// TODO: artificial overcalls, starting with the multi 2♦.
 #[must_use]
-pub fn no_defence_to_notrump() -> FixedNode {
-    GenericNode::new(NO_DEFENCE_TO_NOTRUMP_YET)
+pub fn artificial_overcalls_todo() -> FixedNode {
+    GenericNode::new(ARTIFICIAL_OVERCALLS_TODO)
         .stage(Stage::Overcalling)
-        .notes("Over their notrump, and its Stayman and transfers: pass. TODO: a defence to notrump.")
-        .available(silent_defender().and(over_their_notrump()))
-        .pass(PassKind::Authored)
-        .when(always())
-}
-
-/// Over any other artificial opening (strong 2♣, the multi's asks), and
-/// their 2NT ask over a weak two: pass
-///
-/// TODO: defences to these.
-#[must_use]
-pub fn no_defence_yet() -> FixedNode {
-    GenericNode::new(NO_DEFENCE_YET)
-        .stage(Stage::Overcalling)
-        .notes("Over their artificial openings and asks (strong 2♣, the multi's 2NT): pass. TODO: defences.")
+        .notes("Their opening or latest bid is artificial (the multi 2♦, Stayman, a transfer, an ask): pass. TODO: artificial overcalls.")
         .available(
             silent_defender()
-                .and((!overcalls::silent_over_a_natural_opening()).or(overcalls::over_their_ask()))
-                .and(!over_their_notrump())
-                .and(!over_the_multi()),
+                .and(!overcalls::over_no_suit_shown())
+                .and(!overcalls::natural_menu())
+                .and(contract_below("3NT")),
         )
         .pass(PassKind::Authored)
         .when(always())
@@ -515,9 +491,8 @@ pub fn dont_escape_one_notrump() -> FixedNode {
 #[must_use]
 pub fn nodes() -> Vec<GenericNode> {
     let mut nodes: Vec<GenericNode> = vec![
-        wait_over_the_multi().into(),
-        no_defence_to_notrump().into(),
-        no_defence_yet().into(),
+        notrump_overcalls_todo().into(),
+        artificial_overcalls_todo().into(),
     ];
     nodes.extend(GenericNode::from(messy_pass()).per_stage(&[
         (Stage::Messy, MESSY_PASS),
@@ -559,7 +534,7 @@ pub fn nodes() -> Vec<GenericNode> {
 
 /// Nodes that come after every other bid at a position: judgement and
 /// deliberate passes
-pub const LAST: [&str; 18] = [
+pub const LAST: [&str; 19] = [
     GAME_FORCED_MAJOR_GAME,
     GAME_FORCED_OWN_SUIT,
     GAME_FORCED_MINOR_FIT,
@@ -577,7 +552,8 @@ pub const LAST: [&str; 18] = [
     MESSY_PASS,
     ONE_M_ONE_Y_ONE_NT_DON_T_ESCAPE,
     ONE_NT_DON_T_ESCAPE,
-    NO_DEFENCE_YET,
+    NOTRUMP_OVERCALLS_TODO,
+    ARTIFICIAL_OVERCALLS_TODO,
 ];
 
 /// Every other bid comes first; competing comes before the messy pass

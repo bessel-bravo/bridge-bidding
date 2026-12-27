@@ -479,8 +479,9 @@ impl<'a> Walker<'a> {
 
             let mut next = auction.to_vec();
             next.push(call);
-            out.analysis.positions.push((next.clone(), after.each_ref().map(StateSet::packed), next_layer));
+            // A position with rules records itself when walked, in its own layer.
             if self.node_at(&next).is_none() {
+                out.analysis.positions.push((next.clone(), after.each_ref().map(StateSet::packed), next_layer));
                 next.push(Call::Pass);
             }
             self.walk(out, &next, after, next_layer);

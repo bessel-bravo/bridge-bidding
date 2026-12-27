@@ -8,8 +8,9 @@
 //!   live with the blocks they wait on; this block has the generic one,
 //!   **no development coded**: partner's natural bid, and nothing written
 //!   after it; and over the opponents, with nothing written, their
-//!   contract at 3NT or higher, our side silent after the first round, or
-//!   our contract doubled.
+//!   contract at 3NT or higher, or our contract doubled.  (With our side
+//!   silent, the overcall menus name every pass: see
+//!   `competitive::overcalls::natural_menu`.)
 //! - **To play**: partner's natural, non-forcing bid (or nobody has
 //!   opened), and we'd rather play it than pay for the development on offer.
 //! - **Too weak**: strength alone decides, and we can't afford any bid on
@@ -45,8 +46,6 @@ pub const TOO_WEAK: &str = "too weak";
 pub const NO_DEVELOPMENT: &str = "no development coded";
 /// Their contract at 3NT or higher, with nothing written
 pub const NO_COMPETING_HIGH: &str = "no competing at 3NT or higher yet";
-/// Defending, our side silent, after the first round
-pub const SILENT_DEFENDERS: &str = "silent defenders: nothing coded";
 /// Our contract doubled, with nothing written
 pub const NO_RESCUE: &str = "doubled: no rescue coded";
 
@@ -131,29 +130,6 @@ pub fn no_competing_high() -> FixedNode {
         .nothing_else()
 }
 
-/// Defending with our side silent, their contract below 3NT, and nothing
-/// written (the overcalls are over their opening): pass
-///
-/// TODO: coming in later, over their constructive auction.
-#[must_use]
-pub fn silent_defenders() -> FixedNode {
-    GenericNode::new(SILENT_DEFENDERS)
-        .stage(Stage::Overcalling)
-        .notes("Defending, our side silent, and nothing written over their auction so far: pass. TODO: coming in later.")
-        .available(
-            they_called_last()
-                .and(their_contract())
-                .and(contract_below("3NT"))
-                .and(role(Role::Overcaller).or(role(Role::Advancer)))
-                .and(!has_acted(Who::Me))
-                .and(!has_acted(Who::Partner)),
-        )
-        .pass(PassKind::Authored)
-        .when(always())
-        .contested()
-        .nothing_else()
-}
-
 /// Our contract doubled, and nothing written: pass, and play it doubled
 ///
 /// TODO: rescues, and redoubles.
@@ -171,7 +147,7 @@ pub fn no_rescue() -> FixedNode {
 /// Every node here
 #[must_use]
 pub fn nodes() -> Vec<GenericNode> {
-    let mut nodes = vec![GenericNode::from(silent_defenders())];
+    let mut nodes = Vec::new();
     nodes.extend(GenericNode::from(to_play()).per_stage(&[(Stage::Continuation, TO_PLAY), (Stage::Messy, TO_PLAY_MESSY)]));
     nodes.extend(GenericNode::from(too_weak()).per_stage(&[(Stage::Opening, TOO_WEAK), (Stage::Responding, TOO_WEAK_RESPONDING), (Stage::Overcalling, TOO_WEAK_OVERCALLING), (Stage::CompetitiveSupport, TOO_WEAK_COMPETITIVE), (Stage::Continuation, TOO_WEAK_CONTINUATION), (Stage::Messy, TOO_WEAK_MESSY)]));
     nodes.extend(GenericNode::from(cant_compete()).per_stage(&[(Stage::Reopening, CANT_COMPETE), (Stage::CompetitiveSupport, CANT_COMPETE_COMPETITIVE), (Stage::Messy, CANT_COMPETE_MESSY)]));
@@ -224,7 +200,7 @@ pub const NO_RESCUE_MESSY: &str = "doubled: no rescue coded (messy)";
 pub fn discriminators() -> Vec<Discriminator> {
     vec![Discriminator::last(
         "any bid before a plain pass",
-        &[TO_PLAY, TOO_WEAK, CANT_COMPETE, NO_DEVELOPMENT, NO_COMPETING_HIGH, SILENT_DEFENDERS, NO_RESCUE],
+        &[TO_PLAY, TOO_WEAK, CANT_COMPETE, NO_DEVELOPMENT, NO_COMPETING_HIGH, NO_RESCUE],
     )]
 }
 

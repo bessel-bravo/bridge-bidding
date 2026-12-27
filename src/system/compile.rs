@@ -97,7 +97,7 @@ fn compile_with(authored: &Authored, universe: &Universe, check_stages: bool) ->
         }
     }
     let known: std::collections::HashSet<&str> = authored.nodes.iter().map(|node| node.name.as_str()).collect();
-    let margins = authored.margin.wider_for_bidding.iter().chain(&authored.margin.wider_for_passing).map(|(at, _)| ("margin", at));
+    let margins = authored.margin.wider_for_bidding.iter().chain(&authored.margin.wider_for_passing).map(|(at, _)| ("margin", at)).chain(authored.margin.without_room.iter().map(|at| ("margin", at)));
     for (node, available) in authored.nodes.iter().map(|node| (node.name.as_str(), node.availability())).chain(margins) {
         for name in available.node_names() {
             if !known.contains(name) {
@@ -479,21 +479,37 @@ impl Compiler<'_> {
     /// like that (generic games are available almost everywhere) isn't
     /// compiled at all: it's an implicit pass.  Dropped bids are still
     /// recorded, so a node that can never be made anywhere is still found.
-    fn live_bids(&self, out: &mut Fragment, calls: &[Call], history: &[Option<String>], knowledge: &[StateSet; 4], layer: Layer) -> Vec<Bound> {
+    ///
+    /// Also says whether a bid was on offer that no hand here can make.
+    fn live_bids(&self, out: &mut Fragment, calls: &[Call], history: &[Option<String>], knowledge: &[StateSet; 4], layer: Layer) -> (Vec<Bound>, bool) {
         let universe = self.universe.layer(layer);
         let position = calls.len() % 4;
         let reach = &knowledge[position];
         let partner = &knowledge[(position + 2) % 4];
         let mut live = Vec::new();
+        let mut unaffordable = false;
         for mut bid in bids(self.authored, calls, universe, knowledge, history.to_vec(), &mut out.stages) {
             bid.eligible = bid.eligible.resolve(partner, universe);
             if bid.eligible.within(universe, reach).is_empty() {
+                unaffordable |= bid.call != Call::Pass;
                 out.live.entry((bid.node.clone(), bid.call.to_string())).or_insert((bid.call, false));
             } else {
                 live.push(bid);
             }
         }
-        live
+        (live, unaffordable)
+    }
+
+    /// Whether a point is a menu every hand is too weak for: the overcall
+    /// menu, its bids on offer but none affordable (a passed hand over
+    /// 1♦ P 1♠, say), so its too-weak pass takes every hand
+    ///
+    /// Recorded as a position (2026-12-26), so the pass reads as the menu's
+    /// too-weak branch rather than an implicit pass.
+    fn too_weak_for_all(calls: &[Call], bids: &[Bound], unaffordable: bool) -> bool {
+        unaffordable
+            && Stage::after(calls) == Stage::Overcalling
+            && bids.iter().any(|bid| bid.pass_kind == Some(PassKind::TooWeak))
     }
 
     /// Compile the next point with bids on offer: here, or after a silent opponent
@@ -510,9 +526,10 @@ impl Compiler<'_> {
     fn descend(&self, out: &mut Fragment, calls: &[Call], history: Vec<Option<String>>, knowledge: [StateSet; 4], layer: Layer, quiet: bool) {
         // Labels never make a position on their own.
         let (knowledge, layer) = self.enter(calls, &history, knowledge, layer);
-        let bids = self.live_bids(out, calls, &history, &knowledge, layer);
-        if bids.iter().any(|bid| !bid.label) {
-            self.compile_position(out, calls, history, knowledge, bids, quiet, layer);
+        let (bids, unaffordable) = self.live_bids(out, calls, &history, &knowledge, layer);
+        let too_weak = Self::too_weak_for_all(calls, &bids, unaffordable);
+        if too_weak || bids.iter().any(|bid| !bid.label) {
+            self.compile_position(out, calls, history, knowledge, bids, quiet, layer, too_weak);
             return;
         }
         self.implicit_pass(out, calls, &history, &knowledge, &bids, layer);
@@ -526,9 +543,10 @@ impl Compiler<'_> {
         let mut history = history;
         history.push(None);
         let (knowledge, layer) = self.enter(&next, &history, knowledge, layer);
-        let bids = self.live_bids(out, &next, &history, &knowledge, layer);
-        if bids.iter().any(|bid| !bid.label) {
-            self.compile_position(out, &next, history, knowledge, bids, true, layer);
+        let (bids, unaffordable) = self.live_bids(out, &next, &history, &knowledge, layer);
+        let too_weak = Self::too_weak_for_all(&next, &bids, unaffordable);
+        if too_weak || bids.iter().any(|bid| !bid.label) {
+            self.compile_position(out, &next, history, knowledge, bids, true, layer, too_weak);
         } else {
             self.implicit_pass(out, &next, &history, &knowledge, &bids, layer);
         }
@@ -681,11 +699,13 @@ impl Compiler<'_> {
         mut bids: Vec<Bound>,
         quiet_before: bool,
         layer: Layer,
+        too_weak_for_all: bool,
     ) {
         // A pass to play or not competing declines the bids on offer, and a
         // pass naming only what's left with nothing on offer stands aside
-        // where something is.
-        let developing = bids.iter().any(|bid| bid.call != Call::Pass);
+        // where something is.  Bids on offer that no hand here can afford
+        // still count: the too-weak pass declines them.
+        let developing = too_weak_for_all || bids.iter().any(|bid| bid.call != Call::Pass);
         bids.retain(|bid| developing || !bid.pass_kind.is_some_and(PassKind::declines));
         let others = bids.iter().any(|bid| !bid.nothing_else);
         bids.retain(|bid| !(others && bid.nothing_else));

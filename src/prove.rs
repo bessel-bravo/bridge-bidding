@@ -9,18 +9,17 @@
 
 use crate::abstractions::state::{StateSet, Universe};
 use crate::abstractions::vocabulary;
-use crate::check::{Analysis, Finding, check, node_name};
+use crate::check::{Analysis, check, node_name};
 use crate::constraint::{Pred, all};
 use crate::abstractions::knowledge::combined_points;
 use crate::system::author::{Authored, Forcing, GenericNode};
 use crate::system::goal::Goal;
 use crate::system::compile::{UNAUTHORED_PASS, compile};
 use crate::system::calls;
-use crate::system::System;
 use contract_bridge::auction::{Auction, Call};
 use contract_bridge::{Bid, Strain, Suit};
 use core::fmt;
-use std::collections::HashSet;
+use std::collections::BTreeMap;
 
 pub mod fits;
 pub mod goals;
@@ -198,7 +197,8 @@ pub struct Necessity {
     pub name: String,
     /// States left without a single call if it were dropped, summed over positions
     pub ties: usize,
-    /// States whose call would change if it were dropped, summed over positions
+    /// States whose call would change if it were dropped, summed over positions:
+    /// a state left tied counts, as it would have two
     pub changes: usize,
     /// The positions in the auction compared
     pub positions: usize,
@@ -218,75 +218,137 @@ impl Necessity {
     }
 }
 
-/// How many reachable states choose differently in two compiled systems
-fn changed(before: &System, analysis: &Analysis, after: &System, universe: &Universe) -> usize {
-    let mut counted = HashSet::new();
-    let mut changes = 0;
-
-    for (auction, knowledge, layer) in &analysis.positions {
-        if !counted.insert(auction.clone()) || before.position(auction).is_none() {
-            continue;
-        }
-        for state in universe.layer(*layer).iter(&knowledge[auction.len() % 4]) {
-            let call = |system: &System| system.choose(auction, state).map(|rule| rule.call);
-            changes += usize::from(call(before) != call(after));
-        }
-    }
-    changes
-}
-
-/// The generic node that made a call at a named position
-fn origin_of(system: &System, position: &str, call: Call) -> Option<String> {
-    let position = system.positions.iter().find(|p| node_name(&p.auction) == position)?;
-    position.rules.iter().find(|rule| rule.call == call)?.origin.clone()
-}
-
-/// Whether a named discriminator is the one that decides between bids of these nodes
-fn decides(authored: &Authored, name: &str, a: &str, b: &str) -> bool {
-    match authored.discriminators.iter().find(|discriminator| discriminator.name == name) {
-        Some(discriminator) => discriminator.covers(a, b),
-        None => a == b && name.starts_with(&format!("{a}: ")),
-    }
-}
-
-/// Test each discriminator by dropping it and compiling again
-///
-/// Only ties between bids the dropped discriminator decides count, so ties
-/// elsewhere in the system don't make it look needed.
+/// Test each discriminator by dropping it, one position at a time
 #[must_use]
 pub fn necessity(authored: &Authored, universe: &Universe) -> Vec<Necessity> {
-    necessity_of(authored, universe, &authored.discriminator_names())
+    necessity_in(&Context::new(authored, universe))
 }
 
-/// [`necessity`] for these discriminators only: each costs a whole compile and a
-/// comparison of every hand's call, minutes on the full system
+/// [`necessity`] over a system already compiled
+///
+/// Nothing is compiled again.  Each rule keeps how it was decided against
+/// every rival, so at each position the hands a discriminator decided are
+/// known, and so is what the steps after it say about them.  With those
+/// answers in its place, the hands making each call are worked out again and
+/// compared, as sets, with the hands making it now.
+///
+/// Each position is judged with the calls before it as they are: what a
+/// dropped discriminator would change further down isn't followed.
 #[must_use]
-pub fn necessity_of(authored: &Authored, universe: &Universe, names: &[String]) -> Vec<Necessity> {
-    let before = compile(authored, universe).system;
-    let analysis = check(&before, &vocabulary::all(), universe);
-    let positions = before.positions.len();
-
-    names
-        .iter()
-        .cloned()
+pub fn necessity_in(context: &Context<'_>) -> Vec<Necessity> {
+    use rayon::prelude::*;
+    let positions = &context.compiled.system.positions;
+    let totals = positions
+        .par_iter()
+        .map(|position| dropped_at(context, position))
+        .reduce(BTreeMap::new, |mut totals, later| {
+            for (name, (ties, changes)) in later {
+                let total = totals.entry(name).or_default();
+                total.0 += ties;
+                total.1 += changes;
+            }
+            totals
+        });
+    context
+        .authored
+        .discriminator_names()
+        .into_iter()
         .map(|name| {
-            let dropped = compile(&authored.without_discriminator(&name), universe);
-            let ties = dropped
-                .findings
-                .iter()
-                .filter_map(|finding| match finding {
-                    Finding::NeedsDiscriminator { node, first, second, count, .. } => {
-                        let a = origin_of(&dropped.system, node, *first)?;
-                        let b = origin_of(&dropped.system, node, *second)?;
-                        decides(authored, &name, &a, &b).then_some(*count)
-                    }
-                    _ => None,
-                })
-                .sum();
-            let changes = changed(&before, &analysis, &dropped.system, universe);
-            Necessity { name, ties, changes, positions }
+            let (ties, changes) = totals.get(name.as_str()).copied().unwrap_or_default();
+            Necessity { name, ties, changes, positions: positions.len() }
         })
         .collect()
+}
+
+/// For each discriminator deciding anything at a position: the states left
+/// tied without it, and the states whose call would change
+fn dropped_at<'c>(context: &'c Context<'_>, position: &'c crate::system::Position) -> BTreeMap<&'c str, (usize, usize)> {
+    /// How one node fares against one rival
+    struct Contest<'c> {
+        /// The hands it loses to the rival
+        lost: StateSet,
+        /// By discriminator: the hands it would lose without it
+        without: Vec<(&'c str, StateSet)>,
+    }
+
+    let mut found: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    let Some(knowledge) = context.analysis.knowledge_at(&position.auction) else { return found };
+    let universe = context.universe.layer(position.layer);
+    // From a copy, so the analysis's own set stays packed.
+    let reach = knowledge[position.auction.len() % 4].packed();
+
+    // The pass takes what no bid takes, so it changes only as they do.
+    let mut calls: Vec<Vec<(StateSet, Vec<Contest<'_>>)>> = Vec::new();
+    for rule in position.rules.iter().filter(|rule| rule.call != Call::Pass) {
+        let mut nodes = Vec::new();
+        for why in &rule.why {
+            let eligible = why.eligible.within(universe, &reach);
+            let mut contests = Vec::new();
+            for rival in why.rivals.iter().filter(|rival| !rival.steps.is_empty()) {
+                let shared = rival.eligible.within(universe, &eligible);
+                if shared.is_empty() {
+                    continue;
+                }
+                // The hands lost from a step on, and those no step decides.
+                let decide = |from: usize, hands: &StateSet| {
+                    let (mut left, mut lost) = (hands.clone(), universe.none());
+                    for (_, ours, theirs) in &rival.steps[from..] {
+                        let beaten = theirs.within(universe, &left);
+                        left = left.minus(&beaten);
+                        left = left.minus(&ours.within(universe, &left));
+                        lost = lost.or(&beaten);
+                    }
+                    (lost, left)
+                };
+                // Each pair of bids is met from both sides, but a pass's from one.
+                let counted = rival.call == Call::Pass || (&why.node, rule.call.to_string()) < (&rival.node, rival.call.to_string());
+                let (lost, _) = decide(0, &shared);
+                let mut without = Vec::new();
+                let mut left = shared;
+                for (at, (name, ours, theirs)) in rival.steps.iter().enumerate() {
+                    let beaten = theirs.within(universe, &left);
+                    let decided = beaten.or(&ours.within(universe, &left));
+                    if decided.is_empty() {
+                        continue;
+                    }
+                    let (later, tied) = decide(at + 1, &decided);
+                    if counted {
+                        found.entry(name).or_default().0 += tied.count();
+                    }
+                    without.push((name.as_str(), lost.minus(&decided).or(&later)));
+                    left = left.minus(&decided);
+                }
+                contests.push(Contest { lost, without });
+            }
+            nodes.push((eligible, contests));
+        }
+        calls.push(nodes);
+    }
+
+    let names: std::collections::BTreeSet<&str> =
+        calls.iter().flatten().flat_map(|(_, contests)| contests).flat_map(|contest| &contest.without).map(|(name, _)| *name).collect();
+    // The hands making a call: some node's, less those it loses to a rival.
+    let making = |nodes: &[(StateSet, Vec<Contest<'_>>)], dropped: Option<&str>| {
+        nodes.iter().fold(universe.none(), |making, (eligible, contests)| {
+            let won = contests.iter().fold(eligible.clone(), |won, contest| {
+                let other = contest.without.iter().find(|(name, _)| Some(*name) == dropped);
+                won.minus(other.map_or(&contest.lost, |(_, lost)| lost))
+            });
+            making.or(&won)
+        })
+    };
+    let now: Vec<StateSet> = calls.iter().map(|nodes| making(nodes, None)).collect();
+    for name in names {
+        let changed = calls.iter().zip(&now).fold(universe.none(), |changed, (nodes, now)| {
+            if !nodes.iter().flat_map(|(_, contests)| contests).any(|contest| contest.without.iter().any(|(other, _)| *other == name)) {
+                return changed;
+            }
+            let then = making(nodes, Some(name));
+            changed.or(&now.minus(&then)).or(&then.minus(now))
+        });
+        found.entry(name).or_default().1 += changed.count();
+    }
+    found
 }
 
 /// One forcing bid, at one position, checked both ways
@@ -329,7 +391,8 @@ fn reaches_game(context: &Context<'_>, auction: &[Call]) -> Result<(), String> {
             _ => None,
         });
         return match last {
-            Some(bid) if is_game(bid) => Ok(()),
+            // A game force may end in 4m (agreed 2026-12-22): 3NT or higher.
+            Some(bid) if bid.level.get() >= 4 || is_game(bid) => Ok(()),
             Some(bid) => Err(format!("can stop in {bid}: {}", node_name(auction))),
             None => Err(format!("can be passed out: {}", node_name(auction))),
         };

@@ -27,7 +27,9 @@ fn notrump_in_the_messy_auction() {
     // unlimited response, game not proven: 2NT.
     // 2026-12-18: partner's pass is read as shown (0-11 now strong hands
     // have bids), so d* is lower and 13 expects 19-21: 1NT.
-    assert_eq!(choose("1C P 1D 1H", "K32.K32.Q2.AJ432"), "1NT");
+    // 2026-12-22: LHO's pass of 1♣ declined to overcall, read as 0-11, so
+    // d* is higher again and 13 expects 22+: 2NT.
+    assert_eq!(choose("1C P 1D 1H", "K32.K32.Q2.AJ432"), "2NT");
 }
 
 #[test]

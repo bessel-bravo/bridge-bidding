@@ -35,14 +35,14 @@ use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{at_least, shape, stopper};
 use contract_bridge::Suit;
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
-use crate::system::available::{Available, competitive, agreed_major, game_forced, interfered, their_contract, contract_below, has_acted, our_notrump_game, last_bid_artificial, partner_limited, partner_natural_notrump, has_bid, last_bid_was, last_bid_was_any, opening_was, role};
+use crate::system::available::{Available, competitive, agreed_major, our_game, game_forced, interfered, their_contract, contract_below, has_acted, our_notrump_game, last_bid_artificial, partner_limited, partner_natural_notrump, has_bid, last_bid_was, last_bid_was_any, opening_was, role};
 use crate::system::goal::{Goal, Margin};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
 use crate::blocks::constructive::openings::{STRONG_TWO_CLUBS, TWO_NOTRUMP};
 use crate::blocks::constructive::major_responses::SPLINTER;
 use crate::blocks::constructive::major_games::{
-    FORCING_NOTRUMP_INVITE, MINOR_JUMP_REBID, MINOR_RAISE, MINOR_REVERSE, MINOR_SECOND_SUIT_JUMP, OPENER_SPLINTER,
+    BETTER_MINOR, FORCING_NOTRUMP_INVITE, MINOR_JUMP_REBID, MINOR_RAISE, MINOR_REVERSE, MINOR_SECOND_SUIT_JUMP, OPENER_SPLINTER,
     REVERSE,
 };
 use crate::blocks::competitive::overcalls::STRONG_DOUBLE_NOTRUMP;
@@ -264,8 +264,14 @@ const MAJORS: [Suit; 2] = [Suit::Hearts, Suit::Spades];
 pub fn minor_game() -> SuitedNode {
     GenericNode::new(MINOR_GAME)
         .notes(format!("A proven minor fit and {MINOR_GAME_POINTS}+ TP between us proven: game in it. With fits in both, the longer, then diamonds."))
-        // A fallback for when we can't get to 3NT, never a pull from it.
-        .available(our_auction().and(has_acted(Who::Me).or(competitive())).and(!our_notrump_game()))
+        // A fallback for when we can't get to 3NT, never a pull from it, nor
+        // from game in an agreed major.
+        .available(
+            our_auction()
+                .and(has_acted(Who::Me).or(competitive()))
+                .and(!our_notrump_game())
+                .and(!(our_game().and(agreed_major()))),
+        )
         .for_each_suit(SuitRole::Minor)
         .within(SuitRole::NotOpponent)
         .bid(5, SUIT)
@@ -491,6 +497,7 @@ const OPENER_INVITES: [&str; 8] =
 /// - After a strong 2♣ opening, all the way: 22, so the 2♣ opener's game
 ///   force reaches game opposite anything (and 2♣-2♦-2NT, 24+, can't be
 ///   passed).  TODO: slam bidding after 2♣ (cue bids, responder's controls).
+/// - After 1M-1NT-2m, no game on 24 proven with more possible: 12 invites.
 /// - After a 2NT opening, and after the weak twos' 2NT asks are answered: 24,
 ///   since there's no room left to invite (Leo: 4+ opposite 2NT is game).
 ///
@@ -511,6 +518,9 @@ pub fn margin(margin: Margin) -> Margin {
         .wider_for_bidding(opening_was(TWO_NOTRUMP), 24)
         .wider_for_bidding(last_bid_was(Who::Partner, MULTI_STRONG_REBID), 24)
         .wider_for_bidding(last_bid_was_any(Who::Partner, &ASK_ANSWERS), 24)
+        // 1M-1NT-2m (12-17, mostly 12-14): 12 with a fit invites with 3M
+        // rather than bid game on 24 (agreed 2026-12-22).
+        .without_room(role(Role::Responder).and(last_bid_was(Who::Partner, BETTER_MINOR)))
 }
 
 /// Answers to the weak twos' 2NT asks

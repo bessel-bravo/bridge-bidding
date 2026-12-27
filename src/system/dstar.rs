@@ -6,7 +6,9 @@
 //! d = (min + max + c) / 3 - 10, where c is whichever of min and max is
 //! closer to 10.  A bid or double whose range is wider than 14 (1♦ P 1♥,
 //! 1♦ X) counts as min to min + 10; a pass is always read as shown (strong
-//! hands shouldn't pass, so its maximum is real).  A seat that hasn't had a turn has d = 0; a pass has had one
+//! hands shouldn't pass, so its maximum is real), except the pass of an
+//! opening by the seat that could overcall, which reads as at most 11
+//! ([`DECLINED_MAX`], 2026-12-22) though it shows up to 17.  A seat that hasn't had a turn has d = 0; a pass has had one
 //! (a pass of 0-11 gives -2.67).
 //!
 //! My own d is exact and private: d_me = my TP - 10.  What's left for
@@ -34,6 +36,31 @@ pub const WIDEST: u8 = 14;
 /// What a wide range counts as above its minimum
 pub const WIDE_AS: u8 = 10;
 
+/// What a seat that passed the opening on its right, and has only passed
+/// since, counts as at most: 11, though it shows up to 17 (overcalls and
+/// takeout doubles go to 17), since most of those hands are weak
+pub const DECLINED_MAX: u8 = 11;
+
+/// The most a pass may show and still read as declining to overcall: 17,
+/// the top of the overcalls and takeout doubles
+pub const DECLINED_FROM: u8 = 17;
+
+/// For each seat in [`Who`] order from `me` (the seat calling at index `me`
+/// mod 4 in `auction`): whether it declined to overcall, passing the
+/// opening on its right and nothing but passing since
+#[must_use]
+pub fn declined_overcalls(auction: &[contract_bridge::auction::Call], me: usize) -> [bool; 4] {
+    use contract_bridge::auction::Call;
+    let opening = auction.iter().position(|call| *call != Call::Pass);
+    core::array::from_fn(|offset| {
+        let Some(opening) = opening else { return false };
+        let seat = (me + offset) % 4;
+        seat == (opening + 1) % 4
+            && opening + 1 < auction.len()
+            && auction.iter().enumerate().filter(|(index, _)| index % 4 == seat).all(|(_, call)| *call == Call::Pass)
+    })
+}
+
 /// A seat's d from its shown total points range, after a bid or double
 #[must_use]
 pub fn d_of(range: (u8, u8)) -> f32 {
@@ -58,6 +85,9 @@ pub struct DStar {
     pub ranges: [Option<(u8, u8)>; 4],
     /// Whether each seat's latest call was a pass (read as shown, uncapped)
     pub passed: [bool; 4],
+    /// Whether each seat declined to overcall ([`declined_overcalls`]): read
+    /// as at most [`DECLINED_MAX`]
+    pub declined: [bool; 4],
 }
 
 /// Who order, as [`DStar::ranges`] holds the seats
@@ -67,7 +97,7 @@ impl DStar {
     /// From each seat's shown range, `None` for a seat yet to call
     #[must_use]
     pub const fn new(ranges: [Option<(u8, u8)>; 4]) -> Self {
-        Self { ranges, passed: [false; 4] }
+        Self { ranges, passed: [false; 4], declined: [false; 4] }
     }
 
     /// Marks which seats' latest call was a pass (their ranges read as shown)
@@ -77,19 +107,39 @@ impl DStar {
         self
     }
 
+    /// Marks which seats declined to overcall (read as at most [`DECLINED_MAX`])
+    #[must_use]
+    pub const fn with_declined(mut self, declined: [bool; 4]) -> Self {
+        self.declined = declined;
+        self
+    }
+
     /// From what the auction has shown
     #[must_use]
     pub fn of(view: &AuctionView<'_>) -> Self {
         Self {
             passed: SEATS.map(|who| view.latest_call(who) == Some(contract_bridge::auction::Call::Pass)),
+            declined: declined_overcalls(view.auction(), view.auction().len()),
             ..Self::new(SEATS.map(|who| if view.has_called(who) { Some(view.ranges(who).map_or((0, 0), |(points, _)| points)) } else { None }))
         }
+    }
+
+    /// Whether a seat's pass reads as declining to overcall: it passed the
+    /// opening on its right, and its shown range stops at [`DECLINED_FROM`]
+    /// (a pass of the multi shows anything, waiting, so it reads as shown)
+    #[must_use]
+    pub fn reads_declined(&self, who: Who) -> bool {
+        let at = index(who);
+        self.declined[at] && self.ranges[at].is_some_and(|(_, high)| high <= DECLINED_FROM)
     }
 
     /// A seat's d: 0 before its first turn
     #[must_use]
     pub fn d(&self, who: Who) -> f32 {
-        self.ranges[index(who)].map_or(0.0, |range| d_read(range, !self.passed[index(who)]))
+        let at = index(who);
+        self.ranges[at].map_or(0.0, |(low, high)| {
+            if self.reads_declined(who) { d_read((low, high.min(DECLINED_MAX).max(low)), false) } else { d_read((low, high), !self.passed[at]) }
+        })
     }
 
     /// Whether partner has had a turn (bid or pass)
@@ -198,6 +248,14 @@ pub fn advancing(auction: &[contract_bridge::auction::Call]) -> bool {
     core::iter::once(first).chain(calls).find(|seat| *seat == actor || *seat == (actor + 2) % 4) == Some((actor + 2) % 4)
 }
 
+/// Δd*: how far d* here sits from its index hand's, both at the index's
+/// reference d_me (so my own hand doesn't enter it); requirements move by
+/// minus this, rounded
+#[must_use]
+pub fn delta(dstar: &DStar, index: &Index) -> f32 {
+    dstar.value(index.d_me) - index.value
+}
+
 /// How far a requirement moves here against its stage's index hand: minus
 /// the change in d* at the index's reference d_me, rounded (one for one)
 #[must_use]
@@ -210,7 +268,7 @@ pub fn threshold_shift(view: &AuctionView<'_>) -> i16 {
 #[must_use]
 #[allow(clippy::cast_possible_truncation, reason = "a few points either way")]
 pub fn shift_against(dstar: &DStar, index: &Index) -> i16 {
-    (-(dstar.value(index.d_me) - index.value)).round() as i16
+    (-delta(dstar, index)).round() as i16
 }
 
 /// The law of total tricks discount, non-vulnerable (TODO: vulnerability,
@@ -278,6 +336,23 @@ mod tests {
         // overcaller 11-17, RHO passed 0-14.
         let rebid = DStar::new([None, Some((11, 17)), Some((0, 11)), Some((0, 14))]);
         assert!(close(rebid.value(2.0), -3.5));
+    }
+
+    #[test]
+    fn declining_to_overcall_reads_as_at_most_eleven() {
+        use contract_bridge::auction::Call;
+        let calls = |text: &str| text.split(' ').map(|call| call.parse::<Call>().expect("a call")).collect::<Vec<_>>();
+        // 1♦ P 1♥ ?: partner (seat 1) passed the opening on its right.
+        assert_eq!(declined_overcalls(&calls("1D P 1H"), 3), [false, false, true, false]);
+        // 1♦ 1♥ P ?: responder's pass isn't declining an overcall.
+        assert_eq!(declined_overcalls(&calls("1D 1H P"), 3), [false; 4]);
+        // P 1♦ P 1♥ ?: the dealer's pass came before the opening.
+        assert_eq!(declined_overcalls(&calls("P 1D P 1H"), 4), [false, false, true, false]);
+        let star = DStar::new([None, Some((12, 21)), Some((0, 17)), Some((6, 16))])
+            .with_passes([false, false, true, false])
+            .with_declined([false, false, true, false]);
+        assert!(close(star.d(Who::Partner), d_read((0, 11), false)));
+        assert!(close(star.d(Who::Partner), -2.67));
     }
 
     #[test]

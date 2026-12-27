@@ -79,6 +79,10 @@ fn partner_cues_back_signs_off_or_asks() {
 fn with_hearts_four_spades_is_a_cue_bid() {
     // 1♦ P 1♥ P 2♥: opener 12-14 with four hearts.
     assert_eq!(choose("1D P 1H P 2H P", "A432.KQJ2.QJ2.QJ"), "4♠"); // only spades controlled
+    // It's past 4♥ and never passed: back to 5♥, or ask.
+    assert_eq!(choose("1D P 1H P 2H P 4S P", "KQ2.A432.KJ432.2"), "4NT");
+    assert_eq!(choose("1D P 1H P 2H P 4S P", "KQ2.AQ43.QJ432.2"), "5♥");
+    assert_eq!(choose("1D P 1H P 2H P 4S P 5H P", "A432.KQJ2.QJ2.QJ"), "P");
     // After 4♣ and partner's 4♥ sign-off, no more cue bids.
     assert_eq!(choose("1D P 1H P 2H P 4C P 4H P", "A432.KQJ2.QJ2.AJ"), "P");
 }

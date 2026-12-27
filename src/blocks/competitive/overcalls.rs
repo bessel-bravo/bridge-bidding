@@ -50,8 +50,8 @@ use crate::constraint::{Pred, all, always};
 use crate::system::adjust::Cost;
 use crate::system::author::{Discriminator, FixedNode, GenericNode, SUIT, SuitRole, SuitedNode, longest_then_higher};
 use crate::system::available::{
-    Available, bid_count, contract_below, has_acted, has_bid, last_bid_was, line, natural_opening,
-    role,
+    Available, bid_count, bids_were, contract_below, has_acted, has_bid, last_bid_artificial, last_bid_was, line,
+    natural_opening, role, weak_two_by_agreement,
 };
 use crate::system::view::{Role, Who};
 use contract_bridge::{Strain, Suit};
@@ -79,8 +79,7 @@ pub const NOTRUMP_OVERCALL: &str = "1NT overcall";
 /// The node 'strong double: notrump', for other blocks to follow
 pub const STRONG_DOUBLE_NOTRUMP: &str = "strong double: notrump";
 
-/// Their 2NT ask over a weak two (2♥-P-2NT): no defence yet, as over the
-/// multi's (TODO: the notrump defence, when there is one)
+/// Their 2NT ask over a weak two (2♥-P-2NT): the artificial menu
 #[must_use]
 pub fn over_their_ask() -> Available {
     line("2x P 2N")
@@ -98,6 +97,33 @@ pub fn direct() -> Available {
     silent_over_a_natural_opening().and(bid_count(1))
 }
 
+/// The opponents' auctions that show no suit, for the notrump overcall
+/// menu (agreed 2026-12-26; TODO: DONT): their bids exactly these, our
+/// side silent
+pub const NO_SUIT_SHOWN: [&str; 7] = ["1NT", "2NT", "2C", "2C 2D", "2C 2D 2NT", "2D 2NT", "2D 2H 2NT"];
+
+/// Their bids so far show no suit: the notrump overcall menu
+#[must_use]
+pub fn over_no_suit_shown() -> Available {
+    bids_were(&NO_SUIT_SHOWN)
+}
+
+/// The natural overcall menu (agreed 2026-12-26): our side silent (or
+/// only doubles they've bid over), over a natural opening, their latest bid
+/// natural (the multi's pass or correct reads as a weak two), and not an
+/// auction showing no suit
+///
+/// The overcall menus cover every point where our side is silent: this
+/// one, the notrump menu ([`over_no_suit_shown`]) and the artificial menu
+/// (everything else), each passing deliberately where nothing is written.
+#[must_use]
+pub fn natural_menu() -> Available {
+    silent_over_a_natural_opening()
+        .and(!over_their_ask())
+        .and((!last_bid_artificial()).or(weak_two_by_agreement()))
+        .and(!over_no_suit_shown())
+}
+
 /// The overcaller's first call: over a natural opening, whatever the
 /// opponents have bid since, while our side is silent and their contract
 /// is below 3NT
@@ -108,7 +134,7 @@ pub fn direct() -> Available {
 /// will be its own nodes.
 #[must_use]
 pub fn overcaller() -> Available {
-    silent_over_a_natural_opening().and(contract_below("3NT")).and(!over_their_ask())
+    natural_menu().and(contract_below("3NT"))
 }
 
 /// The overcaller's HCP, over a one-level suit opening in the direct seat:

@@ -26,7 +26,7 @@ use crate::abstractions::private::ShapeClass;
 use crate::abstractions::state::{HandState, MAX_UPGRADE, StateSet, Universe};
 use crate::abstractions::vocabulary;
 use crate::check::{Analysis, node_name};
-use crate::system::author::{Authored, Forcing, GenericNode};
+use crate::system::author::{Authored, Forcing};
 use crate::system::goal::{Goal, Toward};
 use crate::system::view::AuctionView;
 use contract_bridge::auction::{Auction, Call};
@@ -443,6 +443,10 @@ fn decisions(context: &Context<'_>, analysis: &Analysis) -> Vec<Decision> {
         if context.position(&turn).is_some() || !pass_ends(&turn) {
             continue;
         }
+        // Unless the opponent between always has a bid: then partner is never here.
+        if context.position(&next).is_some() && analysis.proof(&next, Call::Pass).is_none() {
+            continue;
+        }
         let Some(knowledge) = analysis.knowledge_at(&next) else { continue };
         found.push(Decision {
             shown_before: knowledge[turn.len() % 4].clone(),
@@ -457,6 +461,38 @@ fn decisions(context: &Context<'_>, analysis: &Analysis) -> Vec<Decision> {
     found
 }
 
+/// Whether partner, with silent opponents, never passes this bid: whatever
+/// the bid is called, it doesn't stop there
+///
+/// This is how slam bidding reads without naming it: a key-card answer or a
+/// cue bid isn't game in the agreed suit, but the auction always goes on.
+fn never_passed(context: &Context<'_>, auction: &[Call], call: Call) -> bool {
+    if !matches!(call, Call::Bid(_)) {
+        return false;
+    }
+    let turn = [auction, &[call, Call::Pass]].concat();
+    context.position(&turn).is_some() && context.base.proof(&turn, Call::Pass).is_none()
+}
+
+/// The hands making a call that name the suit they bid: with several nodes
+/// making it (4♠, a cue bid with hearts agreed or game in spades), those
+/// some natural one takes
+fn naturally(context: &Context<'_>, universe: &Universe, decision: &Decision) -> StateSet {
+    let Some(rule) =
+        context.position(&decision.auction).and_then(|position| position.rules.iter().find(|rule| rule.call == decision.call))
+    else {
+        return decision.hands.clone();
+    };
+    let artificial = |name: &str| context.authored.nodes.iter().any(|node| node.name == name && node.is_artificial());
+    if !rule.why.iter().any(|why| artificial(&why.node)) {
+        return decision.hands.clone();
+    }
+    rule.why
+        .iter()
+        .filter(|why| !artificial(&why.node))
+        .fold(universe.none(), |hands, why| hands.or(&why.eligible.within(universe, &decision.hands)))
+}
+
 /// A game contract: 3NT, four of a major, or five of a minor
 fn reaches_game(bid: Option<Bid>) -> bool {
     bid.is_some_and(is_game)
@@ -466,6 +502,13 @@ fn reaches_game(bid: Option<Bid>) -> bool {
 /// and 4♦ escapes, until minor games are judged
 fn honours_the_force(bid: Option<Bid>) -> bool {
     bid.is_some_and(|bid| bid.level.get() >= 4 || (bid.level.get() == 3 && bid.strain == Strain::Notrump))
+}
+
+/// Whether the side to call is passing out the opponents' contract doubled:
+/// in a game-forcing auction, taking the penalty is as good as game
+fn defending_doubled(auction: &[Call]) -> bool {
+    let Some(at) = auction.iter().rposition(|call| matches!(call, Call::Bid(_))) else { return false };
+    at % 2 != auction.len() % 2 && auction[at..].contains(&Call::Double)
 }
 
 /// Check the bidding toward a goal: every finding, and every game reached
@@ -545,13 +588,14 @@ fn judge(
 
         let node = context.node_of(&decision.auction, decision.call);
         let forced = game_forced(authored, context, &decision.auction);
-        let forcing = node.and_then(|node| node.forcing()).is_some() || forced;
+        let forcing = node.and_then(|node| node.forcing()).is_some()
+            || forced
+            || never_passed(context, &decision.auction, decision.call);
         let made = match decision.call {
             Call::Bid(bid) => Some(bid),
             Call::Pass => contract(&decision.auction),
             _ => None,
         };
-        let artificial = node.is_some_and(GenericNode::is_artificial);
         let ends = decision.call == Call::Pass && pass_ends(&decision.auction);
         let stopped = contract(&decision.auction);
 
@@ -589,10 +633,10 @@ fn judge(
             let view = AuctionView::new(&decision.known_at, universe, knowledge).with_history(context.history(&decision.known_at));
             authored.game_bar(&view).lowest()
         });
-        if let Call::Bid(bid) = decision.call
-            && !artificial
-        {
+        if let Call::Bid(bid) = decision.call {
             let hcp = lowest;
+            let natural = naturally(context, universe, decision).minus(&wow);
+            let hands: Vec<&HandState> = universe.iter(&natural).filter(|hand| partner.can_face(hand)).collect();
             let ruled_out: Vec<_> = match goal {
                 Goal::MajorGame => match bid.strain.suit().filter(|suit| MAJORS.contains(suit)) {
                     Some(suit) if bid.level.get() >= goal.level() => hands
@@ -695,7 +739,7 @@ fn judge(
                     _ => {}
                 },
                 Goal::AnyGame => {
-                    if forced && !honours_the_force(stopped) {
+                    if forced && !honours_the_force(stopped) && !defending_doubled(&decision.auction) {
                         let dropped = hands.iter().map(|hand| (*hand, format!("{hand} passes"))).collect();
                         report(Verdict::ForceDropped, dropped);
                     }

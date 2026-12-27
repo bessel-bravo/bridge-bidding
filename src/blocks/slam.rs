@@ -53,6 +53,7 @@ use crate::system::available::{
     Available, agreed_major, competitive, contract_below, game_forced, has_bid, last_bid_forcing, last_bid_was, last_bid_was_any, last_bid_artificial, our_game, partner_bid_last, partner_limited, role,
     slam_possible,
 };
+use crate::system::goal::Goal;
 use crate::system::view::{AuctionView, Role, Who};
 use contract_bridge::auction::Call;
 use contract_bridge::{Strain, Suit};
@@ -80,6 +81,8 @@ pub const ASK: &str = "key card ask";
 pub const CUE_BID: &str = "cue bid";
 /// The node 'cue bids: pass the sign-off'
 pub const CUE_BIDS_PASS_THE_SIGN_OFF: &str = "cue bids: pass the sign-off";
+/// The node 'cue bids: back to the major', for other blocks to follow
+pub const CUE_BIDS_RETURN: &str = "cue bids: back to the major";
 /// The node 'cue bid agreeing partner's suit': over a narrow long-suit bid
 pub const CUE_BID_AGREEING: &str = "cue bid agreeing partner's suit";
 /// Its copy answering partner's opening (a pre-empt or weak two): the same node
@@ -278,6 +281,21 @@ pub fn cue_bid_agreeing() -> SuitedNode<[Suit; 2]> {
         .controls()
 }
 
+/// Back to the agreed major over a cue bid past its game: partner's 4♠ with
+/// hearts agreed leaves no 4♥ to sign off in, and can't be passed
+#[must_use]
+pub fn return_to_the_major() -> SuitedNode {
+    GenericNode::new(CUE_BIDS_RETURN)
+        .stage(Stage::Continuation)
+        .notes("Partner cue bid 4♠ with hearts agreed, past 4♥: 5♥, unless I can ask. 4♠ is never passed.")
+        .available(last_bid_was_any(Who::Partner, &CUE_BIDS).and(partner_bid_last()))
+        .for_each_suit(SuitRole::AgreedMajor)
+        .bid(5, SUIT)
+        .when_seen(|view, trumps, _| if below_game_in(view, trumps) { never() } else { always() })
+        .to_play(Goal::MajorGame)
+        .controls()
+}
+
 /// Pass partner's sign-off over my cue bid, unless I can ask
 #[must_use]
 pub fn pass_the_sign_off() -> FixedNode {
@@ -432,7 +450,7 @@ pub fn pass_the_answer() -> SuitedNode {
 /// Every node here
 #[must_use]
 pub fn nodes() -> Vec<GenericNode> {
-    let mut nodes: Vec<GenericNode> = vec![key_card_ask().into(), cue_bid().into(), pass_the_sign_off().into()];
+    let mut nodes: Vec<GenericNode> = vec![key_card_ask().into(), cue_bid().into(), return_to_the_major().into(), pass_the_sign_off().into()];
     nodes.extend(GenericNode::from(cue_bid_agreeing()).per_stage(&[
         (Stage::Continuation, CUE_BID_AGREEING),
         (Stage::Responding, CUE_BID_AGREEING_RESPONDING),
@@ -448,6 +466,7 @@ pub fn discriminators() -> Vec<Discriminator> {
     vec![
         Discriminator::first("a key-card ask before anything else", &[ASK]),
         Discriminator::first("a cue bid before anything but the ask", &[CUE_BID, CUE_BID_AGREEING]),
+        Discriminator::first("back to the major before anything but the ask", &[CUE_BIDS_RETURN]),
         Discriminator::first("passing the sign-off before anything but the ask", &[CUE_BIDS_PASS_THE_SIGN_OFF]),
     ]
 }

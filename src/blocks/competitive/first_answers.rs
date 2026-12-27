@@ -51,7 +51,7 @@ use crate::system::author::{PassKind,
 };
 use crate::system::available::{
     Available, balancing, bid_count, competitive, complex, contract_at_most, contract_below, has_acted, has_bid, last_bid_was, line,
-    last_bid_was_any, last_call_was, natural_opening, opening_bid, opening_level, opening_was, partner_just_doubled, role,
+    last_bid_was_any, last_call_was, natural_opening, opening_bid, opening_level, opening_was, partner_just_doubled, rho_doubled_partner, has_doubled, role,
 };
 use crate::system::goal::Goal;
 use crate::system::view::{Role, Who};
@@ -101,8 +101,6 @@ pub const CUE_ANSWER_THREE_NT: &str = "over the cue: 3NT";
 pub const CUE_ANSWER_CUE_BACK: &str = "over the cue: cue back";
 /// The node 'cue-bidder: major game'
 pub const CUE_BIDDER_MAJOR_GAME: &str = "cue-bidder: major game";
-/// The node 'cue-bidder: pass', a minimum answer without game values
-pub const CUE_BIDDER_PASS: &str = "cue-bidder: pass";
 /// The node 'cue-bidder: 3NT over 2NT'
 pub const CUE_BIDDER_NOTRUMP_RAISE: &str = "cue-bidder: 3NT over 2NT";
 /// The node 'cue-bidder: 3NT', their suit stopped
@@ -128,9 +126,11 @@ pub const REOPENING_NEW_SUIT: &str = "reopening: new suit";
 /// The node 'reopening: notrump'
 pub const REOPENING_NOTRUMP: &str = "reopening: notrump";
 
-/// My first call, before three players have acted
+/// My first call, before three players have acted, or with RHO's double
+/// of partner's bid the third: (1♣) 1♦ (X) ? answers as (1♣) 1♦ (P) ?
+/// (2026-12-26), with no negative double (the double is taken)
 fn first_answer() -> Available {
-    (!has_acted(Who::Me)).and(!complex())
+    (!has_acted(Who::Me)).and((!complex()).or(rho_doubled_partner()))
 }
 
 /// The advancer, unless partner's 1NT put our system on
@@ -246,8 +246,9 @@ struct Answers {
     extra: Option<Extra>,
     /// The stage the answers are in
     stage: Stage,
-    /// The answerer already passed, so never holds the major jump's or the
-    /// double jump's hand (they'd have bid it)
+    /// The answerer already passed, so never holds the major jump's hand
+    /// (they'd have bid it), and the double jump's only after their own
+    /// interrupted double
     passed: bool,
 }
 
@@ -269,8 +270,12 @@ const TAKEOUT: Answers = Answers { kind: "takeout", available: after_takeout, by
 const NEGATIVE: Answers =
     Answers { kind: "negative", available: after_negative, by_opener: true, cost: Cost::Free, extra: Some(Extra::OwnSuit), stage: Stage::Messy, passed: false };
 
-/// Opener's reopening double, which responder (a passed hand) answers as a
-/// takeout double, without the major jump or the double jump
+/// Opener's reopening double, which responder answers as a takeout double
+///
+/// Without the major jump.  The double jump only after my own double
+/// (2026-12-26): a responder whose negative double they bid over
+/// (1♥ 1♠ X 2♠ X P ?) reads as silent, so opener reopens, and may hold
+/// game values; a responder who passed (1♥ 1♠ P P X P ?) can't.
 const REOPENED: Answers =
     Answers { kind: "reopened", available: after_reopening, by_opener: false, cost: Cost::Advance, extra: Some(Extra::PartnerSuit), stage: Stage::CompetitiveSupport, passed: true };
 
@@ -280,10 +285,11 @@ const ANSWERS: [Answers; 3] = [TAKEOUT, NEGATIVE, REOPENED];
 /// The advancer after partner's double
 ///
 /// Also once three players have acted, if partner has just doubled their
-/// two-level contract and RHO passed: a takeout double of their two suits
-/// (1♦-P-1♠-P-2♠-X-P) is answered the same way.
+/// contract at the two or three level and RHO passed: a takeout double of
+/// their two suits (1♦-P-1♠-P-2♠-X-P), or partner doubling again after
+/// they bid over mine (2♠ X 3♠ X P, 2026-12-26), is answered the same way.
 fn after_takeout() -> Available {
-    let messy = (!has_acted(Who::Me)).and(partner_just_doubled()).and(contract_at_most(2));
+    let messy = (!has_acted(Who::Me)).and(partner_just_doubled()).and(contract_at_most(3));
     let answering = first_answer().or(messy);
     answering.and(role(Role::Advancer)).and(!has_bid(Who::Partner))
 }
@@ -362,15 +368,13 @@ impl Answers {
             .within(within)
             .bid_jump(jumps, SUIT)
             .when(|_| always())
-            // Equal minors, higher first: opposite a weak two the passed
-            // hand had no negative double (2026-12-13).  Answering opener's
-            // reopening double the tie no longer arises (d*, 2026-12-17:
-            // the weak two doesn't reopen), so the longest alone.
-            .discriminate_suits(if matches!(self.extra, Some(Extra::PartnerSuit)) && jumps == 1 {
-                vec![SuitDiscriminator::longest()]
-            } else {
-                longest_then_higher()
-            })
+            // Equal minors, higher first (opposite a weak two the passed
+            // hand had no negative double, 2026-12-13; answering opener's
+            // reopening double after my interrupted negative double,
+            // 2026-12-26).
+            // The reopened double jump (after my interrupted double) only
+            // ever meets equal minors: the higher.
+            .discriminate_suits(if self.passed && jumps == 2 { vec![SuitDiscriminator::higher_ranking()] } else { longest_then_higher() })
             .contested();
         match self.cost {
             Cost::Free => node.strength_priced(band, Cost::Free),
@@ -428,7 +432,9 @@ impl Answers {
                 "double jump",
                 &format!("{}+ HCP: the longest unbid suit, a double jump. Only a minor: with a four-card major, cue-bid.", jump + 1),
                 // Over 3♥ or higher a double jump in a minor is past game.
-                available.and(contract_below("3H")),
+                // A passed answerer holds it only after their own double,
+                // which needs them to have bid over it.
+                if self.passed { available.and(contract_below("3H")).and(has_doubled(Who::Me)) } else { available.and(contract_below("3H")) },
                 SuitRole::Minor,
                 2,
                 jump + 1..,
@@ -442,7 +448,7 @@ impl Answers {
             nodes.push(self.cue_bid().into());
         }
         if self.passed {
-            nodes.retain(|node| node.name != self.name("major jump") && node.name != self.name("double jump"));
+            nodes.retain(|node| node.name != self.name("major jump"));
         }
         nodes.extend(self.extra().map(GenericNode::from));
         nodes
@@ -459,15 +465,17 @@ impl Answers {
         order.extend(ANSWER_NOTRUMPS.iter().map(ToString::to_string));
         order.extend([self.name("cheapest suit"), self.name("jump")]);
         if !self.passed {
-            order.extend([self.name("major jump"), self.name("double jump")]);
+            order.push(self.name("major jump"));
         }
+        order.push(self.name("double jump"));
         let order: Vec<&str> = order.iter().map(String::as_str).collect();
         let jumps = [self.name("jump"), self.name("major jump")];
         let jumps: Vec<&str> = jumps.iter().map(String::as_str).collect();
         let mut suits = vec![self.name("cheapest suit"), self.name("jump")];
         if !self.passed {
-            suits.extend([self.name("major jump"), self.name("double jump")]);
+            suits.push(self.name("major jump"));
         }
+        suits.push(self.name("double jump"));
         let mut suits_and_notrump: Vec<&str> = suits.iter().map(String::as_str).collect();
         suits_and_notrump.extend(ANSWER_NOTRUMPS);
         // Per hand, either every suit beats notrump or notrump beats every
@@ -828,38 +836,23 @@ pub fn cue_answer_cue_back() -> SuitedNode {
 /// The doubler's answers to the cue bid, cheapest first
 const CUE_ANSWERS: [&str; 5] = [CUE_ANSWER_MAJOR, CUE_ANSWER_MINOR, CUE_ANSWER_TWO_NT, CUE_ANSWER_THREE_NT, CUE_ANSWER_CUE_BACK];
 
-/// The doubler's minimum answers, which the cue-bidder may pass
-const CUE_MINIMUM_ANSWERS: [&str; 3] = [CUE_ANSWER_MAJOR, CUE_ANSWER_MINOR, CUE_ANSWER_TWO_NT];
-
 /// The cue-bidder over the doubler's answer below game
 fn after_cue_answer() -> Available {
     last_bid_was_any(Who::Partner, &[CUE_ANSWER_MAJOR, CUE_ANSWER_MINOR, CUE_ANSWER_TWO_NT, CUE_ANSWER_CUE_BACK])
 }
 
-/// The cue-bidder: game in partner's major, with a fit and game values
+/// The cue-bidder: game in partner's major, with a fit (the cue bid forces
+/// game: 2026-12-22, a minimum answer is no longer passed)
 #[must_use]
 pub fn cue_raise_to_game() -> SuitedNode {
     GenericNode::new(CUE_BIDDER_MAJOR_GAME)
         .stage(Stage::Messy)
-        .notes("Over the doubler's major: game in it, with a fit and game values.")
+        .notes("Over the doubler's major: game in it, with a fit. The cue bid forces game, so a minimum answer is never passed.")
         .available(last_bid_was(Who::Partner, CUE_ANSWER_MAJOR))
         .for_each_suit(SuitRole::PartnerLast)
         .bid(4, SUIT)
-        .when(|suit| all(vec![fit(suit), game_values()]))
+        .when(fit)
         .to_play(Goal::MajorGame)
-        .contested()
-}
-
-/// The cue-bidder: pass a minimum answer without game values (opposite a
-/// balancing double, say)
-#[must_use]
-pub fn cue_bidder_pass() -> FixedNode {
-    GenericNode::new(CUE_BIDDER_PASS)
-        .stage(Stage::Messy)
-        .notes("Over the doubler's minimum answer, without game values: pass.")
-        .available(last_bid_was_any(Who::Partner, &CUE_MINIMUM_ANSWERS[..]).and(contract_below("3NT")))
-        .pass(PassKind::Authored)
-        .when(not(game_values()))
         .contested()
 }
 
@@ -926,7 +919,7 @@ pub fn cue_bidder_my_major() -> SuitedNode {
 }
 
 /// The cue-bidder's continuations, in order
-const CUE_BIDDER: [&str; 6] = [CUE_BIDDER_MAJOR_GAME, CUE_BIDDER_PASS, CUE_BIDDER_NOTRUMP_RAISE, CUE_BIDDER_NOTRUMP, CUE_BIDDER_MINOR_GAME, CUE_BIDDER_MY_MAJOR];
+const CUE_BIDDER: [&str; 5] = [CUE_BIDDER_MAJOR_GAME, CUE_BIDDER_NOTRUMP_RAISE, CUE_BIDDER_NOTRUMP, CUE_BIDDER_MINOR_GAME, CUE_BIDDER_MY_MAJOR];
 
 // ---------------------------------------------------------------------------
 // Over a cue raise
@@ -1129,7 +1122,6 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
         cue_answer_three_notrump().into(),
         cue_answer_cue_back().into(),
         cue_raise_to_game().into(),
-        cue_bidder_pass().into(),
         cue_bidder_raises_notrump().into(),
         cue_bidder_notrump().into(),
         cue_bidder_minor_game().into(),
