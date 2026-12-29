@@ -20,7 +20,7 @@ use crate::system::available::after;
 use super::strength::Bands;
 use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{Points, at_least, at_least_as_long, exactly, shape, stopper};
-use crate::constraint::{Pred, all, always, not};
+use crate::constraint::{Pred, all, not};
 use crate::system::author::{
     Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
 };
@@ -49,10 +49,18 @@ pub const TWO_SUITED_OPENER_INVITES: &str = "two-suiter: opener invites";
 pub const INVERTED_TWO_NT: &str = "inverted: 2NT";
 /// The node 'inverted: stopper'
 pub const INVERTED_STOPPER: &str = "inverted: stopper";
-/// The node 'inverted: 3m'
-pub const INVERTED_THREE_M: &str = "inverted: 3m";
+/// The node 'inverted: 3m': 14+, no major stopper, game forcing
+pub const INVERTED_THREE_M: &str = "inverted: 3m, no stopper";
+/// The node 'inverted 2NT: stopper', responder's 3M over 2NT
+pub const INVERTED_TWO_NT_STOPPER: &str = "inverted 2NT: stopper";
+/// The node 'inverted 2NT: no stopper', responder's 3m over 2NT
+pub const INVERTED_TWO_NT_NO_STOPPER: &str = "inverted 2NT: no stopper";
 /// The node 'inverted: stopper, game forcing'
 pub const INVERTED_STOPPER_GAME_FORCING: &str = "inverted: stopper, game forcing";
+/// The node 'inverted: five-four': 12-13, the other minor at the 2 level
+pub const INVERTED_FIVE_FOUR: &str = "inverted: five-four, no stopper";
+/// The node 'inverted: five-four, game forcing': 14+, the other minor at the 3 level
+pub const INVERTED_FIVE_FOUR_GAME_FORCING: &str = "inverted: five-four, no stopper, game forcing";
 /// The node 'stopper: 3m'
 pub const STOPPER_THREE_M: &str = "stopper: 3m";
 /// The node '2NT over a minor: stopper'
@@ -69,8 +77,6 @@ pub const TWO_SPADES_INVITE_TWO_NT: &str = "2♠ invite: 2NT";
 pub const ONE_M_ONE_M_ONE_NT_THREE_M: &str = "1m-1M-1NT: 3m";
 /// The node '3m invite: no stopper'
 pub const THREE_M_INVITE_NO_STOPPER: &str = "3m invite: no stopper";
-/// The node 'no stopper: 4m'
-pub const NO_STOPPER_FOUR_M: &str = "no stopper: 4m";
 /// The node '1m-1y-1NT: 2NT'
 pub const ONE_M_ONE_Y_ONE_NT_TWO_NT: &str = "1m-1y-1NT: 2NT";
 /// The node 'fourth suit forcing'
@@ -95,74 +101,131 @@ fn balanced() -> Pred {
 
 
 // ---------------------------------------------------------------------------
-// After the inverted minor (1m-2m: 11+, 4+ support)
+// After the inverted minor (1m-2m: 11+, 4+ support; agreed 2026-12-29,
+// `notes/3nt.md`)
+//
+// Opener: 2M (12-13, inviting) and 3M (14+, game forcing) show exactly one
+// major stopper, the one bid; 3m (14+, game forcing) neither; 3NT (14+, the
+// generic game) both; 2NT every other 12-13.  Over 2NT, responder with game
+// values bids 3M with one stopper, 3m with none, 3NT with both.  After
+// each of these checks the generic game states take over: a stopper shown
+// missing by both of us disproves 3NT, and the 4m escape follows.
 
 fn after_inverted() -> Available {
     after(Role::Opener, &[INVERTED_MINOR])
 }
 
-/// 2NT: balanced, 12-13
+/// One major stopped, the other not: this one
+fn only_stopper(suit: Suit) -> Pred {
+    all(vec![stopper(suit), not(stopper(other_major(suit)))])
+}
+
+/// The other major
+const fn other_major(major: Suit) -> Suit {
+    if matches!(major, Suit::Hearts) { Suit::Spades } else { Suit::Hearts }
+}
+
+/// Neither major stopped
+fn no_major_stopper() -> Pred {
+    all(vec![not(stopper(Suit::Hearts)), not(stopper(Suit::Spades))])
+}
+
+/// 2NT: 12-13 without exactly one major stopper (balanced, none, or both)
 #[must_use]
 pub fn inverted_notrump(bands: &Bands) -> FixedNode {
     let bands = *bands;
     GenericNode::new(INVERTED_TWO_NT)
         .stage(Stage::Continuation)
-        .notes(format!("{} HCP balanced.", bands.short_of_invitational()))
+        .notes(format!("{} HCP: balanced, or no major stopper, or both.", bands.short_of_invitational()))
         .available(after_inverted())
         .bid(2, Strain::Notrump)
-        .when(all(vec![bands.short_of_invitational().hands(), balanced()]))
+        .when(bands.short_of_invitational().hands())
 }
 
-/// 2 of a major: a stopper in it, 12-13, not balanced
+/// 2 of a major: 12-13, not balanced, a stopper in it and none in the other
 #[must_use]
 pub fn inverted_stopper(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(INVERTED_STOPPER)
         .stage(Stage::Continuation)
-        .notes(format!("{} HCP, not balanced, with a stopper in the major bid. With both, hearts.", bands.short_of_invitational()))
+        .notes(format!("{} HCP, not balanced, with a stopper in the major bid and none in the other: inviting.", bands.short_of_invitational()))
         .available(after_inverted())
         .for_each_suit(SuitRole::Major)
         .bid(2, SUIT)
-        .when(move |suit| all(vec![bands.short_of_invitational().hands(), not(balanced()), stopper(suit)]))
-        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
+        .when(move |suit| all(vec![bands.short_of_invitational().hands(), not(balanced()), only_stopper(suit)]))
         .artificial()
 }
 
-/// 3 of the minor: 12-13 without a major stopper to show
+/// 3 of the minor: 14+, no major stopper, game forcing
 #[must_use]
-pub fn inverted_sign_off(bands: &Bands) -> SuitedNode {
+pub fn inverted_no_stopper(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(INVERTED_THREE_M)
         .stage(Stage::Continuation)
-        .notes(format!("{} HCP, not balanced, without a major stopper.", bands.short_of_invitational()))
+        .notes(format!("{} HCP without a major stopper: game forcing.", bands.game_opposite_invitational()))
         .available(after_inverted())
         .for_each_suit(SuitRole::Own)
         .bid(3, SUIT)
-        .when(move |_| all(vec![bands.short_of_invitational().hands(), not(balanced())]))
+        .when(move |_| all(vec![bands.game_opposite_invitational().hands(), no_major_stopper()]))
+        .forcing(Forcing::Game)
 }
 
-/// 3 of a major: a stopper in it, 14+, game forcing
+/// 3 of a major: 14+, a stopper in it and none in the other, game forcing
 #[must_use]
 pub fn inverted_game_stopper(bands: &Bands) -> SuitedNode {
     let bands = *bands;
     GenericNode::new(INVERTED_STOPPER_GAME_FORCING)
         .stage(Stage::Continuation)
-        .notes(format!(
-            "{} HCP, not balanced, with a stopper in the major bid: game forcing. With both, hearts.",
-            bands.game_opposite_invitational()
-        ))
+        .notes(format!("{} HCP with a stopper in the major bid and none in the other: game forcing.", bands.game_opposite_invitational()))
         .available(after_inverted())
         .for_each_suit(SuitRole::Major)
         .bid(3, SUIT)
-        .when(move |suit| all(vec![bands.game_opposite_invitational().hands(), not(balanced()), stopper(suit)]))
-        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
+        .when(move |suit| all(vec![bands.game_opposite_invitational().hands(), only_stopper(suit)]))
         .forcing(Forcing::Game)
         .artificial()
 }
 
+/// Five of the opened minor and four of the other, no major stopper
+/// (agreed 2026-12-29): showing the second fit helps find the minor game
+fn five_four_minors(suit: Suit) -> Pred {
+    let opened = if matches!(suit, Suit::Clubs) { Suit::Diamonds } else { Suit::Clubs };
+    all(vec![at_least(opened, 5), at_least(suit, 4), no_major_stopper()])
+}
+
+/// 1♣-2♣-2♦: 12-13, five-four in the minors, no major stopper
+#[must_use]
+pub fn inverted_five_four(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
+    GenericNode::new(INVERTED_FIVE_FOUR)
+        .stage(Stage::Continuation)
+        .notes(format!("{} HCP, five clubs and four diamonds, no major stopper: inviting.", bands.short_of_invitational()))
+        .available(after_inverted())
+        .for_each_suit(SuitRole::Minor)
+        .within(SuitRole::Unbid)
+        .within(SuitRole::CheapestAt(2))
+        .bid(2, SUIT)
+        .when(move |suit| all(vec![bands.short_of_invitational().hands(), five_four_minors(suit)]))
+}
+
+/// 1♣-2♣-3♦ or 1♦-2♦-3♣: 14+, five-four in the minors, no major stopper,
+/// game forcing
+#[must_use]
+pub fn inverted_five_four_game(bands: &Bands) -> SuitedNode {
+    let bands = *bands;
+    GenericNode::new(INVERTED_FIVE_FOUR_GAME_FORCING)
+        .stage(Stage::Continuation)
+        .notes(format!("{} HCP, five of the opened minor and four of the other, no major stopper: game forcing.", bands.game_opposite_invitational()))
+        .available(after_inverted())
+        .for_each_suit(SuitRole::Minor)
+        .within(SuitRole::Unbid)
+        .bid(3, SUIT)
+        .when(move |suit| all(vec![bands.game_opposite_invitational().hands(), five_four_minors(suit)]))
+        .forcing(Forcing::Game)
+}
+
 // Responder over the stopper bids
 
-const STOPPERS: [&str; 1] = [INVERTED_STOPPER];
+const STOPPERS: [&str; 2] = [INVERTED_STOPPER, INVERTED_FIVE_FOUR];
 
 /// 3 of the minor over a 2-level stopper: 11-12, no game
 #[must_use]
@@ -175,6 +238,47 @@ pub fn stopper_sign_off(bands: &Bands) -> SuitedNode {
         .for_each_suit(SuitRole::PartnerFirst)
         .bid(3, SUIT)
         .when(move |_| bands.responder_invite())
+}
+
+fn over_inverted_notrump() -> Available {
+    after(Role::Responder, &[INVERTED_TWO_NT])
+}
+
+/// Over 2NT: 3 of a major, game values, a stopper in it and none in the other
+#[must_use]
+pub fn inverted_notrump_stopper() -> SuitedNode {
+    GenericNode::new(INVERTED_TWO_NT_STOPPER)
+        .stage(Stage::Continuation)
+        .notes("Game values with a stopper in the major bid and none in the other: game forcing. Opener bids 3NT with the other, else 4 of the minor.")
+        .available(over_inverted_notrump())
+        .for_each_suit(SuitRole::Major)
+        .bid(3, SUIT)
+        .when(|suit| all(vec![game_values(), only_stopper(suit)]))
+        .forcing(Forcing::Game)
+        .artificial()
+}
+
+/// Over 2NT: 3 of the minor, game values, no major stopper
+#[must_use]
+pub fn inverted_notrump_no_stopper() -> SuitedNode {
+    GenericNode::new(INVERTED_TWO_NT_NO_STOPPER)
+        .stage(Stage::Continuation)
+        .notes("Game values without a major stopper: game forcing. Opener bids 3NT with both, else 4 of the minor.")
+        .available(over_inverted_notrump())
+        .for_each_suit(SuitRole::Own)
+        .bid(3, SUIT)
+        .when(|_| all(vec![game_values(), no_major_stopper()]))
+        .forcing(Forcing::Game)
+}
+
+/// The majors neither of us has bid: the stoppers 3NT is missing (minors
+/// are never checked: agreed 2026-12-29)
+#[must_use]
+pub fn missing_majors(view: &crate::system::view::AuctionView<'_>) -> Vec<Suit> {
+    [Suit::Hearts, Suit::Spades]
+        .into_iter()
+        .filter(|major| !view.own_suits.contains(major) && !view.partner_suits.contains(major))
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -303,18 +407,6 @@ pub fn minor_invite_no_stopper(bands: &Bands) -> SuitedNode {
         .when(move |suit| all(vec![bands.accepting().hands(), not(stopper(suit))]))
         .forcing(Forcing::OneRound)
         .artificial()
-}
-
-/// Over "no stopper", without one either: 4 of the minor
-#[must_use]
-pub fn no_stopper_escape() -> SuitedNode {
-    GenericNode::new(NO_STOPPER_FOUR_M)
-        .stage(Stage::Continuation)
-        .notes("No stopper in that major either: back to the minor.")
-        .available(after(Role::Responder, &[THREE_M_INVITE_NO_STOPPER]))
-        .for_each_suit(SuitRole::PartnerFirst)
-        .bid(4, SUIT)
-        .when(|_| always())
 }
 
 /// 2NT: 11-12, inviting: the catch-all
@@ -549,9 +641,13 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
     vec![
         inverted_notrump(&bands).into(),
         inverted_stopper(&bands).into(),
-        inverted_sign_off(&bands).into(),
+        inverted_no_stopper(&bands).into(),
         inverted_game_stopper(&bands).into(),
+        inverted_five_four(&bands).into(),
+        inverted_five_four_game(&bands).into(),
         stopper_sign_off(&bands).into(),
+        inverted_notrump_stopper().into(),
+        inverted_notrump_no_stopper().into(),
         two_notrump_stopper(&bands).into(),
         two_notrump_sign_off(&bands).into(),
         five_card_invite(&bands).into(),
@@ -559,7 +655,6 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         four_four_decline(&bands).into(),
         minor_invite(&bands).into(),
         minor_invite_no_stopper(&bands).into(),
-        no_stopper_escape().into(),
         notrump_invite(&bands).into(),
         fourth_suit_forcing(&bands).into(),
         fourth_suit_notrump(&bands).into(),
@@ -579,15 +674,9 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
-        Discriminator::in_order(&[
-            "inverted: 3NT",
-            INVERTED_TWO_NT,
-            INVERTED_STOPPER_GAME_FORCING,
-            INVERTED_STOPPER,
-            "inverted: 4m",
-            INVERTED_THREE_M,
-        ])
-        .named("inverted: notrump, then stoppers, then the minor"),
+        Discriminator::in_order(&[INVERTED_STOPPER, INVERTED_FIVE_FOUR, INVERTED_TWO_NT]).named("inverted 12-13: one stopper, the five-four, else 2NT"),
+        Discriminator::prefer("inverted 14+: the five-four before 3m", &[INVERTED_FIVE_FOUR_GAME_FORCING], &[INVERTED_THREE_M]),
+        // 14+: one stopper, none, else 3NT (the generic game): both.
         // 11-12 after 1m-1y-1NT: a six-card fit, five cards, 4-4 majors, balanced, then the minor.
         Discriminator::in_order(&[
             INVITE_IN_A_FIT,

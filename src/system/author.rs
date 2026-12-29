@@ -457,6 +457,8 @@ struct Extra {
     stage: Option<Stage>,
     /// A book 3NT: a known exception to the 3NT rules (see [`FixedNode::book_game`])
     book_game: bool,
+    /// A game bid on shape below the points bar (see [`SuitedNode::shape_game`])
+    shape_game: bool,
 }
 
 /// What a pass means (agreed 2026-12-08).  Every pass is one of these: a
@@ -621,6 +623,19 @@ impl GenericNode {
             .collect()
     }
 
+    /// A copy in another stage under its own name, with its own
+    /// availability there (not this node's): the generic games over our
+    /// 1NT and 2NT, say, where responder hasn't bid yet
+    #[must_use]
+    pub fn restaged(&self, stage: Stage, name: &str, available: super::available::Available) -> Self {
+        let mut copy = self.clone();
+        copy.menu = Some(self.menu().to_owned());
+        name.clone_into(&mut copy.name);
+        copy.extra.stage = Some(stage);
+        copy.available = super::available::stage(stage).and(available);
+        copy
+    }
+
     /// This node (one stage's copy, say) also offered after interference,
     /// where `also` holds too, needing every suit of theirs stopped: for
     /// notrump in competition
@@ -649,6 +664,12 @@ impl GenericNode {
     #[must_use]
     pub const fn is_book_game(&self) -> bool {
         self.extra.book_game
+    }
+
+    /// Whether this node bids game on shape (see [`SuitedNode::shape_game`])
+    #[must_use]
+    pub const fn is_shape_game(&self) -> bool {
+        self.extra.shape_game
     }
 
     /// Whether this node is still available once the opponents bid over us
@@ -1145,6 +1166,14 @@ impl<B: Binding> SuitedNode<B> {
     #[must_use]
     pub const fn preemptive(mut self) -> Self {
         self.extra.preemptive = true;
+        self
+    }
+
+    /// A game bid on shape (a 9+ fit and shortness) below the points bar:
+    /// the goal checker doesn't judge its hands by points
+    #[must_use]
+    pub const fn shape_game(mut self) -> Self {
+        self.extra.shape_game = true;
         self
     }
 

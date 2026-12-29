@@ -483,7 +483,8 @@ fn naturally(context: &Context<'_>, universe: &Universe, decision: &Decision) ->
     else {
         return decision.hands.clone();
     };
-    let artificial = |name: &str| context.authored.nodes.iter().any(|node| node.name == name && node.is_artificial());
+    // Artificial bids, and games bid on shape below the points bar.
+    let artificial = |name: &str| context.authored.nodes.iter().any(|node| node.name == name && (node.is_artificial() || node.is_shape_game()));
     if !rule.why.iter().any(|why| artificial(&why.node)) {
         return decision.hands.clone();
     }

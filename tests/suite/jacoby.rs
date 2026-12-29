@@ -53,3 +53,16 @@ fn three_notrump_comes_before_a_minor_game() {
     // 1♠-2♣-3♣: a club fit and 30+ proven, but 3NT is still below.
     assert_eq!(choose("1S P 2C P 3C P", "32.A2.AK2.AQJ432"), "3NT");
 }
+
+/// Over opener's shortness, responder shows its own, then cue bids, up the
+/// line (agreed 2026-12-29)
+#[test]
+fn shortness_and_cue_bids_for_both() {
+    let short = "P 1S P 2N P 3C P";
+    assert_eq!(choose(short, "KQ32.2.AK32.Q432"), "3♥"); // a singleton heart first
+    assert_eq!(choose(short, "KQ32.K2.AK32.432"), "4♦"); // 15: the cheapest control
+    assert_eq!(choose(short, "KQ32.Q32.K432.K2"), "4♠"); // 13: game
+    // Opener over responder's shortness: a cue with the values, else game.
+    assert_eq!(choose("P 1S P 2N P 3C P 3D P", "AKJ32.K32.Q432.2"), "4♣");
+    assert_eq!(choose("P 1S P 2N P 3C P 3D P", "AQ432.K32.Q432.2"), "4♠");
+}

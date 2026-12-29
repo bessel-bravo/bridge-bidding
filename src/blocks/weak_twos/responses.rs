@@ -21,6 +21,7 @@ use crate::system::available::{Available, has_bid, opening_was, role};
 use crate::system::view::{Role, Who};
 use contract_bridge::Strain;
 use crate::blocks::weak_twos::openings::{Params, WEAK_FIVE_FOUR};
+use crate::blocks::competitive::first_answers::WEAK_TWO_PENALTY_DOUBLE;
 use crate::blocks::games::MULTI_ASK_MAXIMUM_HEARTS;
 use crate::blocks::games::MULTI_ASK_MAXIMUM_SPADES;
 use crate::blocks::games::MULTI_ASK_MINIMUM_HEARTS;
@@ -36,10 +37,10 @@ pub const FIVE_FOUR_ASK: &str = "five-four ask";
 /// The node 'five-four minimum: 3M'
 pub const FIVE_FOUR_MINIMUM_THREE_M: &str = "five-four minimum: 3M";
 
-/// The node 'weak two: pre-emptive raise' (2M-3M)
-pub const WEAK_TWO_PREEMPTIVE_RAISE: &str = "weak two: pre-emptive raise";
+/// The node 'weak two: raise' (2M-3M)
+pub const WEAK_TWO_RAISE: &str = "weak two: raise";
 /// Its copy over their interference (2♥ (2♠) 3♥), in competitive support
-pub const WEAK_TWO_PREEMPTIVE_RAISE_CONTESTED: &str = "weak two: pre-emptive raise (contested)";
+pub const WEAK_TWO_RAISE_CONTESTED: &str = "weak two: raise (contested)";
 
 /// The node 'five-four ask: maximum', for other blocks to follow
 pub const FIVE_FOUR_MAXIMUM: &str = "five-four ask: maximum";
@@ -60,7 +61,7 @@ fn multi_sign_off(name: &str, answer: &str, strain: Strain) -> FixedNode {
 }
 
 // ---------------------------------------------------------------------------
-// The pre-emptive raise
+// The raise
 
 /// Partner's weak two in a major (Leo's five-four), my first bid
 ///
@@ -70,26 +71,28 @@ pub(crate) fn over_weak_two() -> Available {
     role(Role::Responder).and(opening_was(WEAK_FIVE_FOUR)).and(!has_bid(Who::Me))
 }
 
-/// The pre-emptive raise's top: 0-10 TP
-pub const PREEMPTIVE_RAISE_MAX: u8 = 10;
+/// The raise's range: 8-14 TP
+pub const RAISE_MIN: u8 = 8;
+/// The raise's top: below the 2NT ask (15+)
+pub const RAISE_MAX: u8 = 14;
 
-/// 2M-3M: a barrage, not an invitation (agreed 2026-12-13)
+/// 2M-3M: 8-14 TP with three or more (agreed 2026-12-29, replacing the 0-10
+/// barrage of 2026-12-13)
 ///
-/// 0-10 TP with three or more of partner's major: a fit (8+ opposite the
-/// five-four's five) and nothing to look for, so take their room.  Below the
-/// 2NT ask (15+); 11-14 with a fit passes 2M.  Also over their interference
-/// (a copy in competitive support), beside the shared competitive menu.
+/// A fit (8+ opposite the five-four's five) with values but no game
+/// interest: below the 2NT ask (15+); 0-7 with a fit passes 2M.  Also over
+/// their interference (a copy in competitive support), beside the shared
+/// competitive menu.
 #[must_use]
-pub fn preemptive_raise() -> SuitedNode {
-    GenericNode::new(WEAK_TWO_PREEMPTIVE_RAISE)
+pub fn raise() -> SuitedNode {
+    GenericNode::new(WEAK_TWO_RAISE)
         .stage(Stage::Responding)
-        .notes(format!("0-{PREEMPTIVE_RAISE_MAX} TP with 3+ of partner's major: 3 of it, pre-emptive (a barrage, not an invitation)."))
+        .notes(format!("{RAISE_MIN}-{RAISE_MAX} TP with 3+ of partner's major: 3 of it. Below the 2NT ask."))
         .available(over_weak_two())
         .for_each_suit(SuitRole::PartnerLast)
         .within(SuitRole::Major)
         .bid(3, SUIT)
-        .when(|suit| all(vec![points(..=PREEMPTIVE_RAISE_MAX), at_least(suit, 3)]))
-        .preemptive()
+        .when(|suit| all(vec![points(RAISE_MIN..=RAISE_MAX), at_least(suit, 3)]))
         .contested()
 }
 
@@ -122,6 +125,8 @@ pub fn five_four_minimum(params: &Params) -> SuitedNode {
         .notes(format!("{minimum} HCP: the four-card side suit."))
         .available(after_five_four_ask())
         .for_each_suit(SuitRole::Unbid)
+        // The side suit ranks below the major (2026-12-29).
+        .within(SuitRole::BelowOpening)
         .bid(3, SUIT)
         .when(move |suit| all(vec![minimum.hands(), at_least(suit, 4)]))
         .discriminate_suits(vec![SuitDiscriminator::cheapest()])
@@ -168,9 +173,9 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
         five_four_sign_off().into(),
     ]
     .into_iter()
-    .chain(GenericNode::from(preemptive_raise()).per_stage(&[
-        (Stage::Responding, WEAK_TWO_PREEMPTIVE_RAISE),
-        (Stage::CompetitiveSupport, WEAK_TWO_PREEMPTIVE_RAISE_CONTESTED),
+    .chain(GenericNode::from(raise()).per_stage(&[
+        (Stage::Responding, WEAK_TWO_RAISE),
+        (Stage::CompetitiveSupport, WEAK_TWO_RAISE_CONTESTED),
     ]))
     .collect()
 }
@@ -180,6 +185,8 @@ pub fn nodes(params: &Params) -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
+        // A fit found: compete rather than defend (agreed 2026-12-29).
+        Discriminator::prefer("weak two contested: raise before the penalty double", &[WEAK_TWO_RAISE, WEAK_TWO_RAISE_CONTESTED], &[WEAK_TWO_PENALTY_DOUBLE]),
         Discriminator::prefer("6-6: hearts first, minimum", &[MULTI_ASK_MINIMUM_HEARTS], &[MULTI_ASK_MINIMUM_SPADES]),
         Discriminator::prefer("6-6: hearts first, maximum", &[MULTI_ASK_MAXIMUM_HEARTS], &[MULTI_ASK_MAXIMUM_SPADES]),
     ]

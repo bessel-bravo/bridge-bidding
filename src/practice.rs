@@ -32,7 +32,24 @@ Commands:
   q                  quit
 Once the bidding is over:
   Enter              the next deal
-  explain            walk through the bidding a call at a time (Enter: next call)";
+  explain            walk through the bidding a call at a time (Enter: next call)
+  feedback           write feedback on this deal to notes/feedback.md, with the
+                     deal's facts (an empty line saves it; a line of just <
+                     removes the line before)";
+
+/// The top of a new feedback file
+const FEEDBACK_HEADER: &str = "\
+# Practice feedback
+
+Written by `practice` (type `feedback` once the bidding is over). Each entry has the deal's facts: the hands, the \
+auction, what the system said about each call, and the result.
+
+**Status** goes at the start of each heading:
+
+- **OPEN**: not yet looked at.
+- **ADDRESSED**: changed in the system. The response says how, and when.
+- **CLOSED**: decided not to change it. The response says why.
+";
 
 /// The suits top down, as tables and hands show them
 const SUITS: [Suit; 4] = [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs];
@@ -50,6 +67,12 @@ struct Deal<'a> {
     feedback: Vec<String>,
     /// Once the bidding is over: the contract's score and what makes
     result: Vec<String>,
+    /// The practice seed and the deal's number, to find it again
+    seed: u64,
+    number: usize,
+    /// Where South's call differed from the system's: the call's index,
+    /// what South bid (the auction went on with the system's call)
+    south_missed: Vec<(usize, Call)>,
 }
 
 /// Bid as South against the system: North follows it, and East and West do
@@ -69,7 +92,7 @@ pub fn practice(seed: Option<&str>, silent: bool) -> Result<ExitCode, Box<dyn Er
         let dealer = Seat::ALL[(number - 1) % 4];
         let board = Board::new(dealer, AbsoluteVulnerability::NONE, full_deal(&mut rng));
         let header = format!("Practice as South (seed {seed}): partner bids the system; {opponents}.  Deal {number}, {dealer} deals.");
-        let mut deal = Deal { loaded: &loaded, header, board, shown: 0, revealed: false, feedback: vec!["help lists the commands".to_owned()], result: Vec::new() };
+        let mut deal = Deal { loaded: &loaded, header, board, shown: 0, revealed: false, feedback: vec!["help lists the commands".to_owned()], result: Vec::new(), seed, number, south_missed: Vec::new() };
         let state = HandState::of(deal.board.deal[Seat::South])?;
 
         while let Some(seat) = deal.board.to_act() {
@@ -110,6 +133,7 @@ pub fn practice(seed: Option<&str>, silent: bool) -> Result<ExitCode, Box<dyn Er
                         lines.extend(advice.lines());
                         lines
                     } else {
+                        deal.south_missed.push((deal.board.auction.len(), typed));
                         let mut lines = vec![format!("✗ you bid {typed}; the system bids {}", advice.call)];
                         lines.extend(advice.lines());
                         lines.push(format!("(the auction goes on with {})", advice.call));
@@ -134,6 +158,33 @@ pub fn practice(seed: Option<&str>, silent: bool) -> Result<ExitCode, Box<dyn Er
                     if !deal.explain(&mut input)? {
                         return Ok(summary(asked, matched));
                     }
+                }
+                "feedback" => {
+                    // A typed line can't be edited once entered, so `<`
+                    // takes the last one back; the screen shows the text so far.
+                    let mut text: Vec<String> = Vec::new();
+                    loop {
+                        let mut shown = vec!["Type your feedback: an empty line saves it, a line of just < removes the line before (nothing typed: nothing written).".to_owned()];
+                        shown.extend(text.iter().map(|line| format!("  | {line}")));
+                        deal.feedback = shown;
+                        deal.draw("feedback> ")?;
+                        let Some(line) = input.next().transpose()? else { break };
+                        match line.trim() {
+                            "" => break,
+                            "<" => {
+                                text.pop();
+                            }
+                            _ => text.push(line.trim_end().to_owned()),
+                        }
+                    }
+                    deal.feedback = if text.is_empty() {
+                        vec!["no feedback written".to_owned()]
+                    } else {
+                        match deal.write_feedback(&text) {
+                            Ok((number, path)) => vec![format!("feedback F{number} written to {}", path.display())],
+                            Err(error) => vec![format!("couldn't write the feedback: {error}")],
+                        }
+                    };
                 }
                 "help" | "-help" | "?" => deal.feedback = HELP.lines().map(ToOwned::to_owned).collect(),
                 _ => break,
@@ -177,6 +228,79 @@ impl Deal<'_> {
         self.shown = calls.len();
         self.feedback.clear();
         Ok(true)
+    }
+
+    /// Append feedback on this deal to the feedback file, with the deal's
+    /// facts: the hands, the auction, what each call meant, where South
+    /// differed, and the result.  Returns the entry's number and the file.
+    fn write_feedback(&self, text: &[String]) -> Result<(usize, std::path::PathBuf), Box<dyn Error>> {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("notes").join("feedback.md");
+        let existing = std::fs::read_to_string(&path).unwrap_or_default();
+        let number = existing
+            .lines()
+            .filter_map(|line| line.strip_prefix("### F")?.split(['.', ' ']).next()?.parse::<usize>().ok())
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let calls = self.board.auction.to_vec();
+        let mut entry = String::new();
+        let title: String = text[0].chars().take(80).collect();
+        entry.push_str(&format!("\n### F{number}. OPEN: {title}\n\n"));
+        entry.push_str(&format!(
+            "- **Deal:** {}, practice seed {}, deal {}, {} deals, nobody vulnerable (`practice {}`, then deal {}).\n",
+            today(),
+            self.seed,
+            self.number,
+            self.board.dealer,
+            self.seed,
+            self.number
+        ));
+        entry.push_str("- **Feedback:**\n");
+        for line in text {
+            entry.push_str(&format!("  > {line}\n"));
+        }
+        entry.push_str("- **Hands:**\n");
+        for seat in [Seat::North, Seat::East, Seat::South, Seat::West] {
+            let hand = self.board.deal[seat];
+            let state = HandState::of(hand)?;
+            let shape = SUITS.iter().map(|suit| state.len(*suit).to_string()).collect::<Vec<_>>().join("=");
+            entry.push_str(&format!("  - {seat}: `{}` ({} TP, {} HCP, {shape})\n", hand_text(hand), state.points(), state.hcp));
+        }
+        entry.push_str("- **Auction:**\n\n```\n");
+        entry.push_str(&auction_table(&self.board, false));
+        if !entry.ends_with('\n') {
+            entry.push('\n');
+        }
+        entry.push_str("```\n\n- **Each call** (seat, call, what the system said about it):\n");
+        for index in 0..calls.len() {
+            let seat = seat_of(self.board.dealer, index);
+            let advice = advise(self.loaded, &calls[..index], &HandState::of(self.board.deal[seat])?);
+            let said = advice.line.clone().unwrap_or_else(|| {
+                format!("{}: {} ({})", advice.call, advice.node.as_deref().unwrap_or(UNAUTHORED_PASS), advice.reason)
+            });
+            let missed = self
+                .south_missed
+                .iter()
+                .find(|(at, _)| *at == index)
+                .map(|(_, typed)| format!(" **South bid {typed}; the system's call was kept.**"))
+                .unwrap_or_default();
+            entry.push_str(&format!("  {}. {seat} {}: `{}`{missed}\n", index + 1, calls[index], said.trim_start_matches("→ ")));
+        }
+        if !self.result.is_empty() {
+            entry.push_str("- **Result:**\n\n```\n");
+            for line in &self.result {
+                entry.push_str(&format!("{}\n", line.replace(BOLD, "").replace(PLAIN, "")));
+            }
+            entry.push_str("```\n\n");
+        }
+        entry.push_str("- **Response:** \n");
+
+        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+        if existing.is_empty() {
+            file.write_all(FEEDBACK_HEADER.as_bytes())?;
+        }
+        file.write_all(entry.as_bytes())?;
+        Ok((number, path))
     }
 
     /// Redraw the whole screen, ending with the prompt
@@ -277,12 +401,14 @@ impl Deal<'_> {
             .with_passes([Seat::South, Seat::West, Seat::North, Seat::East].map(|seat| self.passed_last(seat, calls)))
             .with_declined(dstar::declined_overcalls(calls, south));
         let d_me = f32::from(state.points()) - dstar::EVEN;
-        let mut line = format!("d* {:+.1} (partner ~{:.0} TP)", star.value(d_me), dstar::EVEN + star.value(d_me));
         let south_to_act = seat_of(self.board.dealer, calls.len()) == Seat::South && self.board.to_act().is_some();
-        // Against the index hand's d*, where the stage is priced by one.
-        if south_to_act && let Some(index) = dstar::index_for(Stage::after(calls), dstar::advancing(calls)) {
-            line.push_str(&format!("  Δd* {:+.1} vs {}", dstar::delta(&star, index), index.auction.replace('D', "♦").replace('H', "♥")));
-        }
+        let partner = format!("(partner has ~{:.0} TP)", dstar::EVEN + star.value(d_me));
+        // Against the index hand's d*, where the stage is priced by one:
+        // `d* /Δd* -4.7/-0.7 (partner has ~5 TP)`.
+        let mut line = match dstar::index_for(Stage::after(calls), dstar::advancing(calls)).filter(|_| south_to_act) {
+            Some(index) => format!("d* /Δd* {:+.1}/{:+.1} {partner}", star.value(d_me), dstar::delta(&star, index)),
+            None => format!("d* {:+.1} {partner}", star.value(d_me)),
+        };
         if south_to_act && matches!(Stage::after(calls), Stage::Overcalling | Stage::Reopening) {
             let shortest = |seat: Seat, suit: Suit| proved(self.loaded, self.board.dealer, seat, calls).map_or(0, |summary| summary.length(suit).0);
             let fit = SUITS.iter().map(|suit| shortest(Seat::East, *suit) + shortest(Seat::West, *suit)).max().unwrap_or(0);
@@ -352,6 +478,28 @@ fn proved(loaded: &Loaded, dealer: Seat, seat: Seat, calls: &[Call]) -> Option<S
         let proof = loaded.analysis.proof(&calls[..index], calls[index])?;
         loaded.universe.layer(proof.layer).summary(&proof.hands)
     })
+}
+
+/// A hand as `♠.♥.♦.♣`, spades first (`AKQ2.KJ3.Q72.J54`)
+fn hand_text(hand: Hand) -> String {
+    hand.to_string()
+}
+
+/// Today's date (UTC), as 2026-12-27
+fn today() -> String {
+    let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() / 86_400);
+    // Civil from days (Howard Hinnant's algorithm).
+    #[allow(clippy::cast_possible_wrap, reason = "days since 1970 fit")]
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// A hand as newspapers print it: a suit a line, spades first

@@ -52,6 +52,9 @@ pub const ONE_M_ONE_NT_FIVE_FIVE_GAME_FORCE: &str = "1M-1NT: five-five game forc
 pub const ONE_M_ONE_NT_NOTRUMP_INVITE: &str = "1M-1NT: notrump invite";
 /// The node '1M-1NT: 2NT'
 pub const ONE_M_ONE_NT_TWO_NT: &str = "1M-1NT: 2NT";
+/// The node '1M-1NT: 3NT': 18+, balanced or five-four with a minor, the
+/// other major stopped
+pub const ONE_M_ONE_NT_THREE_NT: &str = "1M-1NT: 3NT";
 /// The node '2NT: three-card support'
 pub const TWO_NT_THREE_CARD_SUPPORT: &str = "2NT: three-card support";
 /// The node '2NT: relay'
@@ -259,11 +262,12 @@ pub fn minor_raise(bands: &Bands) -> SuitedNode {
     let range = Points::range(bands.responder_accept.min + 1, bands.responder_accept.max.unwrap_or(10));
     GenericNode::new(MINOR_RAISE)
         .stage(Stage::Continuation)
-        .notes(format!("{range} HCP with 5+ of opener's minor: invites 3NT, which opener bids with 15+."))
+        .notes(format!("{range} HCP with 4+ diamonds or 5+ clubs: invites 3NT, which opener bids with 15+."))
         .available(after(Role::Responder, &[BETTER_MINOR]))
         .for_each_suit(SuitRole::PartnerLast)
         .bid(3, SUIT)
-        .when(move |suit| all(vec![range.hands(), at_least(suit, 5)]))
+        // Four diamonds or five clubs (2026-12-29).
+        .when(move |suit| all(vec![range.hands(), at_least(suit, if matches!(suit, Suit::Diamonds) { 4 } else { 5 })]))
         .invites(Goal::NotrumpGame)
 }
 
@@ -317,6 +321,39 @@ pub fn strong_notrump_rebid(bands: &Bands) -> FixedNode {
         .when(bands.opener_game())
         .forcing(Forcing::Game)
         .artificial()
+}
+
+/// The opened major
+fn opened_major(view: &crate::system::view::AuctionView<'_>) -> Option<Suit> {
+    view.own_suits.iter().copied().find(|suit| matches!(suit, Suit::Hearts | Suit::Spades))
+}
+
+/// 3NT: 18+, balanced or five-four with a minor, the other major stopped
+/// (agreed 2026-12-29, `notes/3nt.md`); without the stopper, 2NT
+#[must_use]
+pub fn strong_notrump_game(bands: &Bands) -> FixedNode {
+    let bands = *bands;
+    GenericNode::new(ONE_M_ONE_NT_THREE_NT)
+        .stage(Stage::Continuation)
+        .notes(format!(
+            "{} HCP, balanced or five-four with a minor, the other major stopped: to play. Responder can bid 4M with three.",
+            bands.game()
+        ))
+        .available(after_forcing_notrump())
+        .bid(3, Strain::Notrump)
+        .when_seen(move |view, _| {
+            let Some(major) = opened_major(view) else { return never() };
+            let other = the_other_major(major);
+            let minor = any(vec![at_least(Suit::Clubs, 4), at_least(Suit::Diamonds, 4)]);
+            all(vec![
+                bands.opener_game(),
+                any(vec![shape(ShapeClass::Balanced), minor]),
+                not(at_least(major, 6)),
+                not(at_least(other, 4)),
+                crate::abstractions::vocabulary::stopper(other),
+            ])
+        })
+        .to_play(Goal::NotrumpGame)
 }
 
 // After 1M-1NT-2NT
@@ -380,9 +417,17 @@ pub fn relay_second_suit() -> SuitedNode<[Suit; 2]> {
         .for_each_suit(SuitRole::Except(Suit::Clubs))
         .with_suit(SuitRole::Own)
         .bid_cheapest(SUIT)
-        .when(|[suit, _]| at_least(suit, 4))
-        // Never five: a five-five would have jumped, not bid 2NT.
-        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
+        // Diamonds deny the other major's stopper (2026-12-29): with it,
+        // 3NT straight away.
+        .when(|[suit, own]| {
+            if matches!(suit, Suit::Diamonds) {
+                all(vec![at_least(suit, 4), not(crate::abstractions::vocabulary::stopper(the_other_major(own)))])
+            } else {
+                at_least(suit, 4)
+            }
+        })
+        // Never five: a five-five would have jumped, not bid 2NT.  Never
+        // both: diamonds deny the other major's stopper, which four of it is.
 }
 
 /// 3NT over the relay: no six-card major and no second suit to show
@@ -390,7 +435,7 @@ pub fn relay_second_suit() -> SuitedNode<[Suit; 2]> {
 pub fn relay_notrump() -> FixedNode {
     GenericNode::new(RELAY_THREE_NT)
         .stage(Stage::Continuation)
-        .notes("Balanced, or clubs as the second suit: neither a six-card major nor a four-card red suit or other major.")
+        .notes("Balanced, or clubs as the second suit, without the other major's stopper (with it, 3NT a round earlier): responder passes with it, else the game states.")
         .available(after_relay())
         .bid(3, Strain::Notrump)
         .when(always())
@@ -708,6 +753,7 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         five_five(&bands).into(),
         notrump_invite(&bands).into(),
         strong_notrump_rebid(&bands).into(),
+        strong_notrump_game(&bands).into(),
         strong_notrump_support(&bands).into(),
         strong_notrump_relay().into(),
         relay_six_cards().into(),
@@ -737,7 +783,8 @@ pub fn discriminators() -> Vec<Discriminator> {
     vec![
         Discriminator::prefer("hearts before rebidding six spades", &[OTHER_MAJOR], &[ONE_M_ONE_NT_REBID_THE_MAJOR]),
         Discriminator::prefer("hearts or the reverse before the better minor", &[OTHER_MAJOR, REVERSE], &[BETTER_MINOR]),
-        Discriminator::prefer("five-five before 2NT", &[ONE_M_ONE_NT_FIVE_FIVE_GAME_FORCE], &[ONE_M_ONE_NT_TWO_NT]),
+        Discriminator::in_order(&[ONE_M_ONE_NT_FIVE_FIVE_GAME_FORCE, ONE_M_ONE_NT_THREE_NT, ONE_M_ONE_NT_TWO_NT])
+            .named("18+: five-five, then 3NT with the stopper, then 2NT"),
         Discriminator::prefer("support before the relay", &[TWO_NT_THREE_CARD_SUPPORT], &[TWO_NT_RELAY]),
         Discriminator::in_order(&[RELAY_SIX_CARD_MAJOR, RELAY_SECOND_SUIT, RELAY_THREE_NT])
             .named("relay: six cards, then a second suit, then 3NT"),

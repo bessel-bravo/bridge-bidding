@@ -24,7 +24,7 @@ use crate::abstractions::private::ShapeClass;
 use crate::abstractions::vocabulary::{Points, at_least, exactly, shape};
 use crate::constraint::{Pred, all, always, any, named};
 use crate::system::author::{
-    Authored, Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
+    Authored, Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitRole, SuitedNode,
     longest_then_higher,
 };
 use crate::system::available::{Available, has_bid, last_bid_was, opening_was, role};
@@ -109,7 +109,9 @@ pub fn natural_weak_two(params: &Params) -> SuitedNode {
         .discriminate_suits(longest_then_higher())
 }
 
-/// A weak two in a major: 6-11, exactly 5 in the major, and a 4+ card side suit
+/// A weak two in a major: 6-11, exactly 5 in the major, and a 4+ card side
+/// suit ranking below it (agreed 2026-12-29: 4♠-5♥ doesn't open 2♥, and
+/// 5-5 in the majors opens 2♠)
 ///
 /// Weak hands with 6+ in a major open the multi 2♦ instead.
 #[must_use]
@@ -117,16 +119,14 @@ pub fn weak_five_four(params: &Params) -> SuitedNode {
     let weak = params.weak;
     GenericNode::new(WEAK_FIVE_FOUR)
         .stage(Stage::Opening)
-        .notes(format!("{weak} HCP, exactly 5 cards in the major, and 4+ cards in another suit."))
+        .notes(format!("{weak} HCP, exactly 5 cards in the major, and 4+ cards in a lower suit."))
         .available(role(Role::Unopened))
         .for_each_suit(SuitRole::Major)
         .bid(2, SUIT)
         .when(move |suit| {
-            let side = Suit::ASC.into_iter().filter(|other| *other != suit).map(|other| at_least(other, 4)).collect();
+            let side = Suit::ASC.into_iter().filter(|other| *other < suit).map(|other| at_least(other, 4)).collect();
             all(vec![weak.hands(), exactly(suit, 5), any(side)])
         })
-        // 5-5 in the majors: hearts.  TODO: perhaps upgrade this hand; to discuss.
-        .discriminate_suits(vec![SuitDiscriminator::lower_ranking()])
         .preemptive()
 }
 

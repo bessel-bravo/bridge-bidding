@@ -16,7 +16,7 @@ use bridge_bidding::system::calls;
 use contract_bridge::auction::Call;
 use contract_bridge::{Strain, Suit};
 use std::collections::BTreeSet;
-use bridge_bidding::blocks::weak_twos::responses::{FIVE_FOUR_ASK, WEAK_TWO_PREEMPTIVE_RAISE};
+use bridge_bidding::blocks::weak_twos::responses::{FIVE_FOUR_ASK, WEAK_TWO_RAISE};
 use bridge_bidding::blocks::constructive::minor_responses::INVERTED_MINOR;
 use bridge_bidding::blocks::constructive::responses::INVITATIONAL_JUMP;
 use bridge_bidding::blocks::constructive::minor_responses::MINOR_JUMP_RAISE;
@@ -119,9 +119,9 @@ fn minor_responses_follow_only_a_minor_opening() {
 #[test]
 fn the_five_four_weak_two_is_asked_with_two_notrump() {
     // The generic games and notrump slams are offered everywhere; the only
-    // specific responses are the ask and the pre-emptive raise.
+    // specific responses are the ask and the raise.
     let nodes: BTreeSet<String> = offered("2H P").into_iter().map(|(node, _)| node).collect();
-    assert_eq!(nodes, set(&[FIVE_FOUR_ASK, WEAK_TWO_PREEMPTIVE_RAISE, NOTRUMP_GAME, NOTRUMP_SMALL_SLAM, NOTRUMP_GRAND_SLAM]));
+    assert_eq!(nodes, set(&[FIVE_FOUR_ASK, WEAK_TWO_RAISE, NOTRUMP_GAME, NOTRUMP_SMALL_SLAM, NOTRUMP_GRAND_SLAM]));
 }
 
 fn forcing() -> Vec<ForcingCheck> {

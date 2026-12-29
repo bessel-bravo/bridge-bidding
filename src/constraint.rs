@@ -175,8 +175,16 @@ impl Pred {
         self.resolve_with(universe.summary(partner).as_ref())
     }
 
+    /// [`resolve`](Self::resolve) with partner's summary already worked out
+    /// (once per position, for many predicates)
+    #[must_use]
+    pub fn resolve_summarised(&self, partner: Option<&crate::abstractions::state::Summary>) -> Self {
+        self.resolve_with(partner)
+    }
+
     /// Whether this refers to partner anywhere
-    fn mentions_partner(&self) -> bool {
+    #[must_use]
+    pub fn mentions_partner(&self) -> bool {
         match self {
             Self::Classes { .. } => false,
             Self::All(parts) | Self::Any(parts) => parts.iter().any(Self::mentions_partner),

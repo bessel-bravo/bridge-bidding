@@ -571,12 +571,33 @@ impl Universe {
             ace_counts: std::sync::Arc::new(None),
             values: std::sync::Arc::default(),
         };
-        universe.hcp_at_most = std::sync::Arc::new((0..=40).map(|hcp| universe.set_where(|state| state.hcp <= hcp)).collect());
-        universe.points_at_most =
-            std::sync::Arc::new((0..=MAX_POINTS).map(|points| universe.set_where(|state| state.points() <= points)).collect());
-        universe.length_at_most = std::sync::Arc::new(Suit::ASC.map(|suit| {
-            (0..=13).map(|length| universe.set_where(|state| state.len(suit) <= length)).collect()
-        }));
+        // Each set is its own pass over the states: in parallel, as the
+        // slam layer's 1.2 million states make these most of its build.
+        use rayon::prelude::*;
+        let built = &universe;
+        let (hcp_at_most, (points_at_most, length_at_most)) = rayon::join(
+            || (0..=40u8).into_par_iter().map(|hcp| built.set_where(|state| state.hcp <= hcp)).collect::<Vec<_>>(),
+            || {
+                rayon::join(
+                    || (0..=MAX_POINTS).into_par_iter().map(|points| built.set_where(|state| state.points() <= points)).collect::<Vec<_>>(),
+                    || {
+                        let flat: Vec<StateSet> = (0..4 * 14)
+                            .into_par_iter()
+                            .map(|at| {
+                                #[allow(clippy::cast_possible_truncation, reason = "lengths to 13")]
+                                let length = (at % 14) as u8;
+                                built.set_where(|state| state.len(Suit::ASC[at / 14]) <= length)
+                            })
+                            .collect();
+                        let mut by_suit = flat.chunks(14).map(<[StateSet]>::to_vec);
+                        core::array::from_fn::<_, 4, _>(|_| by_suit.next().expect("four suits"))
+                    },
+                )
+            },
+        );
+        universe.hcp_at_most = std::sync::Arc::new(hcp_at_most);
+        universe.points_at_most = std::sync::Arc::new(points_at_most);
+        universe.length_at_most = std::sync::Arc::new(length_at_most);
         if layer == Layer::Slam {
             let held = |state: &HandState, bit: usize| {
                 let suit = Suit::ASC[bit % 4];
@@ -587,18 +608,21 @@ impl Universe {
                 })
             };
             // The minors' queens aren't recorded: no set for them.
-            let bits = (0..12).filter(|bit| bit / 4 < 2 || Controls::QUEEN_SUITS >> (bit % 4) & 1 == 1);
-            let sets = bits.map(|bit| universe.set_where(|state| held(state, bit))).collect();
-            universe.honour_sets = std::sync::Arc::new(Some(sets));
+            let bits: Vec<usize> = (0..12).filter(|bit| bit / 4 < 2 || Controls::QUEEN_SUITS >> (bit % 4) & 1 == 1).collect();
+            let built = &universe;
+            let sets = bits.into_par_iter().map(|bit| built.set_where(|state| held(state, bit))).collect();
             #[allow(clippy::cast_possible_truncation, reason = "at most four aces")]
-            let counts = core::array::from_fn(|n| universe.set_where(|state| state.aces() == Some(n as u8)));
+            let counts: Vec<StateSet> = (0..5).into_par_iter().map(|n| built.set_where(|state| state.aces() == Some(n as u8))).collect();
+            let mut counts = counts.into_iter();
+            let counts = core::array::from_fn(|_| counts.next().expect("five counts"));
+            universe.honour_sets = std::sync::Arc::new(Some(sets));
             universe.ace_counts = std::sync::Arc::new(Some(counts));
         }
         let honours: Vec<usize> =
             (0..12).filter(|bit| bit / 4 < 2 || Controls::QUEEN_SUITS >> (bit % 4) & 1 == 1).collect();
         let values: Vec<Values> = universe
             .states
-            .iter()
+            .par_iter()
             .map(|state| {
                 let mask = honours.iter().enumerate().fold(0u16, |mask, (at, &bit)| {
                     let suit = Suit::ASC[bit % 4];
@@ -665,15 +689,32 @@ impl Universe {
         assert_eq!(self.layer, Layer::Base, "layers are reached from the base");
         match layer {
             Layer::Base => self,
-            Layer::Slam => self.slam.0.get_or_init(|| self.build_slam()),
+            // Built in parallel, on a thread and pool of its own, the caller
+            // just joining it.  The caller may be a worker of the global
+            // pool: waiting inside rayon it would take other work, which can
+            // ask for this layer again and wait on itself; and the global
+            // pool's other workers may be blocked here.
+            Layer::Slam => self.slam.0.get_or_init(|| {
+                std::thread::scope(|scope| {
+                    scope
+                        .spawn(|| {
+                            let pool = rayon::ThreadPoolBuilder::new().build().expect("a thread pool for the slam layer");
+                            pool.install(|| self.build_slam())
+                        })
+                        .join()
+                        .expect("building the slam layer doesn't panic")
+                })
+            }),
         }
     }
 
     /// Every slam state: each base state with every holding of the four
     /// aces and kings and the majors' queens
     fn build_slam(&self) -> Self {
-        let mut states = Vec::new();
-        for lengths in all_lengths() {
+        use rayon::prelude::*;
+        // Each suit-length pattern's states are built on their own, in parallel.
+        let patterns: Vec<[u8; 4]> = all_lengths().collect();
+        let mut states: Vec<HandState> = patterns.into_par_iter().flat_map_iter(|lengths| {
             let roles = roles(lengths);
             // (hcp, stoppers, upgrade half points capped, aces, kings, queens) so far
             let mut partial: Vec<(u8, u8, u8, u8, u8, u8)> = vec![(0, 0, 0, 0, 0, 0)];
@@ -700,19 +741,19 @@ impl Universe {
                 next.dedup();
                 partial = next;
             }
-            states.extend(partial.into_iter().map(|(hcp, stoppers, halves, aces, kings, queens)| HandState {
+            partial.into_iter().map(move |(hcp, stoppers, halves, aces, kings, queens)| HandState {
                 hcp,
                 lengths,
                 stoppers,
                 upgrade: upgrade_of(halves),
                 controls: Controls { aces, kings, queens },
-            }));
-        }
-        states.sort_unstable();
+            })
+        }).collect();
+        states.par_sort_unstable();
         states.dedup();
         #[allow(clippy::cast_possible_truncation, reason = "the base has fewer than 2^32 states")]
         let base_of =
-            states.iter().map(|state| self.index(&state.base()).expect("every slam state refines a base one") as u32).collect();
+            states.par_iter().map(|state| self.index(&state.base()).expect("every slam state refines a base one") as u32).collect();
         let mut layer = Self::of_states(states, Layer::Slam, base_of);
         let mut base_start = vec![0u32; self.len() + 1];
         for &base in layer.base_of.iter() {

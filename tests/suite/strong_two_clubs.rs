@@ -6,17 +6,24 @@ use bridge_bidding::abstractions::state::Layer;
 use bridge_bidding::system::calls;
 
 #[test]
-fn responder_shows_controls() {
-    assert_eq!(choose("2C P", "8765.432.J32.432"), "2♦"); // none
-    assert_eq!(choose("2C P", "K8765.432.Q32.32"), "2♦"); // one: a king
-    assert_eq!(choose("2C P", "QJ765.QJ2.QJ2.Q2"), "2♦"); // 11 HCP, no controls
+fn responder_bids_a_natural_positive_with_an_ace_or_two_kings() {
+    // Waiting: no controls, one king, or no long suit.
+    assert_eq!(choose("2C P", "8765.432.J32.432"), "2♦"); // nothing
+    assert_eq!(choose("2C P", "K8765.432.Q32.32"), "2♦"); // five spades, one king
+    assert_eq!(choose("2C P", "AK2.Q32.J432.432"), "2♦"); // three controls, balanced
+    assert_eq!(choose("2C P", "AK32.K432.Q432.2"), "2♦"); // four controls, 4-4-4-1
+    assert_eq!(choose("2C P", "A2.A5432.K32.432"), "2♥"); // balanced, five hearts: bid them
+    // Positives: five of a major, six of a minor, 5-5 minors, with an ace or two kings.
     assert_eq!(choose("2C P", "2.A5432.5432.432"), "2♥"); // an ace
-    assert_eq!(choose("2C P", "K2.K5432.5432.32"), "2♥"); // two kings
-    assert_eq!(choose("2C P", "AK2.Q32.J432.432"), "2♠"); // three, balanced
-    assert_eq!(choose("2C P", "AK32.K432.Q432.2"), "2NT"); // four, 4-4-4-1
-    assert_eq!(choose("2C P", "A2.A5432.5432.32"), "2NT"); // two aces
-    assert_eq!(choose("2C P", "AK2.K32.K432.432"), "3♣"); // five
-    assert_eq!(choose("2C P", "AK2.AK2.A432.432"), "3♣"); // eight
+    assert_eq!(choose("2C P", "2.K5432.K432.432"), "2♥"); // two kings
+    assert_eq!(choose("2C P", "AQ432.2.5432.432"), "2♠");
+    assert_eq!(choose("2C P", "2.32.AQ5432.K432"), "3♦");
+    assert_eq!(choose("2C P", "2.32.K432.AQ5432"), "3♣");
+    assert_eq!(choose("2C P", "2.2.AQ5432.K5432"), "2NT"); // both minors
+    // Between positives: a five-card major first; 5-5 majors the higher.
+    assert_eq!(choose("2C P", "A5432.K5432.2.32"), "2♠");
+    assert_eq!(choose("2C P", "2.A5432.2.K65432"), "2♥"); // six clubs, five hearts: the major
+    assert_eq!(choose("2C P", "2.A5432.32.K5432"), "2♥"); // five-five: the higher
 }
 
 #[test]
@@ -58,21 +65,22 @@ fn over_two_notrump_the_notrump_system_is_on() {
 fn a_major_fit_is_confirmed_then_game() {
     // Three hearts opposite five: confirmed below game.
     assert_eq!(choose("2C P 2D P 2H P", "432.Q32.5432.432"), "3♥");
-    // No fit, and no spade stopper opposite an unbalanced opener: 4m
-    // (2026-12-14); with one, 3NT.
-    assert_eq!(choose("2C P 2D P 2H P", "432.32.Q5432.432"), "4♦");
+    // No fit: 3NT, stoppers unproven (2026-12-29: no escape unless a
+    // stopper is disproven); with one, 3NT too.
+    assert_eq!(choose("2C P 2D P 2H P", "432.32.Q5432.432"), "3NT");
     assert_eq!(choose("2C P 2D P 2H P", "K32.32.Q5432.432"), "3NT");
     // Opener with the fit and nothing extra bids game.
     assert_eq!(choose("2C P 2D P 2H P 3H P", "A2.AKQ32.AKJ3.Q2"), "4♥");
 }
 
 #[test]
-fn opener_shows_a_suit_over_a_control_response() {
+fn opener_raises_a_positive_major_else_shows_a_suit() {
+    assert_eq!(choose("2C P 2H P", "AK2.Q32.AKJ3.AK2"), "3♥"); // three hearts: raise
     assert_eq!(choose("2C P 2H P", "AKQ32.2.AKJ3.AK2"), "2♠");
     assert_eq!(choose("2C P 2H P", "AK.2.AKQJ32.AQ32"), "3♦");
     assert_eq!(choose("2C P 2S P", "A2.AKQ32.AKJ3.K2"), "3♥");
-    assert_eq!(choose("2C P 2H P", "KQ2.KQ3.AKJ2.AK2"), "2NT"); // nothing to show
+    assert_eq!(choose("2C P 2H P", "KQ2.K3.AKJ2.AK32"), "2NT"); // nothing to show
     assert_eq!(choose("2C P 2N P", "KQ2.KQ3.AKJ2.AK2"), "3NT");
-    // Clubs over 3♣ would pass 3NT: notrump instead.
-    assert_eq!(choose("2C P 3C P", "A2.K2.KQ2.AKQJ32"), "3NT");
+    // Clubs over 3♦ would pass 3NT: notrump instead.
+    assert_eq!(choose("2C P 3D P", "A2.K2.KQ2.AKQJ32"), "3NT");
 }

@@ -103,6 +103,9 @@ pub enum PairFact {
     /// The suit is an acceptable part score: 6-0, 5-2 or 4-4 or better
     /// (see [`is_acceptable`](super::fit::is_acceptable))
     Acceptable(Suit),
+    /// The first suit's proven fit is as long as the second's and splits
+    /// more evenly (4-4 beats 5-3 beats 6-2), from partner's proven lengths
+    MoreEvenFit(Suit, Suit),
 }
 
 impl fmt::Display for PairFact {
@@ -113,6 +116,7 @@ impl fmt::Display for PairFact {
             Self::CombinedLength(suit, length) => write!(f, "combined {suit} {length}+"),
             Self::GameValues => f.write_str("game values"),
             Self::Acceptable(suit) => write!(f, "{suit} acceptable"),
+            Self::MoreEvenFit(a, b) => write!(f, "{a} fit as long as {b}'s, split more evenly"),
         }
     }
 }
@@ -166,10 +170,32 @@ impl PairFact {
                 };
                 (own(low), not(own(high)))
             }
+            Self::MoreEvenFit(a, b) => {
+                let (pa, pb) = (partner.length(a).0, partner.length(b).0);
+                // My length is exactly this (8 meaning 8+).
+                let mine = |suit: Suit, length: u8| match length {
+                    0 => not(at_least(suit, 1)),
+                    8.. => at_least(suit, 8),
+                    _ => crate::abstractions::vocabulary::exactly(suit, length),
+                };
+                let mut ways = Vec::new();
+                for la in 0..=8u8 {
+                    // Equal proven combined length: la + pa = lb + pb.
+                    let Some(lb) = (la + pa).checked_sub(pb).filter(|lb| *lb <= 8) else { continue };
+                    if la.min(pa) > lb.min(pb) {
+                        ways.push(all(vec![mine(a, la), mine(b, lb)]));
+                    }
+                }
+                let proven = if ways.is_empty() { never() } else { crate::constraint::any(ways) };
+                (proven.clone(), not(proven))
+            }
             Self::CombinedLength(suit, needed) => {
                 let (low, high) = partner.length(suit);
                 let own = |partner: u8| match needed.checked_sub(partner) {
                     None | Some(0) => always(),
+                    // Beyond the top length band (8+): not expressible, so
+                    // not counted (a 9-card fit opposite nothing shown).
+                    Some(own) if own > 8 => never(),
                     Some(own) => at_least(suit, own),
                 };
                 (own(low), not(own(high)))

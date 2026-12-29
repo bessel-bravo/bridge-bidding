@@ -11,15 +11,33 @@ static CHECKS: LazyLock<Vec<GoalCheck>> = LazyLock::new(|| check_goals_in(&CONTE
 
 #[test]
 fn over_the_inverted_minor_majors_show_stoppers() {
-    assert_eq!(choose("1C P 2C P", "A2.K32.Q2.KJ5432"), "2♥"); // 13, both: hearts first
+    // 12-13: 2M with exactly one stopper, else 2NT (agreed 2026-12-29).
     assert_eq!(choose("1C P 2C P", "A2.432.K2.KQ5432"), "2♠"); // 12, spades only
-    assert_eq!(choose("1C P 2C P", "A2.K32.A2.KQ5432"), "3♥"); // 16: game forcing
-    assert_eq!(choose("1C P 2C P", "432.4.KQ32.KQJ32"), "3♣"); // 12 TP, no stopper
+    assert_eq!(choose("1C P 2C P", "A2.K32.Q2.KJ5432"), "2NT"); // 13, both
+    assert_eq!(choose("1C P 2C P", "432.42.AQ2.KQJ32"), "2NT"); // 12 TP, no stopper
+    // Five-four in the minors, no major stopper (2026-12-29): 2♦ at 12-13,
+    // the other minor at the 3 level with 14+.
+    assert_eq!(choose("1C P 2C P", "432.4.KQ32.KQJ32"), "2♦");
+    assert_eq!(choose("1C P 2C P", "432.4.AK32.AKJ32"), "3♦");
+    assert_eq!(choose("1D P 2D P", "432.4.AKJ32.AK32"), "3♣");
+    // 14+: 3M with one, 3m with none, 3NT with both, game forcing.
+    assert_eq!(choose("1C P 2C P", "32.A32.AK.KQ5432"), "3♥"); // 16, hearts only
+    assert_eq!(choose("1C P 2C P", "32.432.AK2.AKQ32"), "3♣"); // 16, neither
+    assert_eq!(choose("1C P 2C P", "A2.K32.A2.KQ5432"), "3NT"); // 16, both
+    // Responder over the 2-level stopper: 3NT with the other, else a game
+    // state (5m with nine clubs), 3m with 11-12.
     assert_eq!(choose("1C P 2C P 2S P", "32.A32.Q32.AKJ32"), "3NT"); // 14, hearts stopped
-    // 13 opposite 12-13 without a heart stopper (opener showed spades,
-    // neither is balanced): 4♣ (agreed 2026-12-14).
-    assert_eq!(choose("1C P 2C P 2S P", "32.432.KQ2.AKJ32"), "4♣"); // 13, no heart stopper
+    assert_eq!(choose("1C P 2C P 2S P", "32.432.KQ2.AKJ32"), "5♣"); // 13, no heart stopper: the 9-card fit
     assert_eq!(choose("1C P 2C P 2S P", "32.432.K32.AKJ32"), "3♣"); // 11
+    // Over 2NT: 11-12 passes; game values show stoppers.
+    assert_eq!(choose("1C P 2C P 2N P", "32.432.K32.AKJ32"), "P"); // 11
+    assert_eq!(choose("1C P 2C P 2N P", "32.A32.Q32.AKJ32"), "3♥"); // 14, hearts only
+    assert_eq!(choose("1C P 2C P 2N P", "32.432.KQ2.AKJ32"), "3♣"); // 13, neither
+    assert_eq!(choose("1C P 2C P 2N P", "A2.A32.Q32.KJ432"), "3NT"); // 14, both
+    // Opener over the check: 3NT with the open major, else a game state
+    // (5♣ on the 9-card fit).
+    assert_eq!(choose("1C P 2C P 2N P 3H P", "A32.432.K2.KQ432"), "3NT"); // ♠A
+    assert_eq!(choose("1C P 2C P 2N P 3H P", "432.Q32.K2.AKJ32"), "5♣");
 }
 
 #[test]
@@ -203,8 +221,10 @@ fn game_forced_without_a_fit_shows_stoppers() {
     assert_eq!(choose("1D P 1H P 2NT P", "A2.KJ32.Q32.5432"), "3NT");
     // After a 2/1, five of a new minor and five of mine: the new minor.
     assert_eq!(choose("1H P 2D P 2NT P", "2.32.AKJ32.KQJ32"), "3♣");
-    // After a failed new minor: the same.
-    assert_eq!(choose("1C P 1H P 1NT P 2D P 2NT P", "2.AKJ32.AQ3.5432"), "3♣"); // singleton spade
+    // After a failed new minor (agreed 2026-12-29): no stopper bids; the
+    // game states place it, and a 9-card club fit ranks above an
+    // unchecked 3NT.
+    assert_eq!(choose("1C P 1H P 1NT P 2D P 2NT P", "2.AKJ32.AQ3.5432"), "5♣"); // singleton spade
 }
 
 /// Walsh: after 1♣-1♦ (game values with a major) and opener's 1NT or 2♣,
@@ -219,4 +239,21 @@ fn walsh_game_forcing_major() {
     assert_eq!(choose("1C P 1D P 2C P 2S P", "2.A32.Q2.KQJ5432"), "3NT"); // hearts stopped
     assert_eq!(choose("1C P 1D P 2C P 2S P", "2.432.Q2.AKQJ432"), "3♣"); // no heart stopper
     assert_eq!(choose("1C P 1D P 2C P 2S P", "2.32.KQ32.AQJ432"), "3♦"); // four diamonds
+}
+
+/// 1M-1NT at 18+ (agreed 2026-12-29, `notes/3nt.md`): 3NT with the other
+/// major stopped, else 2NT; over the relay, 3♦ and 3NT deny the stopper, and
+/// responder without it goes to the game states
+#[test]
+fn after_one_notrump_forcing_the_strong_rebids_check_the_other_major() {
+    assert_eq!(choose("1S P 1N P", "AKJ32.KQ2.A32.K2"), "3NT"); // ♥KQx
+    assert_eq!(choose("1S P 1N P", "AKJ32.432.AK2.KQ"), "2NT"); // no heart stopper
+    assert_eq!(choose("1H P 1N P 2N P 3C P", "432.AKJ32.AKQ2.A"), "3♦");
+    // Over 3♦: the 5-2 game ahead of the escape.
+    assert_eq!(choose("1H P 1N P 2N P 3C P 3D P", "32.Q2.J432.KJ432"), "4♥");
+    // Over the relay 3NT: pass with the stopper, else the 5-2 game.
+    assert_eq!(choose("1H P 1N P 2N P 3C P 3N P", "A32.2.J432.QJ432"), "P");
+    assert_eq!(choose("1H P 1N P 2N P 3C P 3N P", "432.Q2.J432.KJ32"), "4♥");
+    // The minor raise: four diamonds will do.
+    assert_eq!(choose("1S P 1N P 2D P", "32.432.KQ32.KJ32"), "3♦");
 }

@@ -28,13 +28,15 @@ fn a_weak_minor_does_not_open_at_the_two_level() {
 fn a_weak_five_four_opens_two_of_the_major() {
     assert_eq!(open("32.KQJ43.K432.32"), "2♥"); // 9, five hearts, four diamonds
     assert_eq!(open("KQJ43.32.K432.32"), "2♠"); // 9, five spades, four diamonds
-    assert_eq!(open("KQJ4.Q5432.32.32"), "2♥"); // 8, five hearts, four spades
-    assert_eq!(open("32.KQJ43.K32.432"), "P"); // 9, five hearts, no side four
+    assert_eq!(open("Q32.KQJ43.32.K32"), "P"); // 9, five hearts, no side four
+    // The side suit ranks below the major (agreed 2026-12-29).
+    assert_eq!(open("KQJ4.Q5432.32.32"), "P"); // 8, five hearts, four spades
+    assert_eq!(open("Q5432.KQJ4.32.32"), "2♠"); // 8, five spades, four hearts
 }
 
 #[test]
-fn five_five_in_the_majors_opens_two_hearts() {
-    assert_eq!(open("KQ432.QJ432.32.2"), "2♥"); // 8
+fn five_five_in_the_majors_opens_two_spades() {
+    assert_eq!(open("KQ432.QJ432.32.2"), "2♠"); // 8: hearts rank below
 }
 
 #[test]
@@ -60,19 +62,20 @@ fn two_hearts_is_forced_and_two_notrump_asks_with_fifteen() {
 }
 
 #[test]
-fn two_m_three_m_is_a_preemptive_raise() {
-    assert_eq!(choose("2H P", "K32.Q32.5432.432"), "3♥"); // 5, three hearts
+fn two_m_three_m_is_eight_to_fourteen_with_three() {
+    assert_eq!(choose("2H P", "K32.Q32.5432.432"), "P"); // 5: too weak to raise
     assert_eq!(choose("2S P", "Q32.432.KJ32.Q32"), "3♠"); // 8, three spades
-    assert_eq!(choose("2H P", "K32.Q32.AJ32.Q32"), "P"); // 12: not a barrage, below the ask
-    assert_eq!(choose("2H P", "K32.32.5432.5432"), "P"); // two hearts
+    assert_eq!(choose("2H P", "K32.Q32.AJ32.Q32"), "3♥"); // 12
+    assert_eq!(choose("2H P", "K32.32.A432.A432"), "P"); // 12, two hearts
 }
 
 #[test]
 fn over_their_interference_the_competitive_menu_answers_at_six_more() {
     // Seed 85 deal 28: 20 opposite 6-11 proves 26, ♠A stopped.
     assert_eq!(choose("P 2H 2S", "AT.QJ.K872.AKQ82"), "3NT");
-    // The barrage stays on over interference.
-    assert_eq!(choose("2H 2S", "32.Q32.K5432.432"), "3♥"); // 5
+    // The raise stays on over interference.
+    assert_eq!(choose("2H 2S", "32.Q32.K5432.432"), "P"); // 5: too weak
+    assert_eq!(choose("2H 2S", "32.Q32.KJ432.Q32"), "3♥"); // 9
     // A new suit at the three level needs 20 (8, 6 for two levels, 6 opposite a weak two).
     assert_eq!(choose("2H 2S", "32.2.AKQJ32.K432"), "P"); // 14
     // X is for penalties: four of theirs, 17 over 2♠.

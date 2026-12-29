@@ -27,7 +27,7 @@ use crate::system::available::after;
 use crate::abstractions::knowledge::fit;
 use crate::abstractions::private::ShapeClass;
 use super::strength::Bands;
-use crate::abstractions::vocabulary::{at_least, exactly, shape};
+use crate::abstractions::vocabulary::{at_least, exactly, points, shape, stopper};
 use crate::constraint::{Pred, all, any, not};
 use crate::system::author::{
     Discriminator, FixedNode, Forcing, GenericNode, SUIT, SuitDiscriminator, SuitRole, SuitedNode,
@@ -36,7 +36,8 @@ use crate::system::available::Available;
 use crate::system::view::Role;
 use contract_bridge::{Strain, Suit};
 use crate::blocks::constructive::major_responses::JACOBY;
-use crate::blocks::games::covered;
+use crate::blocks::constructive::notrump_games::missing_majors;
+use crate::system::view::Who;
 use crate::blocks::constructive::strong_two_clubs::OPENER_SUIT_REBIDS;
 use crate::blocks::constructive::responses::{TWO_DIAMONDS_OVER_CLUBS, TWO_OVER_ONE_RESPONSE};
 
@@ -52,6 +53,14 @@ pub const TWO_ONE_FIVE_FIVE: &str = "2/1: five-five";
 pub const TWO_ONE_SECOND_SUIT: &str = "2/1: second suit";
 /// The node '2/1: 2NT'
 pub const TWO_ONE_TWO_NT: &str = "2/1: 2NT";
+/// The node '2/1: no stopper', opener's 3 of the opened suit
+pub const TWO_ONE_NO_STOPPER: &str = "2/1: no stopper";
+/// The node '2/1: one stopper', opener's 3M with one of two missing
+pub const TWO_ONE_ONE_STOPPER: &str = "2/1: one stopper";
+/// The node '2/1 responder: no stopper', 3 of my minor
+pub const TWO_ONE_RESPONDER_NO_STOPPER: &str = "2/1 responder: no stopper";
+/// The node '2/1 responder: one stopper', 3M with one of two missing
+pub const TWO_ONE_RESPONDER_ONE_STOPPER: &str = "2/1 responder: one stopper";
 /// The node '2/1: 4NT'
 pub const TWO_ONE_FOUR_NT: &str = "2/1: 4NT";
 /// The node '2/1: confirm the fit'
@@ -70,6 +79,12 @@ pub const JACOBY_SHORTNESS: &str = "Jacoby: shortness";
 pub const JACOBY_SIX_CARDS: &str = "Jacoby: six cards";
 /// The node 'Jacoby: minimum'
 pub const JACOBY_MINIMUM: &str = "Jacoby: minimum";
+/// The node 'Jacoby: responder's shortness', over opener's shortness
+pub const JACOBY_RESPONDER_SHORTNESS: &str = "Jacoby: responder's shortness";
+/// Jacoby's answers and what follows them, which agree the major: cue bids
+/// can follow them (2026-12-29)
+pub const JACOBY_DESCRIPTIONS: [&str; 5] =
+    [JACOBY_SHORTNESS, JACOBY_SIX_CARDS, JACOBY_MINIMUM, JACOBY_EXTRAS, JACOBY_RESPONDER_SHORTNESS];
 
 /// The other major, or `None` for a minor
 const fn other_major(suit: Suit) -> Option<Suit> {
@@ -113,9 +128,11 @@ pub fn raise_major() -> SuitedNode {
 pub fn six_card_rebid() -> SuitedNode {
     GenericNode::new(TWO_ONE_REBID_THE_SUIT)
         .stage(Stage::Continuation)
-        .notes("Six or more in the opened suit. With six in a major and four in the other, the four first.")
+        .notes("Six or more in the opened suit, at the 2 level. With six in a major and four in the other, the four first.")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::Own)
+        // At the 2 level: over 1♣-2♦, 3♣ is the stopper bid (2026-12-29).
+        .within(SuitRole::CheapestAt(2))
         .bid_cheapest(SUIT)
         .when(|suit| all(vec![at_least(suit, 6), not(major_six_four(suit))]))
 }
@@ -147,15 +164,18 @@ pub fn five_five() -> SuitedNode {
         .when(|suit| at_least(suit, 5))
 }
 
-/// A new suit at the cheapest level: four or more, with five in the opened suit
-/// (or six in a major and four in the other)
+/// A new major at the 2 level: four or more, with five in the opened suit
+/// (or six in a major and four in the other); agreed 2026-12-29, when the
+/// new minors went (the stopper bids say the rest)
 #[must_use]
 pub fn second_suit() -> SuitedNode<[Suit; 2]> {
     GenericNode::new(TWO_ONE_SECOND_SUIT)
         .stage(Stage::Continuation)
-        .notes("Four or more in a new suit, at the cheapest level: every 5-4, and 6-4 in the majors.")
+        .notes("Four or more in a new major, at the 2 level: 5-4, and 6-4 in the majors.")
         .available(after_two_over_one())
         .for_each_suit(SuitRole::Unbid)
+        .within(SuitRole::Major)
+        .within(SuitRole::CheapestAt(2))
         .with_suit(SuitRole::OpeningSuit)
         .bid_cheapest(SUIT)
         .when(|[suit, mine]| {
@@ -192,6 +212,95 @@ pub fn four_notrump(bands: &Bands) -> FixedNode {
         .when(all(vec![bands.opener_game(), shape(ShapeClass::Balanced)]))
 }
 
+// The stopper bids (agreed 2026-12-29, `notes/3nt.md`): only the majors
+// neither of us has bid are checked.  3NT (the generic game) shows them all.
+
+/// Not balanced: a balanced hand bids notrump instead
+fn unbalanced() -> Pred {
+    not(shape(ShapeClass::Balanced))
+}
+
+/// 3 of the opened suit: no stopper in a missing major
+#[must_use]
+pub fn no_stopper() -> SuitedNode {
+    GenericNode::new(TWO_ONE_NO_STOPPER)
+        .stage(Stage::Continuation)
+        .notes("No stopper in the majors neither of us has bid: 3 of the opened suit. Responder bids 3NT with them, else 4 of our minor.")
+        .available(after_two_over_one())
+        .for_each_suit(SuitRole::OpeningSuit)
+        .bid(3, SUIT)
+        .when_seen(|view, _, _| {
+            let missing = missing_majors(view);
+            if missing.is_empty() {
+                return crate::constraint::never();
+            }
+            all(missing.into_iter().map(|major| not(stopper(major))).collect())
+        })
+}
+
+/// 3 of a missing major: a stopper in it and none in the other, when both
+/// majors are missing (1♦-2♣ or 1♣-2♦)
+#[must_use]
+pub fn one_stopper() -> SuitedNode {
+    GenericNode::new(TWO_ONE_ONE_STOPPER)
+        .stage(Stage::Continuation)
+        .notes("Both majors unbid, and a stopper in this one only: 3 of it. Responder bids 3NT with the other, else 4 of our minor.")
+        .available(after_two_over_one())
+        .for_each_suit(SuitRole::Unbid)
+        .within(SuitRole::Major)
+        .bid(3, SUIT)
+        .when_seen(|view, suit, _| if missing_majors(view).len() == 2 { one_of_two(suit) } else { crate::constraint::never() })
+        .artificial()
+}
+
+/// A stopper in this major, none in the other
+fn one_of_two(major: Suit) -> Pred {
+    let other = other_major(major).expect("a major");
+    all(vec![stopper(major), not(stopper(other))])
+}
+
+/// Opener's rebids after which responder checks the stoppers
+const RESPONDER_CHECKS_AFTER: [&str; 3] = [TWO_ONE_TWO_NT, TWO_ONE_REBID_THE_SUIT, TWO_ONE_SECOND_SUIT];
+
+/// Responder's 3 of my minor: not balanced, no stopper in a missing major
+#[must_use]
+pub fn responder_no_stopper() -> SuitedNode {
+    GenericNode::new(TWO_ONE_RESPONDER_NO_STOPPER)
+        .stage(Stage::Continuation)
+        .notes("Not balanced, and no stopper in the majors neither of us has bid: 3 of my minor. Opener bids 3NT with them, else 4 of our minor.")
+        .available(after(Role::Responder, &RESPONDER_CHECKS_AFTER))
+        .for_each_suit(SuitRole::Own)
+        .within(SuitRole::Minor)
+        .bid(3, SUIT)
+        .when_seen(|view, suit, _| {
+            let missing = missing_majors(view);
+            if view.own_suits.first() != Some(&suit) || missing.is_empty() {
+                return crate::constraint::never();
+            }
+            let none: Vec<Pred> = missing
+                .into_iter()
+                .filter(|major| !view.proves(Who::Partner, &stopper(*major)))
+                .map(|major| not(stopper(major)))
+                .collect();
+            if none.is_empty() { crate::constraint::never() } else { all(vec![unbalanced(), all(none)]) }
+        })
+}
+
+/// Responder's 3 of a missing major: not balanced, a stopper in it and none
+/// in the other, when both majors are missing
+#[must_use]
+pub fn responder_one_stopper() -> SuitedNode {
+    GenericNode::new(TWO_ONE_RESPONDER_ONE_STOPPER)
+        .stage(Stage::Continuation)
+        .notes("Not balanced, both majors unbid, and a stopper in this one only: 3 of it. Opener bids 3NT with the other, else 4 of our minor.")
+        .available(after(Role::Responder, &RESPONDER_CHECKS_AFTER))
+        .for_each_suit(SuitRole::Unbid)
+        .within(SuitRole::Major)
+        .bid(3, SUIT)
+        .when_seen(|view, suit, _| if missing_majors(view).len() == 2 { all(vec![unbalanced(), one_of_two(suit)]) } else { crate::constraint::never() })
+        .artificial()
+}
+
 // Responder's second bid
 
 /// Opener's rebids that show a long first suit or more shape
@@ -218,24 +327,17 @@ pub fn confirm_fit() -> SuitedNode {
         .discriminate_suits(vec![SuitDiscriminator::longest()])
 }
 
-/// Both majors covered: a suspect major stopped
-fn majors_covered() -> Pred {
-    all(vec![covered(Suit::Hearts), covered(Suit::Spades)])
-}
-
-/// 2NT over opener's new suit at the 2 level: no fit yet, waiting
-///
-/// It promises the majors covered (a suspect major stopped), so that opener
-/// may bid 3NT on it: deal 69 (seed 1) reached 3NT with ♠J5 opposite ♠986.
+/// 2NT over opener's new major or six-card rebid: 13-15 balanced, no fit
+/// yet (agreed 2026-12-29), leaving opener room to show a sixth card or
+/// support
 #[must_use]
 pub fn waiting() -> FixedNode {
     GenericNode::new(TWO_ONE_WAITING_TWO_NT)
         .stage(Stage::Continuation)
-        .notes("No major fit yet, and every major covered (a stopper, four cards, or five between us): leaves opener room to show a sixth card or support.")
-        .available(after(Role::Responder, &[TWO_ONE_SECOND_SUIT]))
+        .notes("13-15 balanced, no major fit yet: leaves opener room to show a sixth card or support.")
+        .available(after(Role::Responder, &[TWO_ONE_SECOND_SUIT, TWO_ONE_REBID_THE_SUIT]))
         .bid(2, Strain::Notrump)
-        .when(majors_covered())
-        .artificial()
+        .when(all(vec![points(13..=15), shape(ShapeClass::Balanced)]))
 }
 
 // Opener over the waiting 2NT
@@ -279,7 +381,7 @@ pub fn waiting_support() -> SuitedNode {
 // 4. 3M: 15+ (no shortness, no sixth card): extras, as before.
 //
 // Responder then places the contract through the generic major game and the
-// key-card ask.  TODO: 4-level cue bids, in the slam layer (`Layer::Slam`).
+// key-card ask, or shows shortness of its own and cue bids (2026-12-29).
 
 fn after_jacoby() -> Available {
     after(Role::Opener, &[JACOBY])
@@ -292,6 +394,23 @@ pub fn jacoby_shortness() -> SuitedNode {
         .stage(Stage::Continuation)
         .notes("A singleton or void in the suit bid, at the 3 level, whatever the strength. With two, the cheapest.")
         .available(after_jacoby())
+        .for_each_suit(SuitRole::Unbid)
+        .bid(3, SUIT)
+        .when(|suit| not(at_least(suit, 2)))
+        .artificial()
+        .forcing(Forcing::Game)
+        .discriminate_suits(vec![SuitDiscriminator::cheapest()])
+}
+
+/// Over opener's shortness, responder's own singleton or void at the 3
+/// level (agreed 2026-12-29: shortness and cue bids for both, up the line),
+/// with slam possible
+#[must_use]
+pub fn jacoby_responder_shortness() -> SuitedNode {
+    GenericNode::new(JACOBY_RESPONDER_SHORTNESS)
+        .stage(Stage::Continuation)
+        .notes("Over opener's shortness, a singleton or void of mine at the 3 level, the cheapest: slam is possible. Opener cue bids with the values, else signs off in 4M.")
+        .available(after(Role::Responder, &[JACOBY_SHORTNESS]).and(crate::system::available::slam_possible(crate::blocks::slam::SLAM_HCP)))
         .for_each_suit(SuitRole::Unbid)
         .bid(3, SUIT)
         .when(|suit| not(at_least(suit, 2)))
@@ -357,10 +476,15 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         second_suit().into(),
         notrump(&bands).into(),
         four_notrump(&bands).into(),
+        no_stopper().into(),
+        one_stopper().into(),
+        responder_no_stopper().into(),
+        responder_one_stopper().into(),
         waiting().into(),
         waiting_six_cards().into(),
         waiting_support().into(),
         jacoby_shortness().into(),
+        jacoby_responder_shortness().into(),
         jacoby_six_cards().into(),
         jacoby_minimum(&bands).into(),
         jacoby_extras(&bands).into(),
@@ -371,12 +495,6 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
-        // 1♥-2♦-3♦ before 3♣ (agreed 2026-12-18): a new suit at the 3 level
-        // comes after raising partner's minor.
-        Discriminator::new("2/1: raise the minor before a 3-level new suit", &[TWO_ONE_RAISE_A_MINOR, TWO_ONE_SECOND_SUIT, TWO_ONE_FIVE_FIVE], |x, y| {
-            let three = matches!(y.call, contract_bridge::auction::Call::Bid(bid) if bid.level.get() == 3);
-            if x.node == TWO_ONE_RAISE_A_MINOR && y.node != TWO_ONE_RAISE_A_MINOR && three { crate::constraint::always() } else { crate::constraint::never() }
-        }),
         // Over 1m-2m the fit before six of mine; over 1M-2m six of mine first
         // (agreed 2026-12-18).
         Discriminator::new("2/1: over a minor opening, the minor fit before six", &[TWO_ONE_RAISE_A_MINOR, TWO_ONE_REBID_THE_SUIT], |x, y| {
@@ -391,13 +509,19 @@ pub fn discriminators() -> Vec<Discriminator> {
             TWO_ONE_TWO_NT,
             TWO_ONE_FOUR_NT,
             TWO_ONE_RAISE_A_MINOR,
+            TWO_ONE_NO_STOPPER,
+            TWO_ONE_ONE_STOPPER,
         ])
-        .named("2/1: a major fit, then shape, then notrump"),
-        Discriminator::prefer(
-            "2/1: confirm a fit before waiting",
-            &[TWO_ONE_CONFIRM_THE_FIT],
-            &[TWO_ONE_WAITING_TWO_NT],
-        ),
+        .named("2/1: a major fit, then shape, then notrump, then the stoppers"),
+        Discriminator::in_order(&[
+            TWO_ONE_CONFIRM_THE_FIT,
+            crate::blocks::constructive::development::DEVELOP_SIX_CARD_MAJOR,
+            crate::blocks::constructive::development::DEVELOP_FIVE_FIVE,
+            TWO_ONE_WAITING_TWO_NT,
+            TWO_ONE_RESPONDER_ONE_STOPPER,
+            TWO_ONE_RESPONDER_NO_STOPPER,
+        ])
+        .named("2/1 responder: a fit, six, five-five, 2NT balanced, then the stoppers"),
         Discriminator::in_order(&[JACOBY_SHORTNESS, JACOBY_SIX_CARDS, JACOBY_MINIMUM, JACOBY_EXTRAS])
             .named("Jacoby: shortness, then six cards, then strength"),
         Discriminator::prefer(

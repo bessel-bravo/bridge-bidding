@@ -730,12 +730,29 @@ impl Compiler<'_> {
         // Bids of the same call (a strong and a takeout double, say) never
         // need deciding between: either way, the call is made.
         let mut steps = BTreeMap::new();
+        let partner_summary = std::cell::OnceCell::new();
         for (index, x) in bids.iter().enumerate() {
             for (offset, y) in bids.iter().enumerate().skip(index + 1) {
                 if x.call == y.call {
                     continue;
                 }
-                let pair = self.steps(x, y);
+                // Resolved against partner here: a step may read the
+                // partnership (the game suits' longest fit, say).
+                let pair: Vec<Step> = self
+                    .steps(x, y)
+                    .into_iter()
+                    .map(|step| {
+                        if !step.x_wins.mentions_partner() && !step.y_wins.mentions_partner() {
+                            return step;
+                        }
+                        let summary = partner_summary.get_or_init(|| universe.summary(partner));
+                        Step {
+                            x_wins: step.x_wins.resolve_summarised(summary.as_ref()),
+                            y_wins: step.y_wins.resolve_summarised(summary.as_ref()),
+                            ..step
+                        }
+                    })
+                    .collect();
                 self.decide(out, &name, &pair, x, y, eligible[index].and(&eligible[offset]), universe);
                 steps.insert((index, offset), pair);
             }

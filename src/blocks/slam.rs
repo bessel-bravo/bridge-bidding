@@ -124,6 +124,13 @@ fn combined(hcp: u8) -> Pred {
     partnership(PairFact::CombinedPoints(hcp), Status::Proven)
 }
 
+/// Cue bidding values (agreed 2026-12-29): 28 proven, or 27 with 30
+/// possible, the game bar's room three higher
+fn cue_values() -> Pred {
+    let room = all(vec![combined(SLAM_HCP - 1), not(partnership(PairFact::CombinedPoints(SLAM_HCP + 2), Status::Denied))]);
+    crate::constraint::named("cue values", any(vec![combined(SLAM_HCP), room]))
+}
+
 /// The side suits: every suit but trumps
 fn side_suits(trumps: Suit) -> impl Iterator<Item = Suit> {
     Suit::ASC.into_iter().filter(move |suit| *suit != trumps)
@@ -181,7 +188,9 @@ fn cueing() -> Available {
         .and(!competitive())
         .and(has_bid(Who::Me))
         .and(has_bid(Who::Partner))
-        .and((!last_bid_forcing()).or(last_bid_was_any(Who::Partner, &CUE_BIDS)).or(last_bid_was_any(Who::Partner, &FIT_RAISES)))
+        // Over a forcing bid only where it doesn't ask (2026-12-29: cue bids
+        // by default): a natural one, a cue, or an agreeing raise.
+        .and((!last_bid_forcing()).or(!last_bid_artificial()).or(last_bid_was_any(Who::Partner, &CUE_BIDS)).or(last_bid_was_any(Who::Partner, &FIT_RAISES)))
         .and(contract_below("4NT"))
         .and(agreed_major())
         .and(slam_possible(SLAM_HCP))
@@ -190,9 +199,17 @@ fn cueing() -> Available {
 /// Forcing raises that agree the major rather than ask opener to describe:
 /// Drury's 2♣ and 2♦ (2026-12-18: opener with slam values cue bids over
 /// them, as over any agreed fit)
-const FIT_RAISES: [&str; 2] = [
+///
+/// Jacoby's answers too, and responder's shortness after them (2026-12-29:
+/// cue bids for both players).  Not Jacoby 2NT itself, which asks.
+const FIT_RAISES: [&str; 7] = [
     crate::blocks::constructive::passed_hand::DRURY_TWO_CLUBS,
     crate::blocks::constructive::passed_hand::DRURY_TWO_DIAMONDS,
+    crate::blocks::constructive::two_over_one::JACOBY_DESCRIPTIONS[0],
+    crate::blocks::constructive::two_over_one::JACOBY_DESCRIPTIONS[1],
+    crate::blocks::constructive::two_over_one::JACOBY_DESCRIPTIONS[2],
+    crate::blocks::constructive::two_over_one::JACOBY_DESCRIPTIONS[3],
+    crate::blocks::constructive::two_over_one::JACOBY_DESCRIPTIONS[4],
 ];
 
 /// Whether the contract is still below 4 of the major: once it's there
@@ -223,7 +240,7 @@ pub fn cue_bid() -> SuitedNode<[Suit; 2]> {
             if !below_game_in(view, trumps) {
                 return never();
             }
-            all(vec![combined(SLAM_HCP), control(side), no_known_hole(view, trumps)])
+            all(vec![cue_values(), control(side), no_known_hole(view, trumps)])
         })
         .discriminate_suits(vec![SuitDiscriminator::cheapest()])
         .forcing(Forcing::Game)
@@ -464,6 +481,8 @@ pub fn nodes() -> Vec<GenericNode> {
 #[must_use]
 pub fn discriminators() -> Vec<Discriminator> {
     vec![
+        // Up the line (2026-12-29): responder's 3-level shortness first.
+        Discriminator::first("responder's Jacoby shortness before anything else", &[crate::blocks::constructive::two_over_one::JACOBY_RESPONDER_SHORTNESS]),
         Discriminator::first("a key-card ask before anything else", &[ASK]),
         Discriminator::first("a cue bid before anything but the ask", &[CUE_BID, CUE_BID_AGREEING]),
         Discriminator::first("back to the major before anything but the ask", &[CUE_BIDS_RETURN]),
