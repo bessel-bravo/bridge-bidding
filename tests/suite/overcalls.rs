@@ -53,10 +53,13 @@ fn over_a_weak_two_the_price_and_the_situation_cancel() {
 
 #[test]
 fn the_overcall_menus_pass_deliberately_where_nothing_is_written() {
-    // The notrump menu (2026-12-26): their bids show no suit.  TODO: DONT.
-    for auction in ["1N", "1N P P", "2N", "2C", "2C P 2D", "2C P 2D P 2N", "2D P 2N", "2D P 2H P 2N"] {
-        assert!(only_passes(auction, NOTRUMP_OVERCALLS_TODO), "{auction}");
+    // The notrump menu (2026-12-26): their bids show no suit, so DONT
+    // (2026-12-29), and a pass without the hand for it.
+    for auction in ["1N", "1N P P", "2N", "2C", "2C P 2D", "2D P 2N", "2D P 2H P 2N"] {
+        assert!(!only_passes(auction, NOTRUMP_OVERCALLS_TODO), "{auction}");
     }
+    // Over 2♣-2♦-2NT the price and d* leave no hand for it.
+    assert!(only_passes("2C P 2D P 2N", NOTRUMP_OVERCALLS_TODO));
     // The artificial menu: their opening or latest bid artificial.
     for auction in ["2D", "1N P 2C", "1N P 2D", "2H P 2N"] {
         assert!(only_passes(auction, ARTIFICIAL_OVERCALLS_TODO), "{auction}");
@@ -101,8 +104,8 @@ fn once_the_multi_shows_its_major_it_is_a_weak_two() {
     assert_eq!(choose("2D P 2H P P", "K9874.K8765.AJ7."), "2♠");
     // After the correction, spades are theirs.
     assert_eq!(choose("2D P 2H P 2S", "2.AQ32.KJ32.Q432"), "X"); // 2026-12-18: 14 with a singleton spade, takeout
-    // After the 2NT ask nothing is read yet.
-    assert!(only_passes("2D P 2N", NOTRUMP_OVERCALLS_TODO));
+    // After the 2NT ask, which shows no suit: DONT.
+    assert_eq!(choose("2D P 2N", "32.AKQJ32.AK2.32"), "X"); // one suit: 16+ here, the price and d*
 }
 
 #[test]

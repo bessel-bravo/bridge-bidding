@@ -77,6 +77,10 @@ pub enum SuitRole {
     /// The major both partners have shown 8+ cards in between them (with
     /// both, the longer, then spades)
     AgreedMajor,
+    /// The suit of the cheapest suit bid: a relay into it, say
+    Cheapest,
+    /// Every suit but that of the cheapest suit bid
+    NotCheapest,
 }
 
 impl SuitRole {
@@ -113,6 +117,14 @@ impl SuitRole {
                 .collect(),
             Self::Contract => view.contract.and_then(|bid| bid.strain.suit()).into_iter().collect(),
             Self::AgreedMajor => view.agreed_major().into_iter().collect(),
+            Self::Cheapest | Self::NotCheapest => {
+                let cheapest = Suit::ASC
+                    .into_iter()
+                    .filter_map(|suit| cheapest_level(view, suit).map(|level| (level, suit)))
+                    .min()
+                    .map(|(_, suit)| suit);
+                Suit::DESC.into_iter().filter(|suit| (Some(*suit) == cheapest) == matches!(self, Self::Cheapest)).collect()
+            }
             Self::CheapestAtMost(level) => {
                 Suit::DESC.into_iter().filter(|&suit| cheapest_level(view, suit).is_some_and(|at| at <= level)).collect()
             }

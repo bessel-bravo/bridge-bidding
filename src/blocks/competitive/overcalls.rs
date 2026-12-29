@@ -205,6 +205,8 @@ fn after_my_double() -> Available {
         .and(has_acted(Who::Me))
         .and(!has_bid(Who::Me))
         .and(!last_bid_was(Who::Partner, TAKEOUT_CUE_BID))
+        // Not DONT's double (`competitive::dont`), which is one suit.
+        .and(!crate::system::available::last_call_was(Who::Me, super::dont::DONT_DOUBLE))
         // Over a pre-empt, a rebid past 5♥ never comes up.
         .and(contract_below("5H"))
 }

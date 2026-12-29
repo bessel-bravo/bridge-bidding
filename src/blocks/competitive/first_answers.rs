@@ -135,12 +135,21 @@ fn first_answer() -> Available {
 
 /// The advancer, unless partner's 1NT put our system on
 fn advancing() -> Available {
-    role(Role::Advancer).and(!last_bid_was(Who::Partner, NOTRUMP_OVERCALL))
+    let dont = crate::blocks::competitive::dont::DONT_OVERCALLS
+        .iter()
+        .map(|node| last_call_was(Who::Partner, node))
+        .reduce(Available::or)
+        .expect("some overcalls");
+    role(Role::Advancer).and(!last_bid_was(Who::Partner, NOTRUMP_OVERCALL)).and(!dont)
 }
 
-/// The responder, once they've overcalled or doubled partner's natural one of a suit
+/// The responder, once they've overcalled or doubled partner's natural one
+/// of a suit, or come in over our 1NT (DONT, 2026-12-29: the standard
+/// menu, with d*, once they show a suit)
 fn responding() -> Available {
-    role(Role::Responder).and(opening_level(1).or(weak_two())).and(natural_opening(2)).and(competitive())
+    let natural = opening_level(1).or(weak_two()).and(natural_opening(2));
+    let notrump = opening_was(crate::blocks::constructive::openings::ONE_NOTRUMP);
+    role(Role::Responder).and(natural.or(notrump)).and(competitive())
 }
 
 /// Our side opened a weak two in a major (Leo's five-four)
@@ -291,12 +300,16 @@ const ANSWERS: [Answers; 3] = [TAKEOUT, NEGATIVE, REOPENED];
 fn after_takeout() -> Available {
     let messy = (!has_acted(Who::Me)).and(partner_just_doubled()).and(contract_at_most(3));
     let answering = first_answer().or(messy);
-    answering.and(role(Role::Advancer)).and(!has_bid(Who::Partner))
+    // Not DONT's double: one suit, relayed (`competitive::dont`).
+    let dont = last_call_was(Who::Partner, crate::blocks::competitive::dont::DONT_DOUBLE);
+    answering.and(role(Role::Advancer)).and(!has_bid(Who::Partner)).and(!dont)
 }
 
 /// Opener after responder's negative double, the overcaller passing
 fn after_negative() -> Available {
-    role(Role::Opener).and(partner_just_doubled()).and(last_call_was(Who::Partner, NEGATIVE_DOUBLE))
+    let doubled = last_call_was(Who::Partner, NEGATIVE_DOUBLE)
+        .or(last_call_was(Who::Partner, crate::blocks::competitive::dont::DONT_TAKEOUT_DOUBLE));
+    role(Role::Opener).and(partner_just_doubled()).and(doubled)
 }
 
 /// Responder after opener's reopening double, the overcaller passing
@@ -1143,6 +1156,8 @@ pub fn discriminators() -> Vec<Discriminator> {
     let mut shared = vec![CUE_RAISE, COMPETITIVE_JUMP_RAISE, COMPETITIVE_RAISE, COMPETITIVE_NEW_SUIT, WEAK_TWO_PENALTY_DOUBLE];
     shared.extend(NOTRUMPS);
     shared.push(NEGATIVE_DOUBLE);
+    // Over DONT, the takeout double sits where the negative double does.
+    shared.push(crate::blocks::competitive::dont::DONT_TAKEOUT_DOUBLE);
     shared.push(COMPETITIVE_MINOR_NO_STOPPER);
 
     let mut discriminators = vec![

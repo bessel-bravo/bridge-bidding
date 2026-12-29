@@ -51,6 +51,7 @@ pub fn authored() -> Authored {
     .with(overcalls::package(&overcalls::Params::default()))
     .with(first_answers::package(&first_answers::Params::default()))
     .with(part_scores::package())
+    .with(crate::blocks::competitive::dont::package())
     .with(slam::package())
     .with(escapes::package())
     .with(weak_twos::openings::multi(&weak))

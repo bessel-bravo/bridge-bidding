@@ -8,6 +8,7 @@ mod common;
 mod competition;
 mod consistency;
 mod controls;
+mod dont;
 mod escapes;
 mod game_lines;
 mod jacoby;

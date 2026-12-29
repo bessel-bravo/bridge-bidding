@@ -881,3 +881,144 @@ W   —   3   —   —   1
 ```
 
 - **Response:** 
+
+### F20. OPEN: This is a silly bid. We should clean up our double response ranges.
+
+- **Deal:** 2026-12-29, practice seed 4, deal 22, E deals, nobody vulnerable (`practice 4`, then deal 22).
+- **Feedback:**
+  > This is a silly bid. We should clean up our double response ranges.
+- **Hands:**
+  - N: `Q43.9654.KQ2.JT8` (8 TP, 8 HCP, 3=4=3=3)
+  - E: `AJ72.Q73.AT54.K9` (14 TP, 14 HCP, 4=3=4=2)
+  - S: `K965.KT82.8.AQ72` (12 TP, 12 HCP, 4=4=1=4)
+  - W: `T8.AJ.J9763.6543` (6 TP, 6 HCP, 2=2=5=4)
+- **Auction:**
+
+```
+N     E     S     W
+      1♦    X     2♦
+X     P     4♣    P
+P     P
+```
+
+- **Each call** (seat, call, what the system said about it):
+  1. E 1♦: `1♦: minor opening | 12-14 TP, (♦ 3+), (♦ > ♣ or (♦ >= ♣, ♦ 4+)), (not bid 1♥, not bid 1♠)`
+  2. S X: `X: strong double, takeout double | 11-14 TP, (♠ 3+, ♥ 3+, ♣ 3+), (not bid 1♥, not bid 1♠, not bid 2♣)`
+  3. W 2♦: `2♦: competitive raise | 6-9 TP, (♦ 5+)`
+  4. N X: `X: strong double, takeout double | 7-8 TP, (♠ 3+, ♥ 3+, ♣ 3+), (not bid 2♥, not bid 2♠)`
+  5. E P: `P: can't compete, messy: pass | 12-17 TP`
+  6. S 4♣: `4♣: takeout: jump | 12-14 TP` **South bid 2♠; the system's call was kept.**
+  7. W P: `P: messy: pass (no bid is on offer here)`
+  8. N P: `P: to play | 7-12 TP`
+  9. E P: `P: messy: pass (no bid is on offer here)`
+- **Result:**
+
+```
+Contract: 4♣ by S, down 3 (7 tricks): -150 for N-S, -2 IMPs vs par
+Par: 3♥x by N/S, down 1: -100
+
+Makes double dummy, by declarer:
+    ♣   ♦   ♥   ♠  NT
+N   1   —   2   —   —
+S   1   —   2   —   —
+E   —   3   —   —   1
+W   —   3   —   —   1
+```
+
+- **Response:** 
+
+### F21. OPEN: Where are North’s bidding options coming from?. I thought we’d work back from ge
+
+- **Deal:** 2026-12-29, practice seed 4, deal 28, W deals, nobody vulnerable (`practice 4`, then deal 28).
+- **Feedback:**
+  > Where are North’s bidding options coming from?. I thought we’d work back from generic game, where 5d for N should beat out unproven 3NT. And, I thought we couldn’t bid the 3NT without stopper in opp bid suit, 3H here. Here N knows the 24+ with a 9 card fit so the 5m d game should be on.
+- **Hands:**
+  - N: `.J72.AQ6532.AQT8` (15 TP, 13 HCP, 0=3=6=4)
+  - E: `J87.KQ54.T.J7654` (7 TP, 7 HCP, 3=4=1=5)
+  - S: `KT43.A.KJ974.K92` (14 TP, 14 HCP, 4=1=5=3)
+  - W: `AQ9652.T9863.8.3` (7 TP, 6 HCP, 6=5=1=1)
+- **Auction:**
+
+```
+N     E     S     W
+                  2♦
+P     2♥    3♦    P
+3NT   P     P     P
+```
+
+- **Each call** (seat, call, what the system said about it):
+  1. W 2♦: `2♦: multi 2♦ | 6-7 TP, (♥ 6+ or ♠ 6+)`
+  2. N P: `P: artificial overcalls: TODO | 0+ TP`
+  3. E 2♥: `2♥: multi pass or correct | 0-14 TP`
+  4. S 3♦: `3♦: overcall | 10-17 TP, (♦ 5+), (♦ > ♠, ♦ >= ♣)`
+  5. W P: `P: messy: pass (no bid is on offer here)`
+  6. N 3NT: `3NT: notrump game | 14-15 TP, (not bid 3♠, not bid 4♠)`
+  7. E P: `P: messy: pass (no bid is on offer here)`
+  8. S P: `P: no development coded (no bid is on offer here)`
+  9. W P: `P: unauthored pass (no bid is on offer here)`
+- **Result:**
+
+```
+Contract: 3NT by N, makes +2 (11 tricks): +460 for N-S, -12 IMPs vs par
+Par: 7♥x by W, down 5: +1100
+
+Makes double dummy, by declarer:
+    ♣   ♦   ♥   ♠  NT
+N   3   7   —   —   5
+S   4   7   —   —   5
+E   —   —   1   1   —
+W   —   —   2   1   —
+```
+
+- **Response:** 
+
+### F22. OPEN: We might need to do a bit of a doubling rework. This 4H is clearly not a good id
+
+- **Deal:** 2026-12-29, practice seed 4, deal 82, E deals, nobody vulnerable (`practice 4`, then deal 82).
+- **Feedback:**
+  > We might need to do a bit of a doubling rework. This 4H is clearly not a good idea going for the strong here.
+- **Hands:**
+  - N: `K942.KQ92.T54.T8` (8 TP, 8 HCP, 4=4=3=2)
+  - E: `Q3.A8.QJ9863.542` (9 TP, 9 HCP, 2=2=6=3)
+  - S: `AT876.543.7.J973` (6 TP, 5 HCP, 5=3=1=4)
+  - W: `J5.JT76.AK2.AKQ6` (19 TP, 18 HCP, 2=4=3=4)
+- **Auction:**
+
+```
+N     E     S     W
+      P     2♠    X
+3♠    P     P     X
+P     4♦    P     4♥
+P     P     P
+```
+
+- **Each call** (seat, call, what the system said about it):
+  1. E P: `P: too weak | 8-11 TP, (not bid 2♦, not bid 2♥, not bid 2♠, not bid 3♣, not bid 3♦, not bid 3♥, not bid 3♠)`
+  2. S 2♠: `2♠: weak five-four | 6-7 TP, ((♠ 5, ♣ 4+) or (♠ 5, ♦ 4+))`
+  3. W X: `X: strong double, takeout double | 18+ TP`
+  4. N 3♠: `3♠: weak two: raise | 8-14 TP, (♠ 3+)`
+  5. E P: `P: too weak | 8+ TP, (not bid X)`
+  6. S P: `P: no development coded (no bid is on offer here)`
+  7. W X: `X: strong double, takeout double | 18+ TP`
+  8. N P: `P: messy: pass (no bid is on offer here)`
+  9. E 4♦: `4♦: takeout: cheapest suit | 5-9 TP, (not bid 4♣, not bid 4♥, not bid P)`
+  10. S P: `P: messy: pass (no bid is on offer here)`
+  11. W 4♥: `4♥: strong double: major game, strong double: major, major game, major game: 5-2 | 18-33 TP, (♥ 4+)`
+  12. N P: `P: messy: pass (no bid is on offer here)`
+  13. E P: `P: no development coded (no bid is on offer here)`
+  14. S P: `P: unauthored pass (no bid is on offer here)`
+- **Result:**
+
+```
+Contract: 4♥ by W, down 4 (6 tricks): +200 for N-S, +7 IMPs vs par
+Par: 4♠x by N/S, down 1: -100
+
+Makes double dummy, by declarer:
+    ♣   ♦   ♥   ♠  NT
+N   —   —   —   3   —
+S   —   —   —   3   —
+E   3   4   —   —   2
+W   3   4   —   —   2
+```
+
+- **Response:** 

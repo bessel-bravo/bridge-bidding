@@ -52,6 +52,9 @@ pub const ONE_M_ONE_NT_FIVE_FIVE_GAME_FORCE: &str = "1M-1NT: five-five game forc
 pub const ONE_M_ONE_NT_NOTRUMP_INVITE: &str = "1M-1NT: notrump invite";
 /// The node '1M-1NT: 2NT'
 pub const ONE_M_ONE_NT_TWO_NT: &str = "1M-1NT: 2NT";
+/// The node '1M-1NT: invite with 12': responder's 12 with a major fit over
+/// the 12-17 second suit
+pub const ONE_M_ONE_NT_TWELVE_INVITE: &str = "1M-1NT: invite with 12";
 /// The node '1M-1NT: 3NT': 18+, balanced or five-four with a minor, the
 /// other major stopped
 pub const ONE_M_ONE_NT_THREE_NT: &str = "1M-1NT: 3NT";
@@ -354,6 +357,23 @@ pub fn strong_notrump_game(bands: &Bands) -> FixedNode {
             ])
         })
         .to_play(Goal::NotrumpGame)
+}
+
+/// 3M with 12 and a major fit over opener's 12-17 second suit (agreed
+/// 2026-12-29): 24 is proven, but opener's minimum makes it a bad game, and
+/// the invitation costs nothing
+#[must_use]
+pub fn twelve_invite() -> SuitedNode {
+    GenericNode::new(ONE_M_ONE_NT_TWELVE_INVITE)
+        .stage(Stage::Continuation)
+        .notes("12 TP with a fit in a major opener has shown, over the 12-17 second suit: 3 of it, inviting rather than bidding game.")
+        .available(after(Role::Responder, &[OTHER_MAJOR, BETTER_MINOR]))
+        .for_each_suit(SuitRole::Partner)
+        .within(SuitRole::Major)
+        .bid(3, SUIT)
+        .when(|suit| all(vec![Points::range(12, 12).hands(), fit(suit)]))
+        .discriminate_suits(crate::blocks::games::game_suits())
+        .invites(Goal::MajorGame)
 }
 
 // After 1M-1NT-2NT
@@ -754,6 +774,7 @@ pub fn nodes(bands: &Bands) -> Vec<GenericNode> {
         notrump_invite(&bands).into(),
         strong_notrump_rebid(&bands).into(),
         strong_notrump_game(&bands).into(),
+        twelve_invite().into(),
         strong_notrump_support(&bands).into(),
         strong_notrump_relay().into(),
         relay_six_cards().into(),
