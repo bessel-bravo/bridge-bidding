@@ -79,7 +79,7 @@ fn the_responder_over_an_overcall() {
     assert_eq!(choose("1H 1S", "32.K32.AQ32.Q432"), "2♠"); // 11, a fit: cue raise
     assert_eq!(choose("1H 1S", "432.32.KJ32.KQ32"), "X"); // 9, no spade stopper
     // The negative double has no maximum: 11 with both majors over 1♣ (1♦).
-    assert_eq!(choose("1C 1D", "J954.KT92.K7.A42"), "X");
+    assert_eq!(choose("1C 1D", "J954.KT92.72.AK4"), "X");
     assert_eq!(choose("1H 1S", "Q32.32.KJ32.Q432"), "1NT"); // 8, spades stopped
 }
 

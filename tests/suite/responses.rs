@@ -203,7 +203,6 @@ fn forcing_bids_without_continuations_are_caught_by_outcome() {
         // The no-stopper 3m (2026-12-18): their 3♦, a forcing pass, then
         // our penalty double, as in the other forcing-pass lines.
         "can stop in 3♦: 1♣ 1♦ 3♣ 3♦ P P X P P P",
-        "can stop in 3♦: 1♥ P 1♠ P 1NT P 2♣ P 2NT X 3♣ 3♦ P P P",
         "nothing is authored for partner after 1♠ P 2♥ X 2♠ P 3♥, so partner passes",
     ]
     .map(str::to_owned)

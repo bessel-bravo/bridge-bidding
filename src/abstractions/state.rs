@@ -20,9 +20,9 @@ pub const MAX_POINTS: u8 = MAX_HCP;
 
 /// The suits whose stoppers a state records
 ///
-/// Each one roughly doubles the short holdings, so only the majors for now;
-/// minors join when they get stopper bids.
-pub const STOPPER_SUITS: [Suit; 2] = [Suit::Spades, Suit::Hearts];
+/// All four (minors added 2026-12-30): 81,488 base states, not 52,072, at
+/// no measurable compile time.
+pub const STOPPER_SUITS: [Suit; 4] = [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs];
 
 /// Whether a holding stops the suit on its own: A, Kx or Qxx
 ///
@@ -102,7 +102,7 @@ const fn upgrade_of(halves: u8) -> u8 {
 /// layers exactly ([`Universe::convert`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Layer {
-    /// HCP, lengths and short-major stoppers
+    /// HCP, lengths and short-suit stoppers
     #[default]
     Base,
     /// The base, and each suit's ace and king and each major's queen: key
@@ -1725,7 +1725,7 @@ mod tests {
         let universe = Universe::new();
         let layer = universe.layer(Layer::Slam);
         assert_eq!(layer.layer_of(), Layer::Slam);
-        assert_eq!(layer.len(), 1_219_992);
+        assert_eq!(layer.len(), 1_273_598);
         // Lifting then projecting gives back the set.
         let strong = universe.set_where(|state| state.hcp >= 20);
         assert_eq!(universe.convert(&universe.convert(&strong, Layer::Base, Layer::Slam), Layer::Slam, Layer::Base), strong);
@@ -1756,9 +1756,9 @@ mod tests {
     #[test]
     fn universe_has_exactly_the_reachable_states() {
         let universe = Universe::new();
-        // 15,152 by HCP and lengths, 26,630 split by short major stoppers,
-        // then by the upgrade to total points.
-        assert_eq!(universe.len(), 52_072);
+        // 15,152 by HCP and lengths, split by short-suit stoppers (all four
+        // suits, 2026-12-30), then by the upgrade to total points.
+        assert_eq!(universe.len(), 81_488);
         let summary = universe.summary(&universe.all()).unwrap();
         assert_eq!(summary.hcp, (0, MAX_HCP));
         assert_eq!(summary.points, (0, MAX_POINTS));
@@ -1842,9 +1842,11 @@ mod tests {
         assert!(solid(2).is_none());
         assert!(state(11, [0, 0, 0, 13]).is_none());
         assert!(state(9, [0, 0, 0, 13]).is_none());
-        // Three hearts holding AKQ stop them.
+        // Three cards holding AKQ stop the suit, in every suit.
         assert!(state(37, [3, 3, 3, 4]).is_none());
-        assert!(universe.index(&HandState { hcp: 37, lengths: [3, 3, 3, 4], stoppers: 1 << Suit::Hearts as u8, upgrade: 0, controls: Controls::UNKNOWN }).is_some());
+        assert!(universe.index(&HandState { hcp: 37, lengths: [3, 3, 3, 4], stoppers: 1 << Suit::Hearts as u8, upgrade: 0, controls: Controls::UNKNOWN }).is_none());
+        let all_three = (1 << Suit::Clubs as u8) | (1 << Suit::Diamonds as u8) | (1 << Suit::Hearts as u8);
+        assert!(universe.index(&HandState { hcp: 37, lengths: [3, 3, 3, 4], stoppers: all_three, upgrade: 0, controls: Controls::UNKNOWN }).is_some());
         assert!(state(37, [2, 3, 4, 4]).is_none());
 
         // A singleton spade stopper is the ace: 4 HCP at least.
